@@ -251,7 +251,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
     <div class="who" id="who"></div>
   </header>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-11-30 · 11. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-11-30 · 12. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1377,7 +1377,7 @@ function endEdits(){if(!anyEdit())return;ui.edit={};ui.snap={};ui.anchor=null;sa
 function editBar(k,label,big){
   const on=!!ui.edit[k];
   return on?`<div class="row" data-keep><span class="chip warn">Editing</span><button class="btn pri sm" data-act="edit-save" data-k="${k}">Save</button><button class="btn sm" data-act="edit-cancel" data-k="${k}">Cancel</button></div>`
-    :`<span data-keep><button class="btn ${big?'pri edit-big':'sm'}" data-act="edit-start" data-k="${k}">${label||'Edit'}</button></span>`;
+    :`<span data-keep><button class="btn pri edit-big" data-act="edit-start" data-k="${k}">${label||'✎ Edit'}</button></span>`;
 }
 /* everything in a scope is read-only until its Edit is pressed */
 function freeze(){
@@ -1592,7 +1592,7 @@ function viewPick(){
   const cards=prods.map(x=>{
     const ren=ui.renameProd===x.id&&canRenameProd(x.id);
     const mine=posOf(m,x.id),n=Object.values(S.people).filter(p=>posOf(p,x.id).length).length;
-    return `<div class="prodcard${x.id===ui.lastProd?' last':''}"><div style="min-width:0;flex:1">${ren?renameFormHTML(x.id):`<b dir="auto">${esc(x.name)}</b>${canRenameProd(x.id)?` <button class="btn sm" data-act="rename-prod" data-id="${x.id}">Rename</button>`:''}`}
+    return `<div class="prodcard${x.id===ui.lastProd?' last':''}"><div style="min-width:0;flex:1">${ren?renameFormHTML(x.id):`<b dir="auto">${esc(x.name)}</b>${canRenameProd(x.id)?` <button class="btn pri sm" data-act="rename-prod" data-id="${x.id}">✎ Rename</button>`:''}`}
       <div class="small muted">${x.parts!=null?x.parts+' parts · ':''}${x.chars!=null?x.chars+' characters · ':''}${n} ${n===1?'person':'people'}</div>
       <div class="chips" style="margin-top:6px">${mine.length?mine.map(r=>`<span class="chip ${isProd(r)?'acc':''}" dir="auto">${esc(r)}</span>`).join(''):'<span class="small muted">You have not joined yet</span>'}</div></div>
       ${ren?'':`<button class="btn ${mine.length?'pri':''}" data-act="open-prod" data-id="${x.id}">${mine.length?'Open':'Join'}</button>`}</div>`}).join('');
@@ -1623,7 +1623,7 @@ function viewPeople(){
       <div class="contact">${esc(p.phone)}<br>${esc(p.email)}</div>
       <div class="small muted">${(p.limits||[]).length} schedule limitation${(p.limits||[]).length===1?'':'s'}</div>
       <div class="row"><button class="btn sm" data-act="view-avail" data-id="${p.id}">Availability</button>
-      ${canEditPerson(p)?`<button class="btn sm" data-act="edit-person" data-id="${p.id}">Edit</button>
+      ${canEditPerson(p)?`<button class="btn pri sm" data-act="edit-person" data-id="${p.id}">✎ Edit</button>
       ${isProducer()&&p.id!==ui.me?(ui.confirm===p.id?`<button class="btn sm danger" data-act="del-person" data-id="${p.id}">Confirm remove</button><button class="btn sm" data-act="no-confirm">Keep</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${p.id}">Remove</button>`):''}`:''}</div></div>`).join('')}</div>`
     :`<div class="empty"><b>${all.length?'No one with this position yet':'No one has joined yet'}</b><span class="muted small">${all.length?'Choose another position or show everyone.':'Members appear here as soon as they sign up or join.'}</span></div>`}
   </div>`;
@@ -1632,7 +1632,7 @@ function viewPeople(){
 /* ---------- producers and chiefs of section ---------- */
 function viewProducer(){
   const pn=S.prods[ui.prod],k=ui.tab;
-  const nameRow=pn&&isProducer()?`<div class="row" style="align-items:center">${ui.renameProd===ui.prod?renameFormHTML(ui.prod):`<h2 dir="auto" style="margin:0">${esc(pn.name)}</h2><button class="btn sm" data-act="rename-prod" data-id="${ui.prod}">Rename production</button>`}</div>${ui.prodMsg&&ui.renameProd===ui.prod?`<div class="err" role="alert">${esc(ui.prodMsg)}</div>`:''}`:(pn?`<h2 dir="auto" style="margin:0">${esc(pn.name)}</h2>`:'');
+  const nameRow=pn&&isProducer()?`<div class="row" style="align-items:center">${ui.renameProd===ui.prod?renameFormHTML(ui.prod):`<h2 dir="auto" style="margin:0">${esc(pn.name)}</h2><button class="btn pri sm" data-act="rename-prod" data-id="${ui.prod}">✎ Rename production</button>`}</div>${ui.prodMsg&&ui.renameProd===ui.prod?`<div class="err" role="alert">${esc(ui.prodMsg)}</div>`:''}`:(pn?`<h2 dir="auto" style="margin:0">${esc(pn.name)}</h2>`:'');
   const body=k==='script'?(isProducer()?tabScript():tabParts()):k==='sections'?tabSections():k==='cast'?tabCast():k==='plan'?tabPlan():tabRehearse();
   return `<div class="wrap" style="gap:16px">
   ${nameRow}
@@ -1820,6 +1820,52 @@ function suggestPlan(){
   S.plan.sugg={at:Date.now(),sig:planSig(),made,conflicts,left,need:needAll,days:dates.length};
   return S.plan.sugg;
 }
+/* ---------- Google Calendar: a .ics file (Google Calendar imports it), or one event at a time through a link ---------- */
+const icsEsc=t=>String(t==null?'':t).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
+const icsFold=l=>{const a=Array.from(l),out=[];while(a.length>35)out.push(a.splice(0,35).join(''));out.push(a.join(''));return out.join('\r\n ')};
+const d8=d=>d.replace(/-/g,'');
+function evSpan(e){
+  if(!e.time)return {allDay:true,a:d8(e.date),b:d8(addDays(e.date,1))};
+  const s=toMin(e.time),n=s+evLen(e);
+  return {allDay:false,a:d8(e.date)+'T'+pad(Math.floor(s/60))+pad(s%60)+'00',b:d8(addDays(e.date,Math.floor(n/1440)))+'T'+pad(Math.floor(n%1440/60))+pad(n%60)+'00'};
+}
+const evTitle=e=>`${EVT[e.type].name} · ${contentLabel(e)}`;
+function evDescr(e){
+  const r=requiredOf(e),pn=(S.prods&&S.prods[ui.prod]&&S.prods[ui.prod].name)||'';
+  const L=[pn];
+  if(r.people.length)L.push('Required: '+r.people.map(x=>`${x.p.name} (${x.role})`).join(', '));
+  if(r.roles.length)L.push('Not signed up yet: '+r.roles.join(', '));
+  return L.filter(Boolean).join('\n');
+}
+const gcalLink=e=>{const t=evSpan(e);return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(evTitle(e))+'&dates='+t.a+'/'+t.b+'&details='+encodeURIComponent(evDescr(e))+(e.loc?'&location='+encodeURIComponent(e.loc):'')};
+const calEvents=mine=>S.plan.events.filter(e=>!mine||iAmRequired(e)).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')));
+function buildICS(mine){
+  const evs=calEvents(mine),stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,''),pn=(S.prods&&S.prods[ui.prod]&&S.prods[ui.prod].name)||'Rehearsals';
+  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Rehearsal Planner//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:'+icsEsc(pn)];
+  evs.forEach(e=>{const t=evSpan(e);
+    L.push('BEGIN:VEVENT','UID:'+e.id+'.'+ui.prod+'@rehearsal-planner','DTSTAMP:'+stamp,t.allDay?'DTSTART;VALUE=DATE:'+t.a:'DTSTART:'+t.a,t.allDay?'DTEND;VALUE=DATE:'+t.b:'DTEND:'+t.b,'SUMMARY:'+icsEsc(evTitle(e)));
+    if(e.loc)L.push('LOCATION:'+icsEsc(e.loc));
+    L.push('DESCRIPTION:'+icsEsc(evDescr(e)),'END:VEVENT')});
+  L.push('END:VCALENDAR');
+  return {text:L.map(icsFold).join('\r\n')+'\r\n',n:evs.length};
+}
+function downloadICS(mine){
+  const r=buildICS(mine);if(!r.n){ui.calMsg='There are no events to add.';return r}
+  const pn=((S.prods&&S.prods[ui.prod]&&S.prods[ui.prod].name)||'rehearsals').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'')||'rehearsals';
+  try{
+    const url=URL.createObjectURL(new Blob([r.text],{type:'text/calendar;charset=utf-8'}));
+    const a=document.createElement('a');a.href=url;a.download=`${pn}-${mine?'my-events':'whole-plan'}.ics`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
+    ui.calMsg=`Downloaded ${r.n} event${r.n===1?'':'s'}. Now open Google Calendar, then Settings, Import & export, and choose the file.`;
+  }catch(err){ui.calMsg='This view blocked the download. Use the Add to Google Calendar link on each event, or open the planner in its own browser tab.'}
+  return r;
+}
+function gcalCard(){
+  const mine=calEvents(true).length,all=calEvents(false).length;
+  return `<div class="card"><div><h2>Add to Google Calendar</h2><p class="muted small">Download a calendar file and import it into Google Calendar, or add events one at a time with the link on each event in the day panel.</p></div>
+    <div class="row"><button class="btn pri" data-act="export-ics" data-m="1" ${mine?'':'disabled'}>Only my events (${mine})</button><button class="btn" data-act="export-ics" data-m="0" ${all?'':'disabled'}>The whole plan (${all})</button></div>
+    ${ui.calMsg?`<div class="note small" role="status">${esc(ui.calMsg)}</div>`:''}
+    <p class="small muted">My events are the ones marked ★, where you are required. In Google Calendar: Settings, Import &amp; export, Import, choose the file and the calendar. Times are used as they are shown here.</p></div>`;
+}
 /* the first rehearsal on the calendar that names a part */
 function firstEventOf(id){
   return S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full'&&resolveIds(e).includes(id)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')))[0]||null;
@@ -1868,7 +1914,7 @@ function calendarCard(){
   const help=pe?(ui.anchor?`Start day: <b>${fmtDate(ui.anchor)}</b>. Click the end day to mark the range${ui.tool==='erase'?' as cleared':` as <b>${PERIODS[ui.tool].name}</b>`}. <button class="btn sm" data-act="cancel-anchor">Cancel</button>`
       :`Press and drag across the days, or click a start day and then an end day. ${ui.tool==='erase'?'The range is cleared.':`<b>${PERIODS[ui.tool].name}</b> include ${PERIODS[ui.tool].hint}.`} Press Save when you are done.`)
     :(prod?'Click a day to see its events or add one. Press Edit periods to change the rough periods of the production.':'Click a day to see what is planned.');
-  return `<div class="card" id="prodCal" data-scope="periods"><div class="row between"><div><h2>Calendar</h2><p class="muted small">${help}</p></div>${prod?editBar('periods','Edit periods'):''}</div>
+  return `<div class="card" id="prodCal" data-scope="periods"><div class="row between"><div><h2>Calendar</h2><p class="muted small">${help}</p></div>${prod?editBar('periods','✎ Edit periods'):''}</div>
     ${pe?`<div class="tools">${periodTools()}</div>`:''}
     <div data-keep>${calendarHTML('prod',prodCfg())}</div>
     ${calLegend()}
@@ -1902,8 +1948,8 @@ function timelineCard(){
     ${m.segs.length?`<div class="tl">${tl}</div>`:`<div class="empty"><b>No periods marked</b><span class="muted small">Set the first rehearsal and last performance above.</span></div>`}</div>`;
 }
 function tabPlan(){
-  if(!isProducer())return `${calendarCard()}${dayPanel()}`;
-  return `${frameCard()}${sumbarHTML()}${calendarCard()}${dayPanel()}${timelineCard()}${suggestCard()}`;
+  if(!isProducer())return `${calendarCard()}${dayPanel()}${gcalCard()}`;
+  return `${frameCard()}${sumbarHTML()}${calendarCard()}${dayPanel()}${gcalCard()}${timelineCard()}${suggestCard()}`;
 }
 /* the Parts page for a chief of section: who is in each part, and the instructors of their own parts */
 function tabParts(){
@@ -1952,8 +1998,9 @@ function dayPanel(){
     ${ua.length&&prod?`<div class="groupbox"><span class="small muted"><b>Unavailable this day</b></span><div class="chips">${ua.map(x=>`<span class="chip warn" dir="auto" title="${esc(x.ls.map(l=>l.title||'Unavailable').join(', '))}">${esc(x.p.name)} · ${esc(x.ls.map(l=>l.allDay?'all day':l.start+'–'+l.end).join(', '))}</span>`).join('')}</div></div>`:''}
     ${evs.map(e=>{const cf=eventConflicts(e),can=canEditEvent(e);const me_=iAmRequired(e);const fo=ui.focusEv===e.id;return `<div class="evrow ${cf.length?'bad':''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1"><b>${EVT[e.type].name}</b>${me_?' <span class="chip acc">★ You are required</span>':''}${e.auto?' <span class="chip">Planned</span>':''}${e.sug?' <span class="chip">Suggested</span>':''}${e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}
       <div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${e.mgr?' · Instructor: '+esc(e.mgr):''}</div>
-      ${requiredHTML(e,fo)}</div>
-      ${can?`<div class="row"><button class="btn sm" data-act="edit-event" data-id="${e.id}">Edit</button>${prod?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}">Delete</button>`):''}</div>`:''}</div>`}).join('')||(ui.evDraft?'':'<div class="empty"><b>No events</b><span class="muted small">Nothing is planned for this day.</span></div>')}
+      ${requiredHTML(e,fo)}
+      <div class="small" style="margin-top:6px"><a href="${esc(gcalLink(e))}" target="_blank" rel="noopener">＋ Add to Google Calendar</a></div></div>
+      ${can?`<div class="row"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}">✎ Edit</button>${prod?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}">Delete</button>`):''}</div>`:''}</div>`}).join('')||(ui.evDraft?'':'<div class="empty"><b>No events</b><span class="muted small">Nothing is planned for this day.</span></div>')}
     ${ui.evDraft?evForm():''}</div>`;
 }
 function readEvForm(){
@@ -2043,7 +2090,7 @@ function tabRehearse(){
     ${acts.length>1?`<label class="f" style="min-width:140px">Act<select id="planAct"><option value="">All acts</option>${acts.map(x=>`<option ${act===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label>`:''}</div>`;
   return `${sumbarHTML()}
   <div class="card" data-scope="alloc"><div class="row between"><div><h2>Rehearsals per part</h2><p class="muted small">One rehearsal is one session of the default length; halves and quarters work too (0.5, 0.75, 1.5). A grey number is the default for a part that has no allocation yet. Scheduled counts come from the regular rehearsals on the calendar that name the part. ${prodr?'You can change every part.':'You can change the parts of your own sections.'}</p></div>
-    <div class="row">${prodr&&ui.edit.alloc?`<button class="btn sm" data-act="spread" ${sc.length&&m.cap?'':'disabled'}>Spread evenly</button><button class="btn sm" data-act="clear-alloc" ${m.alloc?'':'disabled'}>Clear</button>`:''}${prodr||mine.length?editBar('alloc','✎ Edit allocation',true):''}</div></div>
+    <div class="row">${prodr&&ui.edit.alloc?`<button class="btn sm" data-act="spread" ${sc.length&&m.cap?'':'disabled'}>Spread evenly</button><button class="btn sm" data-act="clear-alloc" ${m.alloc?'':'disabled'}>Clear</button>`:''}${prodr||mine.length?editBar('alloc','✎ Edit allocation'):''}</div></div>
     ${mySum}${guide}${sc.length?filt:''}
     ${sc.length?(shown.length?`<div class="tblwrap scroll"><table class="tbl plan"><thead><tr><th>Type</th><th>Part</th><th>Act</th><th>Section</th><th title="Characters plus instructors: the number the plan uses">People</th><th>Characters</th><th>Instructors</th><th>Rehearsals</th><th>Scheduled</th><th>Status</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td colspan="7"><b>${shown.length===sc.length?'Total':'Shown ('+shown.length+' of '+sc.length+')'}</b></td><td><b>${r2(shownAlloc)}</b>${shown.length===sc.length?` of ${m.cap}`:''}</td><td colspan="2">${shown.length!==sc.length?`<span class="small muted">All parts: ${r2(m.alloc+m.def)} of ${m.cap}</span>`:''}</td></tr></tfoot></table></div>`
       :`<div class="empty"><b>No parts here</b><span class="muted small">Nothing matches this filter.</span></div>`)
@@ -2259,7 +2306,7 @@ function limList(p,edit){
   if(edit===undefined)edit=canEditAvail(p);
   const ls=(p.limits||[]).slice().sort((a,b)=>(a.kind===b.kind?0:a.kind==='weekly'?-1:1)||(a.date||'').localeCompare(b.date||''));
   const row=l=>`<div class="evrow"><div><b dir="auto">${esc(l.title||'Unavailable')}</b>${l.kind==='weekly'?' <span class="chip">Recurring</span>':''}<div class="small muted">${esc(limSummary(l))}</div>${l.note?`<div class="small" dir="auto">${esc(l.note)}</div>`:''}</div>
-    ${edit?`<div class="row"><button class="btn sm" data-act="edit-lim" data-id="${l.id}">Edit</button>${ui.confirm===l.id?`<button class="btn sm danger" data-act="del-lim" data-id="${l.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${l.id}">Delete</button>`}</div>`:''}</div>`;
+    ${edit?`<div class="row"><button class="btn pri sm" data-act="edit-lim" data-id="${l.id}">✎ Edit</button>${ui.confirm===l.id?`<button class="btn sm danger" data-act="del-lim" data-id="${l.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${l.id}">Delete</button>`}</div>`:''}</div>`;
   return `<div class="row between"><div><h2>${p.id===ui.me?"Times I can't make it":esc(p.name)+"'s times"}</h2><p class="small muted">${ls.length} limitation${ls.length===1?'':'s'}</p></div>${edit?'<button class="btn pri" data-act="new-lim">Add limitation</button>':''}</div>
     ${ls.length?`<div class="groupbox">${ls.map(row).join('')}</div>`:`<div class="empty"><b>No limitations yet</b><span class="muted small">${edit?'If you can attend every rehearsal there is nothing to add. Otherwise add work, exams or trips.':'Nothing recorded.'}</span></div>`}`;
 }
@@ -2533,6 +2580,7 @@ document.addEventListener('click',e=>{
       if(periodsMode())prodDay(d.d);
       else if(isProducer()){ui.sel=d.d;ui.confirm=null;ui.evDraft=newEventDraft(d.d,`${pad(h)}:00`);render()}
       break}
+    case 'export-ics':downloadICS(d.m==='1');render();break;
     case 'goto-part':{
       const ev=firstEventOf(d.id);if(!ev)break;
       ui.sel=ev.date;ui.focusEv=ev.id;ui.evDraft=null;ui.confirm=null;ui.cal.prod.cur=ev.date;render();
