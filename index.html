@@ -181,6 +181,18 @@ button.gc-block{cursor:pointer}
 .tbl tr.miss td:first-child{box-shadow:inset 4px 0 0 var(--warn)}
 .tbl tr.miss.ens td:first-child{box-shadow:inset 4px 0 0 var(--warn)}
 .ensline{color:var(--ink)}
+.gc-pill.bad.h1,.gc-block.bad.h1{background:color-mix(in srgb,var(--bad) 20%,var(--surface));color:var(--ink)}
+.gc-pill.bad.h2,.gc-block.bad.h2{background:color-mix(in srgb,var(--bad) 38%,var(--surface));color:var(--ink)}
+.gc-pill.bad.h3,.gc-block.bad.h3{background:color-mix(in srgb,var(--bad) 56%,var(--surface));color:var(--ink)}
+.gc-pill.bad.h4,.gc-block.bad.h4{background:color-mix(in srgb,var(--bad) 78%,var(--surface));color:var(--on-bad)}
+.gc-pill.bad.h5,.gc-block.bad.h5{background:var(--bad);color:var(--on-bad)}
+.gc-pill .hn{font-weight:700}
+.heatkey{display:inline-block;min-width:22px;text-align:center;font-style:normal;font-size:11px;font-weight:600;padding:1px 5px;border-radius:4px}
+.heatkey.h1,.chip.heat.h1{background:color-mix(in srgb,var(--bad) 20%,var(--surface));color:var(--ink)}
+.heatkey.h2,.chip.heat.h2{background:color-mix(in srgb,var(--bad) 38%,var(--surface));color:var(--ink)}
+.heatkey.h3,.chip.heat.h3{background:color-mix(in srgb,var(--bad) 56%,var(--surface));color:var(--ink)}
+.heatkey.h4,.chip.heat.h4{background:color-mix(in srgb,var(--bad) 78%,var(--surface));color:var(--on-bad)}
+.heatkey.h5,.chip.heat.h5{background:var(--bad);color:var(--on-bad)}
 .gc-pill.mine{outline:2px solid var(--ink);outline-offset:1px;font-weight:600}
 .day.needs-me{box-shadow:inset 0 0 0 2px var(--accent)}
 .mekey{display:inline-block;width:14px;height:14px;border-radius:4px;outline:2px solid var(--ink);outline-offset:1px;vertical-align:-3px}
@@ -251,7 +263,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
     <div class="who" id="who"></div>
   </header>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-11-30 · 12. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-11-30 · 13. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1771,7 +1783,7 @@ function unavailList(d){
   return members().map(p=>({p,ls:limitsOn(p,d)})).filter(x=>x.ls.length).sort((a,b)=>a.p.name.localeCompare(b.p.name));
 }
 const periodTools=()=>Object.entries(PERIODS).map(([k,p])=>`<button class="tool ${k}" data-act="tool" data-t="${k}" aria-pressed="${ui.tool===k}">${p.name}</button>`).join('')+`<button class="tool" data-act="tool" data-t="erase" aria-pressed="${ui.tool==='erase'}">Erase</button>`;
-const calLegend=()=>`<div class="legend">${Object.values(PERIODS).map(p=>`<span><i class="sw ${p.cls}"></i>${p.name}</span>`).join('')}<span><span class="gc-pill fill acc" style="display:inline;padding:0 8px">Event</span></span><span><span class="gc-pill fill bad" style="display:inline;padding:0 8px">Event</span> a required member is unavailable</span><span><span class="mekey"></span> ★ you are required</span></div>`;
+const calLegend=()=>`<div class="legend">${Object.values(PERIODS).map(p=>`<span><i class="sw ${p.cls}"></i>${p.name}</span>`).join('')}<span><span class="gc-pill fill acc" style="display:inline;padding:0 8px">Event</span></span><span>Required people unavailable: <i class="heatkey h1">1</i><i class="heatkey h2">2</i><i class="heatkey h3">3</i><i class="heatkey h4">4–5</i><i class="heatkey h5">6+</i> <span class="small muted">the darker, the more problematic</span></span><span><span class="mekey"></span> ★ you are required</span></div>`;
 
 /* ---- the dates of the regular rehearsals the producers chose, and a fingerprint of everything a suggestion is built from ---- */
 function plannedDates(){
@@ -1794,7 +1806,7 @@ function suggestPlan(){
   S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&used[e.date]!==undefined){used[e.date]+=evLen(e)/L;if(e.time)next[e.date]=Math.max(next[e.date],toMin(e.time)+evLen(e))}});
   const done=perSceneScheduled(),size=partSize;
   const order=sc.map((s,i)=>({s,i,need:Math.max(0,unitsOf(s)-(done[s.id]||0))})).filter(x=>x.need>0.001).sort((a,b)=>size(b.s)-size(a.s)||a.i-b.i);
-  const left=[];let made=0,conflicts=0,needAll=0;
+  const left=[];let made=0,conflicts=0,instC=0,needAll=0;
   order.forEach(x=>{
     needAll+=x.need;
     let rem=x.need,got=0;const chunks=[],mine=[];
@@ -1805,19 +1817,21 @@ function suggestPlan(){
         if(1-used[d]<c-0.001)return;
         const len=Math.max(5,Math.round(c*L/5)*5);
         const ev={date:d,time:fmtT(next[d]),len,mode:'pick',ids:[x.s.id],type:'rehearsal',mgr:''};
-        const bad=eventConflicts(ev).length;
-        let cost=bad*1000+i*0.01;
+        const cf=eventConflicts(ev),inst=new Set(eventInstructors(ev).map(y=>y.p.id));
+        const ib=cf.filter(p=>inst.has(p.id)).length,bad=cf.length;
+        /* an instructor who cannot come outweighs any number of cast members, so instructors are settled first */
+        let cost=ib*100000+(bad-ib)*1000+i*0.01;
         const gap=mine.length?Math.min(...mine.map(m=>Math.abs(diffDays(m,d)))):99;
         if(gap===0)cost+=500;else if(gap<3)cost+=50;
-        if(!best||cost<best.cost)best={cost,d,ev,bad};
+        if(!best||cost<best.cost)best={cost,d,ev,bad,ib};
       });
       if(!best)return;
       const e={...best.ev,id:uid('e'),loc:'',from:'',to:'',sec:'',sug:true,src:best.d};
-      S.plan.events.push(e);used[best.d]+=c;next[best.d]+=best.ev.len;mine.push(best.d);got+=c;made++;if(best.bad)conflicts++;
+      S.plan.events.push(e);used[best.d]+=c;next[best.d]+=best.ev.len;mine.push(best.d);got+=c;made++;if(best.bad)conflicts++;if(best.ib)instC++;
     });
     if(got<x.need-0.001)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got});
   });
-  S.plan.sugg={at:Date.now(),sig:planSig(),made,conflicts,left,need:needAll,days:dates.length};
+  S.plan.sugg={at:Date.now(),sig:planSig(),made,conflicts,instConflicts:instC,left,need:needAll,days:dates.length};
   return S.plan.sugg;
 }
 /* ---------- Google Calendar: a .ics file (Google Calendar imports it), or one event at a time through a link ---------- */
@@ -1894,10 +1908,10 @@ function suggestCard(){
   const why=!sc.length?'Add the parts first.':!days.length?'Choose the regular rehearsal days and the first rehearsal and last performance dates first.':'';
   const res=g?`<div class="groupbox" style="gap:8px">
       <div><b>Last suggestion</b> <span class="small muted">· ${esc(new Date(g.at).toLocaleString())}</span></div>
-      <div class="chips"><span class="chip ok">${g.made} rehearsals scheduled</span>${g.conflicts?`<span class="chip bad">${g.conflicts} with an unavailable required member (red on the calendar)</span>`:'<span class="chip ok">Everyone required is free in each one</span>'}${g.left.length?`<span class="chip warn">${g.left.length} parts not fully scheduled</span>`:''}</div>
-      ${g.left.length?`<div class="tblwrap"><table class="tbl"><thead><tr><th>Left out</th><th>Required people</th><th>Needed</th><th>Scheduled</th></tr></thead><tbody>${g.left.map(x=>`<tr><td dir="auto"><b>${esc(x.title)}</b></td><td class="c">${x.size}</td><td class="c">${r2(x.need)}</td><td class="c">${r2(x.got)}</td></tr>`).join('')}</tbody></table></div><p class="small muted">The biggest parts were placed first, so these are the smallest that did not fit.</p>`:''}
+      <div class="chips"><span class="chip ok">${g.made} rehearsals scheduled</span>${g.conflicts?`<span class="chip bad">${g.conflicts} with an unavailable required member (red on the calendar)</span>`:'<span class="chip ok">Everyone required is free in each one</span>'}${g.instConflicts?`<span class="chip bad">${g.instConflicts} with an unavailable instructor</span>`:(g.made?'<span class="chip ok">Every instructor is free in each one</span>':'')}${g.left.length?`<span class="chip warn">${g.left.length} parts not fully scheduled</span>`:''}</div>
+      ${g.left.length?`<p class="small muted">The biggest parts were placed first, so the parts not fully scheduled are the smallest ones. They are marked in the table below.</p>`:''}
     </div>`:'';
-  return `<div class="card"><div><h2>Suggest a plan</h2><p class="muted small">Places a rehearsal for every part on the planned rehearsal days, so that as many of the required people as possible are free.</p></div>
+  return `<div class="card"><div><h2>Suggest a plan</h2><p class="muted small">Places a rehearsal for every part on the planned rehearsal days. The instructors being free comes first, then as many of the cast as possible.</p></div>
     <div class="sumbar"><div class="stat"><small>Rehearsals needed</small><strong>${r2(need)}</strong><span class="small muted">${r2(m.alloc)} allocated${noDef?` + ${r2(m.def)} default for ${noDef} parts`:''}</span></div>
       <div class="stat ${need>days.length?'bad':''}"><small>Rehearsal days</small><strong>${days.length}</strong><span class="small muted">${rehLen()} min each</span></div>
       <div class="stat"><small>Parts</small><strong>${sc.length}</strong></div></div>
@@ -1996,7 +2010,7 @@ function dayPanel(){
     <p class="small muted">${p?`${PERIODS[p].name} period`:'Not in a period.'}</p></div>
     ${ui.evDraft||!prod?'':`<button class="btn pri" data-act="new-event">Add event</button>`}</div>
     ${ua.length&&prod?`<div class="groupbox"><span class="small muted"><b>Unavailable this day</b></span><div class="chips">${ua.map(x=>`<span class="chip warn" dir="auto" title="${esc(x.ls.map(l=>l.title||'Unavailable').join(', '))}">${esc(x.p.name)} · ${esc(x.ls.map(l=>l.allDay?'all day':l.start+'–'+l.end).join(', '))}</span>`).join('')}</div></div>`:''}
-    ${evs.map(e=>{const cf=eventConflicts(e),can=canEditEvent(e);const me_=iAmRequired(e);const fo=ui.focusEv===e.id;return `<div class="evrow ${cf.length?'bad':''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1"><b>${EVT[e.type].name}</b>${me_?' <span class="chip acc">★ You are required</span>':''}${e.auto?' <span class="chip">Planned</span>':''}${e.sug?' <span class="chip">Suggested</span>':''}${e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}
+    ${evs.map(e=>{const cf=eventConflicts(e),can=canEditEvent(e);const me_=iAmRequired(e);const fo=ui.focusEv===e.id;return `<div class="evrow ${cf.length?'bad':''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1"><b>${EVT[e.type].name}</b>${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${heatLevel(cf.length)}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${cf.length} of ${eventParticipants(e).length} unavailable</span>`:''}${e.auto?' <span class="chip">Planned</span>':''}${e.sug?' <span class="chip">Suggested</span>':''}${e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}
       <div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${e.mgr?' · Instructor: '+esc(e.mgr):''}</div>
       ${requiredHTML(e,fo)}
       <div class="small" style="margin-top:6px"><a href="${esc(gcalLink(e))}" target="_blank" rel="noopener">＋ Add to Google Calendar</a></div></div>
@@ -2207,9 +2221,11 @@ function calToolbar(c){
     <div class="vsw"><button type="button" data-act="cal-view" data-c="${c}" data-v="month" aria-pressed="${v==='month'}">Month</button><button type="button" data-act="cal-view" data-c="${c}" data-v="quarter" aria-pressed="${v==='quarter'}">3 months</button><button type="button" data-act="cal-view" data-c="${c}" data-v="week" aria-pressed="${v==='week'}">Week</button></div></div>`;
 }
 const iAmRequired=e=>{try{return !!ui.me&&requiredOf(e).people.some(x=>x.p.id===ui.me)}catch(x){return false}};
+/* how many required people are unavailable at an event: 0 none, then five steps of red */
+const heatLevel=n=>n<=0?0:n>=6?5:n>=4?4:n;
 function pill(it){
   const tag=it.act?'button':'span',a=it.act?` data-act="${it.act}" data-id="${esc(it.id)}" type="button"`:'';
-  return `<${tag} class="gc-pill ${it.allDay?'fill':'dot'} ${it.cls||''} ${it.mine?'mine':''}"${a} title="${esc((it.mine?'You are required. ':'')+(it.tip||it.title))}">${it.mine?'★ ':''}${it.allDay?'':`<b>${fmtT(it.s)}</b> `}${esc(it.title)}</${tag}>`;
+  return `<${tag} class="gc-pill ${it.allDay?'fill':'dot'} ${it.cls||''} ${it.mine?'mine':''}"${a} title="${esc((it.mine?'You are required. ':'')+(it.tip||it.title))}">${it.mine?'★ ':''}${it.allDay?'':`<b>${fmtT(it.s)}</b> `}${esc(it.title)}${it.n?` <b class="hn">✕${it.n}</b>`:''}</${tag}>`;
 }
 function monthGrid(c,cfg,curISO,compact){
   const cur=parseISO(curISO||ui.cal[c].cur),first=new Date(cur.getFullYear(),cur.getMonth(),1),last=new Date(cur.getFullYear(),cur.getMonth()+1,0);
@@ -2268,8 +2284,8 @@ function prodCfg(){
   return {
     dayClass:d=>[S.plan.days[d]?'p-'+S.plan.days[d]:'',eventsOn(d).some(iAmRequired)?'needs-me':'',ui.anchor===d?'anchor':'',eventsMode()&&ui.sel===d?'sel':''].join(' '),
     items:d=>eventsOn(d).map(e=>{const cf=eventConflicts(e);return {id:e.id,mine:iAmRequired(e),title:`${EVT[e.type].short} · ${contentLabel(e)}`,allDay:!e.time,s:e.time?toMin(e.time):0,e:e.time?toMin(e.time)+evLen(e):0,
-      cls:cf.length?'bad':'acc',act:eventsMode()&&!periodsMode()&&canEditEvent(e)?'edit-event':null,
-      tip:`${EVT[e.type].name} · ${contentLabel(e)}${e.loc?' · '+e.loc:''}${cf.length?' · Unavailable: '+cf.map(x=>x.name).join(', '):''}`}})
+      n:cf.length,cls:cf.length?'bad h'+heatLevel(cf.length):'acc',act:eventsMode()&&!periodsMode()&&canEditEvent(e)?'edit-event':null,
+      tip:`${EVT[e.type].name} · ${contentLabel(e)}${e.loc?' · '+e.loc:''}${cf.length?` · ${cf.length} unavailable: `+cf.map(x=>x.name).join(', '):''}`}})
   };
 }
 function availCfg(p){
