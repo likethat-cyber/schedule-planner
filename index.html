@@ -13,18 +13,19 @@
   --accent:#4A3FD0; --accent-ink:#FFFFFF; --accent-soft:#E7E5FB;
   --perf:#B02C69; --perf-bg:#F8E1EC; --runs:#0A7780; --runs-bg:#D9F1F2; --reg:#8F6205; --reg-bg:#F8ECC8;
   --ok:#1D7748; --ok-bg:#DDF2E6; --warn:#A85500; --warn-bg:#FBEBD5; --bad:#B3261E; --on-bad:#FFFFFF; --bad-bg:#FADDDA;
+  --h-edge:rgba(0,0,0,.28); --h1:#F7C948; --h2:#F2993A; --h3:#E5593A; --h4:#B8203F; --h5:#5E0F3A;
   --font-head:'Space Grotesk',system-ui,sans-serif; --font-body:'Inter',system-ui,sans-serif;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#0F0F1B; --surface:#181829; --ink:#ECECF7; --muted:#A3A3BF; --line:#2C2C46; --soft:#212136;
   --accent:#9890FF; --accent-ink:#12122A; --accent-soft:#2A2850;
   --perf:#EE6AA5; --perf-bg:#3A1B2D; --runs:#52C6CE; --runs-bg:#10343A; --reg:#E3B24C; --reg-bg:#3A3013;
-  --ok:#5CD08E; --ok-bg:#12351F; --warn:#F0A04A; --warn-bg:#3A2810; --bad:#FF8A80; --on-bad:#2A0F0D; --bad-bg:#3E1815; color-scheme:dark}}
+  --ok:#5CD08E; --ok-bg:#12351F; --warn:#F0A04A; --warn-bg:#3A2810; --bad:#FF8A80; --on-bad:#2A0F0D; --bad-bg:#3E1815; --h4:#D6304F; --h5:#8E1A60; --h-edge:rgba(255,255,255,.5); color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#0F0F1B; --surface:#181829; --ink:#ECECF7; --muted:#A3A3BF; --line:#2C2C46; --soft:#212136;
   --accent:#9890FF; --accent-ink:#12122A; --accent-soft:#2A2850;
   --perf:#EE6AA5; --perf-bg:#3A1B2D; --runs:#52C6CE; --runs-bg:#10343A; --reg:#E3B24C; --reg-bg:#3A3013;
-  --ok:#5CD08E; --ok-bg:#12351F; --warn:#F0A04A; --warn-bg:#3A2810; --bad:#FF8A80; --on-bad:#2A0F0D; --bad-bg:#3E1815; color-scheme:dark}
+  --ok:#5CD08E; --ok-bg:#12351F; --warn:#F0A04A; --warn-bg:#3A2810; --bad:#FF8A80; --on-bad:#2A0F0D; --bad-bg:#3E1815; --h4:#D6304F; --h5:#8E1A60; --h-edge:rgba(255,255,255,.5); color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:14px;line-height:1.45;
   padding-block:16px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
@@ -181,18 +182,28 @@ button.gc-block{cursor:pointer}
 .tbl tr.miss td:first-child{box-shadow:inset 4px 0 0 var(--warn)}
 .tbl tr.miss.ens td:first-child{box-shadow:inset 4px 0 0 var(--warn)}
 .ensline{color:var(--ink)}
-.gc-pill.bad.h1,.gc-block.bad.h1{background:color-mix(in srgb,var(--bad) 20%,var(--surface));color:var(--ink)}
-.gc-pill.bad.h2,.gc-block.bad.h2{background:color-mix(in srgb,var(--bad) 38%,var(--surface));color:var(--ink)}
-.gc-pill.bad.h3,.gc-block.bad.h3{background:color-mix(in srgb,var(--bad) 56%,var(--surface));color:var(--ink)}
-.gc-pill.bad.h4,.gc-block.bad.h4{background:color-mix(in srgb,var(--bad) 78%,var(--surface));color:var(--on-bad)}
-.gc-pill.bad.h5,.gc-block.bad.h5{background:var(--bad);color:var(--on-bad)}
-.gc-pill .hn{font-weight:700}
-.heatkey{display:inline-block;min-width:22px;text-align:center;font-style:normal;font-size:11px;font-weight:600;padding:1px 5px;border-radius:4px}
-.heatkey.h1,.chip.heat.h1{background:color-mix(in srgb,var(--bad) 20%,var(--surface));color:var(--ink)}
-.heatkey.h2,.chip.heat.h2{background:color-mix(in srgb,var(--bad) 38%,var(--surface));color:var(--ink)}
-.heatkey.h3,.chip.heat.h3{background:color-mix(in srgb,var(--bad) 56%,var(--surface));color:var(--ink)}
-.heatkey.h4,.chip.heat.h4{background:color-mix(in srgb,var(--bad) 78%,var(--surface));color:var(--on-bad)}
-.heatkey.h5,.chip.heat.h5{background:var(--bad);color:var(--on-bad)}
+.gc-pill.bad,.gc-block.bad{font-weight:600}
+.gc-pill.bad{font-size:12px;padding:4px 7px 4px 7px;border:1px solid var(--h-edge);border-radius:5px;margin:1px 0}
+.gc-pill.bad.dot{padding-left:7px}
+.gc-pill.bad.dot::before{display:none}
+.gc-pill.bad.h1,.gc-block.bad.h1{background:var(--h1);color:#2A1B00}
+.gc-pill.bad.h2,.gc-block.bad.h2{background:var(--h2);color:#2A1200}
+.gc-pill.bad.h3,.gc-block.bad.h3{background:var(--h3);color:#FFFFFF}
+.gc-pill.bad.h4,.gc-block.bad.h4{background:var(--h4);color:#FFFFFF}
+.gc-pill.bad.h5,.gc-block.bad.h5{background:var(--h5);color:#FFFFFF}
+.gc-pill .hn{font-weight:800;margin-left:2px}
+.heatkey{display:inline-block;min-width:30px;text-align:center;font-style:normal;font-size:12px;font-weight:700;padding:3px 7px;border-radius:5px;border:1px solid var(--h-edge);margin-right:2px}
+.heatkey.h1,.chip.heat.h1{background:var(--h1);color:#2A1B00}
+.heatkey.h2,.chip.heat.h2{background:var(--h2);color:#2A1200}
+.heatkey.h3,.chip.heat.h3{background:var(--h3);color:#fff}
+.heatkey.h4,.chip.heat.h4{background:var(--h4);color:#fff}
+.heatkey.h5,.chip.heat.h5{background:var(--h5);color:#fff}
+.day{position:relative}
+.day.hd1::before,.day.hd2::before,.day.hd3::before,.day.hd4::before,.day.hd5::before{content:"";position:absolute;left:0;right:0;top:0;height:6px}
+.day.hd1::before{background:var(--h1)} .day.hd2::before{background:var(--h2)} .day.hd3::before{background:var(--h3)} .day.hd4::before{background:var(--h4)} .day.hd5::before{background:var(--h5)}
+.dots .dt.bad.h1{background:var(--h1)} .dots .dt.bad.h2{background:var(--h2)} .dots .dt.bad.h3{background:var(--h3)} .dots .dt.bad.h4{background:var(--h4)} .dots .dt.bad.h5{background:var(--h5)}
+.dots .dt.bad{width:9px;height:9px;border:1px solid var(--h-edge)}
+.evrow.bad.h1{border-left-color:var(--h1)} .evrow.bad.h2{border-left-color:var(--h2)} .evrow.bad.h3{border-left-color:var(--h3)} .evrow.bad.h4{border-left-color:var(--h4)} .evrow.bad.h5{border-left-color:var(--h5)}
 .gc-pill.mine{outline:2px solid var(--ink);outline-offset:1px;font-weight:600}
 .day.needs-me{box-shadow:inset 0 0 0 2px var(--accent)}
 .mekey{display:inline-block;width:14px;height:14px;border-radius:4px;outline:2px solid var(--ink);outline-offset:1px;vertical-align:-3px}
@@ -263,7 +274,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
     <div class="who" id="who"></div>
   </header>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-11-30 · 13. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-11-30 · 14. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1783,7 +1794,7 @@ function unavailList(d){
   return members().map(p=>({p,ls:limitsOn(p,d)})).filter(x=>x.ls.length).sort((a,b)=>a.p.name.localeCompare(b.p.name));
 }
 const periodTools=()=>Object.entries(PERIODS).map(([k,p])=>`<button class="tool ${k}" data-act="tool" data-t="${k}" aria-pressed="${ui.tool===k}">${p.name}</button>`).join('')+`<button class="tool" data-act="tool" data-t="erase" aria-pressed="${ui.tool==='erase'}">Erase</button>`;
-const calLegend=()=>`<div class="legend">${Object.values(PERIODS).map(p=>`<span><i class="sw ${p.cls}"></i>${p.name}</span>`).join('')}<span><span class="gc-pill fill acc" style="display:inline;padding:0 8px">Event</span></span><span>Required people unavailable: <i class="heatkey h1">1</i><i class="heatkey h2">2</i><i class="heatkey h3">3</i><i class="heatkey h4">4–5</i><i class="heatkey h5">6+</i> <span class="small muted">the darker, the more problematic</span></span><span><span class="mekey"></span> ★ you are required</span></div>`;
+const calLegend=()=>`<div class="legend">${Object.values(PERIODS).map(p=>`<span><i class="sw ${p.cls}"></i>${p.name}</span>`).join('')}<span><span class="gc-pill fill acc" style="display:inline;padding:0 8px">Event</span></span><span>Required people unavailable: <i class="heatkey h1">1</i><i class="heatkey h2">2</i><i class="heatkey h3">3</i><i class="heatkey h4">4–5</i><i class="heatkey h5">6+</i> <span class="small muted">yellow is a few, dark red is many. The day gets a band of the same colour</span></span><span><span class="mekey"></span> ★ you are required</span></div>`;
 
 /* ---- the dates of the regular rehearsals the producers chose, and a fingerprint of everything a suggestion is built from ---- */
 function plannedDates(){
@@ -2010,7 +2021,7 @@ function dayPanel(){
     <p class="small muted">${p?`${PERIODS[p].name} period`:'Not in a period.'}</p></div>
     ${ui.evDraft||!prod?'':`<button class="btn pri" data-act="new-event">Add event</button>`}</div>
     ${ua.length&&prod?`<div class="groupbox"><span class="small muted"><b>Unavailable this day</b></span><div class="chips">${ua.map(x=>`<span class="chip warn" dir="auto" title="${esc(x.ls.map(l=>l.title||'Unavailable').join(', '))}">${esc(x.p.name)} · ${esc(x.ls.map(l=>l.allDay?'all day':l.start+'–'+l.end).join(', '))}</span>`).join('')}</div></div>`:''}
-    ${evs.map(e=>{const cf=eventConflicts(e),can=canEditEvent(e);const me_=iAmRequired(e);const fo=ui.focusEv===e.id;return `<div class="evrow ${cf.length?'bad':''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1"><b>${EVT[e.type].name}</b>${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${heatLevel(cf.length)}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${cf.length} of ${eventParticipants(e).length} unavailable</span>`:''}${e.auto?' <span class="chip">Planned</span>':''}${e.sug?' <span class="chip">Suggested</span>':''}${e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}
+    ${evs.map(e=>{const cf=eventConflicts(e),can=canEditEvent(e);const me_=iAmRequired(e);const fo=ui.focusEv===e.id;return `<div class="evrow ${cf.length?'bad h'+heatLevel(cf.length):''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1"><b>${EVT[e.type].name}</b>${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${heatLevel(cf.length)}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${cf.length} of ${eventParticipants(e).length} unavailable</span>`:''}${e.auto?' <span class="chip">Planned</span>':''}${e.sug?' <span class="chip">Suggested</span>':''}${e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}
       <div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${e.mgr?' · Instructor: '+esc(e.mgr):''}</div>
       ${requiredHTML(e,fo)}
       <div class="small" style="margin-top:6px"><a href="${esc(gcalLink(e))}" target="_blank" rel="noopener">＋ Add to Google Calendar</a></div></div>
@@ -2261,7 +2272,7 @@ function layoutDay(its){
 }
 function block(i){
   const tag=i.act?'button':'div',a=i.act?` data-act="${i.act}" data-id="${esc(i.id)}" type="button"`:'';
-  return `<${tag} class="gc-block ${i.cls||''}"${a} title="${esc(i.tip||i.title)}" style="top:${(i.s-H0*60)/60*HPX}px;height:${Math.max(20,(i.e-i.s)/60*HPX-2)}px;left:calc(${i.k/i.n*100}% + 1px);width:calc(${100/i.n}% - 3px)"><b>${fmtT(i.s)}</b> ${esc(i.title)}</${tag}>`;
+  return `<${tag} class="gc-block ${i.cls||''}"${a} title="${esc(i.tip||i.title)}" style="top:${(i.s-H0*60)/60*HPX}px;height:${Math.max(20,(i.e-i.s)/60*HPX-2)}px;left:calc(${i.k/i.n*100}% + 1px);width:calc(${100/i.n}% - 3px)"><b>${fmtT(i.s)}</b> ${esc(i.title)}${i.n?` <b>✕${i.n}</b>`:''}</${tag}>`;
 }
 function weekGrid(c,cfg){
   const a=weekStart(ui.cal[c].cur),days=[0,1,2,3,4,5,6].map(i=>addDays(a,i)),today=iso(new Date());
@@ -2282,7 +2293,7 @@ function calendarHTML(c,cfg){
 /* calendar configs: what each screen shows on the shared calendar */
 function prodCfg(){
   return {
-    dayClass:d=>[S.plan.days[d]?'p-'+S.plan.days[d]:'',eventsOn(d).some(iAmRequired)?'needs-me':'',ui.anchor===d?'anchor':'',eventsMode()&&ui.sel===d?'sel':''].join(' '),
+    dayClass:d=>[S.plan.days[d]?'p-'+S.plan.days[d]:'',eventsOn(d).some(iAmRequired)?'needs-me':'',(w=>w?'hd'+w:'')(Math.max(0,...eventsOn(d).map(e=>heatLevel(eventConflicts(e).length)))),ui.anchor===d?'anchor':'',eventsMode()&&ui.sel===d?'sel':''].join(' '),
     items:d=>eventsOn(d).map(e=>{const cf=eventConflicts(e);return {id:e.id,mine:iAmRequired(e),title:`${EVT[e.type].short} · ${contentLabel(e)}`,allDay:!e.time,s:e.time?toMin(e.time):0,e:e.time?toMin(e.time)+evLen(e):0,
       n:cf.length,cls:cf.length?'bad h'+heatLevel(cf.length):'acc',act:eventsMode()&&!periodsMode()&&canEditEvent(e)?'edit-event':null,
       tip:`${EVT[e.type].name} · ${contentLabel(e)}${e.loc?' · '+e.loc:''}${cf.length?` · ${cf.length} unavailable: `+cf.map(x=>x.name).join(', '):''}`}})
