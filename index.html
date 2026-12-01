@@ -5,6 +5,8 @@
 </head><body>
 <title>Rehearsal Planner</title>
 <meta name="claude:viewport-fit-sides" content="cover">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%234A3FD0%22/%3E%3Ccircle cx=%229%22 cy=%2217%22 r=%226%22 fill=%22%23fff%22 stroke=%22%231B1B2F%22 stroke-width=%223%22/%3E%3Ccircle cx=%2223%22 cy=%2217%22 r=%226%22 fill=%22%23fff%22 stroke=%22%231B1B2F%22 stroke-width=%223%22/%3E%3Cpath d=%22M14.4 14.6Q16 12 17.6 14.6%22 fill=%22none%22 stroke=%22%231B1B2F%22 stroke-width=%222.6%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
+<meta name="theme-color" content="#4A3FD0">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
 <style>
 /* Layout: a top bar with three areas (Sign up, People, Producers). Producers get a live capacity bar above Script, Calendar and Rehearsal plan tabs. */
@@ -43,7 +45,10 @@ button{cursor:pointer}
 .prodcard.last{border-color:var(--accent)}
 tr.ro td{opacity:.62}
 table.plan td{vertical-align:top}
-.brand{display:flex;flex-direction:column;gap:2px;min-width:0}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.brand .bt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.mark{width:46px;height:46px;flex:none;display:block}
+.mark.big{width:84px;height:84px;margin:0 auto}
 .brand span{font-size:12px;color:var(--muted)}
 .nav,.subnav{display:flex;flex-wrap:wrap;gap:4px;background:var(--soft);padding:4px;border-radius:10px}
 .nav button,.subnav button{border:0;background:transparent;padding:7px 14px;border-radius:7px;color:var(--muted);font-weight:500}
@@ -269,12 +274,12 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 </style>
 <div class="wrap">
   <header class="top">
-    <div class="brand"><h1>Rehearsal Planner</h1><span id="syncNote">Shared schedule for producers, instructors and cast</span></div>
+    <div class="brand"><svg class="mark" viewBox="0 0 64 64" role="img" aria-label="Rehearsal Planner"><circle cx="32" cy="32" r="32" fill="var(--accent)"/><path d="M12 40C10 18 22 8 32 8s22 10 20 32c0 6-4 10-6 10H18c-2 0-6-4-6-10z" fill="#1B1B2F"/><ellipse cx="32" cy="37" rx="15" ry="15" fill="#F6D9C8"/><path d="M17 31V22C17 15 25 11 32 11s15 4 15 11v9l-3-7-4 4-4-5-4 5-4-5-4 4z" fill="#1B1B2F"/><circle cx="24.5" cy="38" r="6.6" fill="#fff" fill-opacity=".85" stroke="#1B1B2F" stroke-width="2.4"/><circle cx="39.5" cy="38" r="6.6" fill="#fff" fill-opacity=".85" stroke="#1B1B2F" stroke-width="2.4"/><path d="M30.6 36.6Q32 34.8 33.4 36.6M17.9 37L15 35.6M46.1 37L49 35.6" fill="none" stroke="#1B1B2F" stroke-width="2.2" stroke-linecap="round"/><circle cx="24.5" cy="38.4" r="1.7" fill="#1B1B2F"/><circle cx="39.5" cy="38.4" r="1.7" fill="#1B1B2F"/><path d="M29 47.5Q32 50 35 47.5" fill="none" stroke="#C9444F" stroke-width="2" stroke-linecap="round"/><path d="M50 31L57 21" stroke="#F2B84B" stroke-width="3.2" stroke-linecap="round"/></svg><div class="bt"><h1>Rehearsal Planner</h1><span id="syncNote">Shared schedule for producers, instructors and cast</span></div></div>
     <nav class="nav" id="nav" aria-label="Sections" hidden></nav>
     <div class="who" id="who"></div>
   </header>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-01 · 15. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-01 · 16. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1526,10 +1531,11 @@ function posBoxHTML(){
       <div class="row" style="flex-wrap:nowrap"><input type="text" id="f-other" dir="auto" placeholder="Not in the list? Type a position" aria-label="Another position" value="${esc(ui.form.other)}"><button type="button" class="btn sm" data-act="pos-add-other">Add</button></div>
     </div>`;
 }
+const bigMark=()=>document.querySelector('.brand .mark').outerHTML.replace('class="mark"','class="mark big"');
 function viewLogin(){
   const n=Object.keys(S.people).length;
   return `<form class="card" id="loginForm" novalidate style="max-width:460px">
-    <div><h2>Log in</h2><p class="muted small">Use the email you signed up with.</p></div>
+    ${bigMark()}<div><h2>Log in</h2><p class="muted small">Use the email you signed up with.</p></div>
     <label class="f">Email<input type="email" id="l-email" autocomplete="email" value="${esc(ui.loginEmail||'')}"></label>
     <div class="err" id="loginErr" role="alert">${esc(ui.loginMsg)}</div>
     <div class="row"><button class="btn pri" type="submit">Log in</button><button type="button" class="btn" data-act="go-signup">New here? Sign up</button></div>
@@ -1542,7 +1548,7 @@ function viewSignup(){
   const self=!p||p.id===ui.me;
   const showPos=!!p&&!!prodName;
   return `<form class="card" id="signupForm" novalidate style="max-width:560px">
-    <div><h2>${!p?'Sign up':(p.id===ui.me?'My role':'Edit details')}</h2>${!p?'<p class="muted small">Producers create productions. Everyone else joins a production after signing up.</p>':''}</div>
+    ${!p?bigMark():''}<div><h2>${!p?'Sign up':(p.id===ui.me?'My role':'Edit details')}</h2>${!p?'<p class="muted small">Producers create productions. Everyone else joins a production after signing up.</p>':''}</div>
     <label class="f">Full name<input type="text" id="f-name" dir="auto" autocomplete="name" value="${esc(f.name)}"></label>
     <label class="f">Phone number<input type="tel" id="f-phone" autocomplete="tel" value="${esc(f.phone)}"></label>
     <label class="f">Email<input type="email" id="f-email" autocomplete="email" value="${esc(f.email)}"></label>
