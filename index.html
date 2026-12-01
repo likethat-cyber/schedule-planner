@@ -288,7 +288,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
     <div class="who" id="who"></div>
   </header>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-01 · 18. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-01 · 19. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1181,7 +1181,8 @@ function watchPlan(){
   if(!db){S.plan=plans[id]=normPlan(plans[id]);ui.planReady=true;return}
   S.plan=emptyPlan();ui.planReady=false;
   const u=db.doc('plan/'+id).onSnapshot(snap=>{
-    if(ui.prod!==id||pendingSave)return;
+    if(ui.prod!==id)return;
+    if(pendingSave||anyEdit()){if(!ui.planReady){ui.planReady=true;landOnce();refresh(true)}return}
     S.plan=normPlan(snap.exists?clone(snap.data()):null);ui.planReady=true;landOnce();
     if(ui.view==='signup'&&!ui.me){refreshPos()}else refresh(true);
   },e=>{ui.planReady=true;ui.status='Shared store unavailable ('+e.code+')';setSync()});
@@ -1202,11 +1203,116 @@ async function maybeMigrate(){
     for(const p of ppl){const q=clone(p);q.roles={[id]:q.positions||[]};delete q.positions;await db.collection('people').doc(p.id).set(q)}
   }catch(e){ui.status='Could not move the earlier data into a production ('+(e.code||'error')+')';setSync()}
 }
+/* ---------- the shared store on the website: functions/api (Cloudflare Pages Function + D1) ----------
+   It looks like the artifact's db to the rest of the page: collection(name).onSnapshot / .doc(id).set, doc('plan/ID').get / .set / .onSnapshot.
+   The page asks for what changed every few seconds while it is open and visible. */
+function cloudDb(){
+  const cache={people:new Map(),productions:new Map(),plan:new Map()};
+  const subs=[];let since=0,planId='',force=false,timer=null,busy=false,online=true;
+  const api={onState:null};
+  const J=async(path,opt)=>{
+    const r=await fetch(path,Object.assign({cache:'no-store',credentials:'same-origin'},opt||{}));
+    let b=null;try{b=await r.json()}catch(e){}
+    return {status:r.status,body:b};
+  };
+  const colSnap=col=>({docs:[...cache[col]].map(([id,v])=>({id,data:()=>clone(v.data)}))});
+  const docSnap=(col,id)=>{const v=cache[col].get(id);return {exists:!!v,data:()=>v?clone(v.data):undefined}};
+  const deliver=s=>{try{s.id?s.cb(docSnap(s.col,s.id)):s.cb(colSnap(s.col))}catch(e){}};
+  /* what I changed on top of the version I started from is kept; what I did not touch comes from the other person's version */
+  const mergePlan=(base,mine,theirs)=>{
+    const b=normPlan(base),out=Object.assign({},theirs||{});
+    Object.keys(mine).forEach(k=>{if(JSON.stringify(mine[k])!==JSON.stringify(b[k]))out[k]=mine[k]});
+    return out;
+  };
+  let again=false;
+  async function poll(){
+    if(busy){again=true;return}busy=true;
+    try{
+      const wasForce=force,pid=planId;
+      const {status,body}=await J('/api/sync?since='+since+(pid?'&plan='+encodeURIComponent(pid):'')+(wasForce?'&force=1':''));
+      if(status!==200||!body||typeof body.now!=='number')throw {code:status===503?'not_set_up':'http_'+status};
+      since=Math.max(0,body.now-3000);if(wasForce&&pid===planId)force=false;
+      const changed=new Set();
+      body.docs.forEach(d=>{const cur=cache[d.col]&&cache[d.col].get(d.id);if(cache[d.col]&&(!cur||cur.rev!==d.rev)){cache[d.col].set(d.id,{data:d.data,rev:d.rev});changed.add(d.col+(d.col==='plan'?'/'+d.id:''))}});
+      subs.forEach(s=>{
+        const key=s.col+(s.col==='plan'?'/'+s.id:'');
+        if(!s.fired){if(s.col==='plan'&&!(wasForce&&s.id===pid))return;s.fired=true;deliver(s)}
+        else if(changed.has(key))deliver(s);
+      });
+      if(!online){online=true;api.onState&&api.onState('live')}
+    }catch(e){
+      if(online){online=false;api.onState&&api.onState('offline',e)}
+      subs.forEach(s=>{if(!s.fired&&s.err){s.fired=true;try{s.err({code:(e&&e.code)||'error'})}catch(x){}}});
+    }finally{busy=false;if(again){again=false;poll()}}
+  }
+  function start(){
+    if(timer)return;
+    timer=setInterval(()=>{if(!document.hidden)poll()},10000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+    window.addEventListener('focus',()=>poll());
+  }
+  async function setDoc(col,id,data){
+    const isPlan=col==='plan';
+    let cur=cache[col].get(id),payload=data,base=isPlan?(cur?cur.rev:0):undefined,merged=false;
+    for(let i=0;i<4;i++){
+      const r=await J('/api/doc/'+col+'/'+encodeURIComponent(id),{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({data:payload,base})});
+      if(r.status===200){
+        cache[col].set(id,{data:payload,rev:r.body.rev});
+        if(merged)setTimeout(()=>subs.forEach(s=>{if(s.col===col&&s.id===id&&s.fired)deliver(s)}),80);
+        return;
+      }
+      if(r.status===409&&isPlan&&r.body){
+        payload=mergePlan(cur&&cur.data,payload,r.body.data);merged=true;
+        base=r.body.rev;cur={data:r.body.data,rev:r.body.rev};
+        continue;
+      }
+      const e=new Error('save failed');e.code=r.status===413?'too_large':'http_'+r.status;throw e;
+    }
+    const e=new Error('conflict');e.code='conflict';throw e;
+  }
+  const docRef=(col,id)=>({
+    set:d=>setDoc(col,id,d),
+    get:async()=>{const v=cache[col].get(id);if(v)return docSnap(col,id);const r=await J('/api/doc/'+col+'/'+encodeURIComponent(id));return r.status===200&&r.body&&r.body.exists?{exists:true,data:()=>r.body.data}:{exists:false,data:()=>undefined}},
+    onSnapshot:(cb,err)=>{
+      if(col==='plan'){planId=id;force=true;cache.plan.delete(id)}
+      const s={col,id,cb,err,fired:false};subs.push(s);start();poll();
+      return ()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1)};
+    }
+  });
+  api.collection=col=>({
+    doc:id=>docRef(col,id),
+    onSnapshot:(cb,err)=>{const s={col,cb,err,fired:false};subs.push(s);start();if(cache[col]&&online&&since>0){s.fired=true;deliver(s)}else poll();return ()=>{const i=subs.indexOf(s);if(i>=0)subs.splice(i,1)}}
+  });
+  api.doc=path=>{const [col,id]=path.split('/');return docRef(col,id)};
+  api.ping=async()=>{const {status,body}=await J('/api/sync?since=0');if(status!==200||!body||typeof body.now!=='number'){const e=new Error('no store');e.code=status===503?'not_set_up':'unavailable';throw e}
+    since=Math.max(0,body.now-3000);body.docs.forEach(d=>{if(cache[d.col])cache[d.col].set(d.id,{data:d.data,rev:d.rev})});};
+  api.counts=()=>({people:cache.people.size,productions:cache.productions.size});
+  return api;
+}
+/* a producer's earlier work lives in the browser that made it: when the shared store has no productions yet, it moves there */
+async function uploadLocal(c){
+  try{
+    if(c.counts().productions)return;
+    const j=JSON.parse(localStorage.getItem(LS)||'null');if(!j||!Object.keys(j.prods||{}).length)return;
+    for(const id of Object.keys(j.prods))await c.doc('productions/'+id).set(j.prods[id]);
+    for(const id of Object.keys(j.plans||{}))if(j.prods[id])await c.doc('plan/'+id).set(normPlan(j.plans[id]));
+    const have=new Set();
+    for(const id of Object.keys(j.people||{}))await c.doc('people/'+id).set(j.people[id]);
+    ui.status='Your earlier work was moved to the shared store';
+  }catch(e){}
+}
+async function connectCloud(){
+  if(location.protocol==='file:'||!window.fetch)return null;
+  const c=cloudDb();
+  try{await c.ping();return c}
+  catch(e){ui.cloudMsg=e&&e.code==='not_set_up'?'The shared store is not set up yet. Saved in this browser only':'';return null}
+}
 async function initStore(){
   const timer=setTimeout(()=>{ui.status='Still connecting to the shared store…';setSync()},10000);
   try{db=window.claude&&window.claude.use?await window.claude.use('db'):null}catch(e){db=null}
+  if(!db){const c=await connectCloud();if(c){db=c;await uploadLocal(c);c.onState=(st)=>{ui.status=st==='live'?'Shared · live':'Offline: retrying…';setSync()}}}
   if(!db){
-    clearTimeout(timer);lsLoad();ui.status='Saved in this browser only';
+    clearTimeout(timer);lsLoad();ui.status=ui.cloudMsg||'Saved in this browser only';
     if(ui.prod&&!S.prods[ui.prod])ui.prod='';
     if(!S.people[ui.me])ui.me='';
     if(ui.prod)watchPlan();
