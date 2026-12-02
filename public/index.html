@@ -306,7 +306,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
     <div class="who" id="who"></div>
   </header>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-02 · 21. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-02 · 22. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2063,22 +2063,22 @@ function suggestPlan(){
     let want=canDbl;
     if(!want&&dmode==='short'){const b1=best([A]);want=!b1||b1.evs.some(z=>z.r.bad>0)}
     if(want){
-      const pa=pset(A,lenOf(A.c)),seen=new Set([A.s.id]);let pick=-1,ps=-1;
-      for(let k=0;k<Math.min(queue.length,60);k++){
+      const pa=pset(A,lenOf(A.c)),seen=new Set([A.s.id]);let pick=-1,pbest=null,tried=0;
+      for(let k=0;k<queue.length&&tried<14;k++){
         const q=queue[k];if(seen.has(q.s.id))continue;seen.add(q.s.id);
-        const pb=pset(q,lenOf(q.c));if([...pb].some(id=>pa.has(id)))continue;
-        /* a song with a scene first; the same sizes next; then the nearest in the order */
-        const sco=(isSong(A.s)!==isSong(q.s)?100:0)+(Math.abs(q.c-A.c)<0.001?10:0)-k*0.01;
-        if(sco>ps){ps=sco;pick=k}
+        const pb=pset(q,lenOf(q.c));if([...pb].some(id=>pa.has(id)))continue; /* one person cannot be in two rooms */
+        tried++;
+        const c=Math.min(A.c,q.c),bs=best([{...A,c},{...q,c}]);if(!bs)continue;
+        /* two rooms: the pair that keeps the most people available comes first; a song with a scene, then the biggest, break ties */
+        const sc2=bs.cost-(isSong(A.s)!==isSong(q.s)?400:0)-(Math.abs(q.c-A.c)<0.001?20:0)+k*0.5;
+        if(!pbest||sc2<pbest.sc){pbest={sc:sc2,bs,k,c};pick=k}
       }
       if(pick>=0){
-        const Bq=queue[pick],c=Math.min(A.c,Bq.c),bs=best([{...A,c},{...Bq,c}]);
-        if(bs&&(canDbl||dmode==='always'||bs.evs[1].r.bad===0)){
-          put(bs);
-          if(Bq.c>c+0.001)queue[pick]={...Bq,c:Bq.c-c};else queue.splice(pick,1);
-          if(A.c>c+0.001)queue.unshift({...A,c:A.c-c});
-          placed=true;
-        }
+        const Bq=queue[pick],c=pbest.c;
+        put(pbest.bs);
+        if(Bq.c>c+0.001)queue[pick]={...Bq,c:Bq.c-c};else queue.splice(pick,1);
+        if(A.c>c+0.001)queue.unshift({...A,c:A.c-c});
+        placed=true;
       }
     }
     if(placed)continue;
