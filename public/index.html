@@ -80,6 +80,8 @@ input[type=number]{width:64px;text-align:center;font-variant-numeric:tabular-num
 .stcell{width:170px;max-width:190px;min-width:140px}
 .stcell select,.stcell input[type=text]{width:100%;max-width:100%;min-width:0}
 .stcell .chip{max-width:100%;white-space:normal}
+.savebar{position:sticky;top:0;z-index:30;background:var(--bad);color:#fff;padding:10px 14px;border-radius:10px;margin:8px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.savebar[hidden]{display:none}
 .seg2{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;align-self:flex-start}
 .seg2 button{border:0;background:var(--surface);color:var(--ink);padding:8px 14px;font:inherit;cursor:pointer}
 .seg2 button+button{border-left:1px solid var(--line)}
@@ -313,8 +315,9 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
     <nav class="nav" id="nav" aria-label="Sections" hidden></nav>
     <div class="who" id="who"></div>
   </header>
+  <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 25. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 26. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1163,17 +1166,73 @@ async function saveProd(m){
   else lsSave();
   setSync();return true;
 }
+/* ---- keeping my changes on top of what other people saved ---- */
+const sameJ=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
+const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
+const isIdArr=x=>Array.isArray(x)&&x.every(i=>isObj(i)&&i.id!==undefined);
+/* three-way merge of one value: what I changed stays, what only they changed comes from them, a change by both goes to mine */
+function mergeVal(b,m,t,depth){
+  if(sameJ(m,b))return t;
+  if(sameJ(t,b))return m;
+  if(m===undefined||t===undefined)return m;
+  if(isObj(m)&&isObj(t)&&depth<3){
+    const bb=isObj(b)?b:{},out={};
+    new Set([...Object.keys(m),...Object.keys(t),...Object.keys(bb)]).forEach(k=>{const v=mergeVal(bb[k],m[k],t[k],depth+1);if(v!==undefined)out[k]=v});
+    return out;
+  }
+  if(isIdArr(m)&&isIdArr(t)&&(b===undefined||isIdArr(b))){
+    const mk=a=>{const o=new Map();a.forEach(i=>o.set(i.id,i));return o};
+    const bm=mk(b||[]),mm=mk(m),tm=mk(t),res=new Map();
+    const ids=[...t.map(i=>i.id),...m.map(i=>i.id),...(b||[]).map(i=>i.id)];
+    [...new Set(ids)].forEach(id=>{const v=mergeVal(bm.get(id),mm.get(id),tm.get(id),depth+1);if(v!==undefined)res.set(id,v)});
+    /* order: mine if I reordered and they did not, otherwise theirs; new ones at the end */
+    const ord=a=>a.map(i=>i.id).filter(id=>res.has(id));
+    const bo=(b||[]).map(i=>i.id),myMoved=!sameJ(ord(m),bo.filter(id=>mm.has(id)&&res.has(id)))&&!sameJ(m.map(i=>i.id),bo),thMoved=!sameJ(t.map(i=>i.id),bo);
+    const first=myMoved&&!thMoved?ord(m):ord(t),seq=[...first];
+    res.forEach((v,id)=>{if(!seq.includes(id))seq.push(id)});
+    return seq.map(id=>res.get(id));
+  }
+  return m;
+}
+function merge3(base,mine,theirs){
+  const bb=base||{},out=Object.assign({},theirs||{});
+  Object.keys(mine).forEach(k=>{const v=mergeVal(bb[k],mine[k],(theirs||{})[k],0);if(v!==undefined)out[k]=v});
+  return out;
+}
+/* the plan as the shared store last had it: the version my changes are measured against */
+let lastRemote=null;
+const released=new Set(); /* keys a Save just released, even if another section that also contains them is still open */
+const editingKeys=()=>{const ks=new Set();Object.keys(ui.edit).forEach(k=>{if(ui.edit[k]&&SNAP[k])Object.keys(SNAP[k]()).forEach(x=>ks.add(x))});return ks};
+/* what to save now: everything, except parts that are still being edited and not yet saved */
+function planPayload(){
+  const p=clone(S.plan);
+  if(anyEdit()&&lastRemote)editingKeys().forEach(k=>{if(!released.has(k)&&lastRemote[k]!==undefined)p[k]=clone(lastRemote[k])});
+  return p;
+}
+function showSaveErr(msg){ui.saveErr=msg||'';const bar=$('#saveBar'),m=$('#saveMsg');if(bar){bar.hidden=!ui.saveErr;if(m)m.textContent=ui.saveErr}}
 function savePlan(){
-  if(!ui.prod||anyEdit())return;
+  if(!ui.prod)return;
+  if(!db){lsSave();return}
   pendingSave=true;clearTimeout(saveT);
-  const pid=ui.prod,plan=S.plan;
+  const pid=ui.prod;
   saveT=setTimeout(async()=>{
     if(S.prods[pid]&&pid===ui.prod)syncMeta();
-    if(db){try{await db.doc('plan/'+pid).set(clone(plan));ui.status='Shared · saved'}catch(e){ui.status='Could not save the plan ('+(e.code||'error')+'). Your role may be view-only.'}}
-    else lsSave();
+    const payload=planPayload();
+    if(pid!==ui.prod){pendingSave=false;return}
+    try{
+      await db.doc('plan/'+pid).set(payload);
+      lastRemote=clone(payload);released.clear();ui.status='Shared · saved';showSaveErr('');
+    }catch(e){
+      const why=e&&e.code==='conflict'?'Someone else changed the plan at the same time.':e&&e.code==='too_large'?'The plan is too large to save.':e&&(e.code==='permission-denied'||e.code==='not_writer'||e.code==='not_granted')?'Your role is view-only here.':'The connection to the shared store failed.';
+      ui.status='Could not save the plan ('+(e.code||'error')+').';
+      showSaveErr('Your last change was NOT saved. '+why+' It will not be there after a reload.');
+    }
     pendingSave=false;setSync();
   },400);
 }
+window.addEventListener('beforeunload',e=>{if(pendingSave||ui.saveErr){e.preventDefault();e.returnValue=''}});
+/* pressing Save must not move focus first: the field being typed in would re-draw the page and swallow the click */
+document.addEventListener('mousedown',e=>{const t=e.target;if(t&&t.closest&&t.closest('[data-act="edit-save"]'))e.preventDefault()});
 async function savePerson(p){
   S.people[p.id]=p;
   if(db){try{await db.collection('people').doc(p.id).set(clone(p));ui.status='Shared · saved'}catch(e){ui.status='Could not save ('+(e.code||'error')+'). Signing in as a contributor may be required.';setSync();return false}}
@@ -1208,13 +1267,22 @@ function landOnce(){
 function watchPlan(){
   if(unsubPlan){try{unsubPlan()}catch(e){}unsubPlan=null}
   const id=ui.prod;
+  lastRemote=null;
   if(!id){S.plan=emptyPlan();ui.planReady=true;return}
   if(!db){S.plan=plans[id]=normPlan(plans[id]);ui.planReady=true;return}
   S.plan=emptyPlan();ui.planReady=false;
   const u=db.doc('plan/'+id).onSnapshot(snap=>{
     if(ui.prod!==id)return;
-    if(pendingSave||anyEdit()){if(!ui.planReady){ui.planReady=true;landOnce();refresh(true)}return}
-    S.plan=normPlan(snap.exists?clone(snap.data()):null);ui.planReady=true;landOnce();
+    const theirs=normPlan(snap.exists?clone(snap.data()):null);
+    /* while I am editing or saving, other people's changes are merged in underneath mine instead of being dropped, and my save is built on them */
+    if(ui.planReady&&(pendingSave||anyEdit())){
+      if(lastRemote)S.plan=merge3(normPlan(lastRemote),S.plan,theirs);
+      lastRemote=clone(theirs);
+      if(!anyEdit())refresh(true);
+      return;
+    }
+    lastRemote=clone(theirs);
+    S.plan=theirs;ui.planReady=true;landOnce();
     if(ui.view==='signup'&&!ui.me){refreshPos()}else refresh(true);
   },e=>{ui.planReady=true;ui.status='Shared store unavailable ('+e.code+')';setSync()});
   if(typeof u==='function')unsubPlan=u;
@@ -1293,7 +1361,7 @@ function cloudDb(){
         return;
       }
       if(r.status===409&&isPlan&&r.body){
-        payload=mergePlan(cur&&cur.data,payload,r.body.data);merged=true;
+        payload=merge3(normPlan(cur&&cur.data),payload,normPlan(r.body.data));merged=true;
         base=r.body.rev;cur={data:r.body.data,rev:r.body.rev};
         continue;
       }
@@ -1580,10 +1648,11 @@ const SNAP={
 };
 const anyEdit=()=>Object.values(ui.edit).some(Boolean);
 function startEdit(k){if(ui.edit[k])return;ui.snap[k]=JSON.stringify(SNAP[k]());ui.edit[k]=true}
-function saveEdit(k){ui.edit[k]=false;delete ui.snap[k];if(isProducer())syncPlanned();savePlan()}
+function saveEdit(k){if(SNAP[k])Object.keys(SNAP[k]()).forEach(x=>released.add(x));ui.edit[k]=false;delete ui.snap[k];if(isProducer())syncPlanned();savePlan()}
 function cancelEdit(k){
   if(!ui.edit[k])return;
   const o=JSON.parse(ui.snap[k]);Object.assign(S.plan,o);
+  if(lastRemote)Object.keys(o).forEach(x=>{if(lastRemote[x]!==undefined&&!Object.keys(ui.edit).some(j=>j!==k&&ui.edit[j]&&SNAP[j]&&x in SNAP[j]()))S.plan[x]=clone(lastRemote[x])});
   ui.edit[k]=false;delete ui.snap[k];ui.anchor=null;ui.evDraft=null;savePlan();
 }
 function endEdits(){if(!anyEdit())return;ui.edit={};ui.snap={};ui.anchor=null;savePlan()}
@@ -3107,7 +3176,10 @@ document.addEventListener('click',e=>{
     case 'row-menu':ui.menuRow=ui.menuRow===+d.i?null:+d.i;render();break;
     case 'del-scene':{if(!isProducer()||!ui.edit.parts)break;const s=scenes()[+d.i];ui.menuRow=null;if(!s)break;delete S.plan.alloc[s.id];scenes().splice(+d.i,1);commit();break}
     case 'edit-start':{const k=d.k;if(!SNAP[k])break;if(k==='alloc'?!(isProducer()||mySections().length):k==='parts'?!canManage():!isProducer())break;startEdit(k);render();break}
+    case 'retry-save':savePlan();break
     case 'edit-save':{
+      /* a value still being typed is taken first, so Save never loses it */
+      {const ae=document.activeElement;if(ae&&ae!==document.body&&ae.matches&&ae.matches('input,select,textarea')&&ae.closest('[data-scope]')){ae.dispatchEvent(new Event('change',{bubbles:true}))}}
       if(d.k==='frame'){
         const i=$('#fr-pname'),pr=S.prods[ui.prod];
         if(i&&pr){
