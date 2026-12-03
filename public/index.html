@@ -77,6 +77,9 @@ input[type=number]{width:64px;text-align:center;font-variant-numeric:tabular-num
 .btn.pri:hover{filter:brightness(1.08)}
 .btn.edit-big{padding:11px 20px;font-size:15px;font-weight:600;box-shadow:0 2px 0 color-mix(in srgb,var(--accent) 55%,#000)}
 .tbl tr.go{cursor:pointer}
+.stcell{width:170px;max-width:190px;min-width:140px}
+.stcell select,.stcell input[type=text]{width:100%;max-width:100%;min-width:0}
+.stcell .chip{max-width:100%;white-space:normal}
 .seg2{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;align-self:flex-start}
 .seg2 button{border:0;background:var(--surface);color:var(--ink);padding:8px 14px;font:inherit;cursor:pointer}
 .seg2 button+button{border-left:1px solid var(--line)}
@@ -311,7 +314,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
     <div class="who" id="who"></div>
   </header>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 24. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 25. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1844,7 +1847,7 @@ function viewPick(){
   const cards=prods.map(x=>{
     const ren=ui.renameProd===x.id&&canRenameProd(x.id);
     const mine=posOf(m,x.id),n=Object.values(S.people).filter(p=>posOf(p,x.id).length).length;
-    return `<div class="prodcard${x.id===ui.lastProd?' last':''}"><div style="min-width:0;flex:1">${ren?renameFormHTML(x.id):`<b dir="auto">${esc(x.name)}</b>${canRenameProd(x.id)?` <button class="btn pri sm" data-act="rename-prod" data-id="${x.id}">✎ Rename</button>`:''}`}
+    return `<div class="prodcard${x.id===ui.lastProd?' last':''}"><div style="min-width:0;flex:1">${ren?renameFormHTML(x.id):`<b dir="auto">${esc(x.name)}</b>`}
       <div class="small muted">${x.parts!=null?x.parts+' parts · ':''}${x.chars!=null?x.chars+' characters · ':''}${n} ${n===1?'person':'people'}</div>
       <div class="chips" style="margin-top:6px">${mine.length?mine.map(r=>`<span class="chip ${isProd(r)?'acc':''}" dir="auto">${esc(r)}</span>`).join(''):'<span class="small muted">You have not joined yet</span>'}</div></div>
       ${ren?'':`<button class="btn ${mine.length?'pri':''}" data-act="open-prod" data-id="${x.id}">${mine.length?'Open':'Join'}</button>`}</div>`}).join('');
@@ -1884,7 +1887,7 @@ function viewPeople(){
 /* ---------- producers and chiefs of section ---------- */
 function viewProducer(){
   const pn=S.prods[ui.prod],k=ui.tab;
-  const nameRow=pn&&isProducer()?`<div class="row" style="align-items:center">${ui.renameProd===ui.prod?renameFormHTML(ui.prod):`<h2 dir="auto" style="margin:0">${esc(pn.name)}</h2><button class="btn pri sm" data-act="rename-prod" data-id="${ui.prod}">✎ Rename production</button>`}</div>${ui.prodMsg&&ui.renameProd===ui.prod?`<div class="err" role="alert">${esc(ui.prodMsg)}</div>`:''}`:(pn?`<h2 dir="auto" style="margin:0">${esc(pn.name)}</h2>`:'');
+  const nameRow=pn&&isProducer()?`<div class="row" style="align-items:center"><h2 dir="auto" style="margin:0">${esc(pn.name)}</h2></div>`:(pn?`<h2 dir="auto" style="margin:0">${esc(pn.name)}</h2>`:'');
   const body=k==='script'?(isProducer()?tabScript():tabParts()):k==='sections'?tabSections():k==='cast'?tabCast():k==='plan'?tabPlan():tabRehearse();
   return `<div class="wrap" style="gap:16px">
   ${nameRow}
@@ -1946,7 +1949,7 @@ function tabScript(){
     <td style="min-width:120px"><select data-act="sf" data-i="${i}" data-f="sec" aria-label="Section"><option value="">—</option>${sections().map(x=>`<option value="${x.id}" ${s.sec===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></td>
     <td class="c" title="${esc(partSizeTip(s))}"><b>${partSize(s)}</b></td>
     <td style="min-width:210px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="parts" value="${esc(s.parts.join(', '))}" aria-label="Participants">${s.all?'<div class="small muted">+ everyone in the scene (ALL)</div>':''}${(s.ens||[]).length?`<div class="small ensline" dir="auto"><b>Ensemble:</b> ${esc(s.ens.join(', '))}</div>`:''}${(s.maybe||[]).length?`<div class="small muted" dir="auto"><b>Not sure:</b> ${esc(s.maybe.join(', '))}</div>`:''}</td>
-    <td style="min-width:230px">${staffCell(s)}</td>
+    <td class="stcell">${staffCell(s)}</td>
     <td class="menucell"><button class="kebab" data-act="row-menu" data-i="${i}" aria-label="Row options" aria-haspopup="menu" aria-expanded="${ui.menuRow===i}">⋯</button>${ui.menuRow===i?`<div class="rowmenu" role="menu"><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="up" ${i===0?'disabled':''}>Move up</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="down" ${i===sc.length-1?'disabled':''}>Move down</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="top" ${i===0?'disabled':''}>Move to the top</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="bottom" ${i===sc.length-1?'disabled':''}>Move to the bottom</button>${isProducer()?`<button role="menuitem" data-act="add-scene" data-at="${i}">Add a part below</button><button role="menuitem" class="danger" data-act="del-scene" data-i="${i}">Remove</button>`:''}</div>`:''}</td></tr>`;
   });
   const canReview=!ui.review&&(ui.rawText||S.plan.script.approved);
@@ -2073,6 +2076,9 @@ function suggestPlan(){
   const left=[];let made=0,conflicts=0,instC=0;
   const sc1=ev=>{const cf=eventConflicts(ev),ins=new Set(eventInstructors(ev).map(y=>y.p.id)),ib=cf.filter(p=>ins.has(p.id)).length;return {ib,bad:cf.length}};
   /* the best day for one piece, or for two pieces worked on together at the same time */
+  const memo=new Map(),sizeMemo=new Map();
+  const sizeOf=s=>{if(!sizeMemo.has(s.id))sizeMemo.set(s.id,size(s));return sizeMemo.get(s.id)};
+  const rOf=(x,d,t,len,ev)=>{const k=x.s.id+'|'+x.t+'|'+d+'|'+t+'|'+len;let r=memo.get(k);if(!r){r=sc1(ev);memo.set(k,r)}return r};
   function best(items){
     const c=items[0].c,len=lenOf(c);let bst=null;
     dates.forEach((d,i)=>{
@@ -2081,7 +2087,7 @@ function suggestPlan(){
       if(items.some(x=>i<(lastIdx[x.s.id]||0)))return;
       const t=fmtT(next[d]);let cost=i*0.01,evs=[];
       items.forEach(x=>{
-        const ev=mk(x,d,t,len),r=sc1(ev);
+        const ev=mk(x,d,t,len),r=rOf(x,d,t,len,ev);
         cost+=r.ib*100000+(r.bad-r.ib)*1000;
         const mine=partDates[x.s.id]||[],gap=mine.length?Math.min(...mine.map(m=>Math.abs(diffDays(m,d)))):99;
         if(gap===0)cost+=500;else if(gap<3)cost+=50;
@@ -2101,7 +2107,16 @@ function suggestPlan(){
     used[b.d]+=b.c;next[b.d]+=b.len;
   }
   while(queue.length){
-    let A=queue.shift(),placed=false;
+    /* the next piece is the one that keeps the most people available: fewest unavailable required people (instructors first), then the biggest part */
+    let pickK=-1,key=null;const seenP=new Set();
+    for(let k=0;k<queue.length;k++){
+      const q=queue[k];if(seenP.has(q.s.id))continue;seenP.add(q.s.id);
+      const b1=best([q]);if(!b1)continue;
+      const r=b1.evs[0].r,m=r.ib*100+r.bad,sz=sizeOf(q.s);
+      if(!key||m<key.m||(m===key.m&&sz>key.sz)){key={m,sz};pickK=k}
+    }
+    if(pickK<0)break;
+    let A=queue.splice(pickK,1)[0],placed=false;
     if(anyDbl){
       const pa=pset(A,lenOf(A.c)),seen=new Set([A.s.id]);let pick=-1,pbest=null,tried=0;
       for(let k=0;k<queue.length&&tried<14;k++){
@@ -2280,9 +2295,9 @@ const frameOpen=()=>!!ui.edit.frame||(ui.frameOpen===undefined?!frameSet():ui.fr
 function frameCard(){
   const f=S.plan.frame,days=f.days||[];
   if(!frameOpen())return `<div class="card" data-scope="frame"><div class="row between"><h2>Production Setting</h2><span data-keep><button type="button" class="btn sm" data-act="frame-toggle" aria-expanded="false">▸ Show</button></span></div></div>`;
-  return `<div class="card" data-scope="frame"><div class="row between"><div><h2>Production Setting</h2><p class="muted small">The dates, the usual rehearsal times and where and how many rehearsals can run at once.</p></div><div class="row">${frameSet()&&!ui.edit.frame?'<span data-keep><button type="button" class="btn sm" data-act="frame-toggle" aria-expanded="true">▾ Hide</button></span>':''}${editBar('frame')}</div></div>
+  return `<div class="card" data-scope="frame"><div class="row between"><div><h2>Production Setting</h2><p class="muted small">The name, the dates, the usual rehearsal times and where and how many rehearsals can run at once.</p></div><div class="row">${frameSet()&&!ui.edit.frame?'<span data-keep><button type="button" class="btn sm" data-act="frame-toggle" aria-expanded="true">▾ Hide</button></span>':''}${editBar('frame')}</div></div>
     ${ui.frameMsg?`<div class="note warn" role="alert">${esc(ui.frameMsg)}</div>`:''}
-    <div class="formgrid"><label class="f">First rehearsal<input type="date" id="fr-first" value="${esc(f.first)}"></label><label class="f">Last performance<input type="date" id="fr-last" value="${esc(f.last)}"></label>
+    <div class="formgrid"><label class="f" style="grid-column:1/-1">Production name<input type="text" id="fr-pname" dir="auto" maxlength="120" value="${esc((S.prods[ui.prod]||{}).name||'')}"></label><label class="f">First rehearsal<input type="date" id="fr-first" value="${esc(f.first)}"></label><label class="f">Last performance<input type="date" id="fr-last" value="${esc(f.last)}"></label>
       <label class="f">Default length of a rehearsal (minutes)<input type="number" id="fr-len" min="15" max="600" step="5" value="${rehLen()}"></label>
       <label class="f">Usual start time<input type="time" id="fr-start" value="${esc(S.plan.rehStart||'19:00')}"></label>
       <label class="f">Usual end time <span class="small muted">(start + length)</span><input type="time" id="fr-end" value="${esc(rehWindow()[1])}"></label></div>
@@ -2309,7 +2324,7 @@ function tabParts(){
       <td class="small" dir="auto" style="min-width:110px">${secN?esc(secN):'<span class="muted">—</span>'}</td>
       <td class="c" title="${esc(partSizeTip(s))}"><b>${partSize(s)}</b></td>
       <td class="small" dir="auto" style="min-width:230px">${charsCellHTML(s)}</td>
-      <td style="min-width:230px">${can?staffCell(s):staffNames(s)}</td></tr>`}).join('');
+      <td class="stcell">${can?staffCell(s):staffNames(s)}</td></tr>`}).join('');
   return `<div class="card" data-scope="parts"><div class="row between"><div><h2>Parts</h2><p class="muted small">${mine.length?`You are Chief of Section for <b dir="auto">${esc(mine.map(x=>x.name).join(', '))}</b>. You teach the rehearsals of ${mine.length>1?'these sections':'this section'} yourself unless you choose instructors for a part, which hands that part over. Other parts are read only.`:'You are not assigned to a section yet, so you can only look. Ask a producer to choose you as Chief of Section.'}</p></div>${mine.length?editBar('parts'):''}</div>
     <datalist id="partList">${PART_SUGGEST.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
     ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>Type</th><th>Part</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="Characters plus instructors: the number the plan uses">People</th><th>Characters</th><th>Instructors</th></tr></thead><tbody>${rows}</tbody></table></div>`
@@ -2503,7 +2518,7 @@ function tabRehearse(){
     <td class="c" title="${esc(partSizeTip(s))}"><b>${partSize(s)}</b></td>
     <td class="small" dir="auto" style="min-width:230px">${charsCellHTML(s,names)}</td>
     <td class="small" dir="auto">${staffNames(s)}</td>
-    <td><span class="stepper"><button data-act="tok" data-id="${s.id}" data-d="-0.25" aria-label="A quarter ${hr?'hour':'rehearsal'} fewer" ${dis}>−</button><input type="number" min="0" max="99" step="0.25" data-act="tokset" data-id="${s.id}" value="${def?'':r2(toShown(s,a))}" placeholder="${r2(toShown(s,a))}" class="${def?'isdef':''}" title="${def?'Default for this part, not set yet':''}" aria-label="Rehearsals for ${esc(s.title||sceneLabel(s))}" ${dis}><button data-act="tok" data-id="${s.id}" data-d="0.25" aria-label="A quarter ${hr?'hour':'rehearsal'} more" ${dis}>+</button></span><span class="small muted nowrap"> ${hr?'hours':'rehearsals'}</span></td>
+    <td>${ui.edit.alloc&&can?`<span class="stepper"><button data-act="tok" data-id="${s.id}" data-d="-0.25" aria-label="A quarter ${hr?'hour':'rehearsal'} fewer" ${dis}>−</button><input type="number" min="0" max="99" step="0.25" data-act="tokset" data-id="${s.id}" value="${def?'':r2(toShown(s,a))}" placeholder="${r2(toShown(s,a))}" class="${def?'isdef':''}" title="${def?'Default for this part, not set yet':''}" aria-label="Rehearsals for ${esc(s.title||sceneLabel(s))}" ${dis}><button data-act="tok" data-id="${s.id}" data-d="0.25" aria-label="A quarter ${hr?'hour':'rehearsal'} more" ${dis}>+</button></span>`:`<b style="font-variant-numeric:tabular-nums">${r2(toShown(s,a))}</b>${def?' <span class="small muted">(default)</span>':''}`}<span class="small muted nowrap"> ${hr?'hours':'rehearsals'}</span></td>
     <td class="nowrap" style="font-variant-numeric:tabular-nums">${r2(toShown(s,d))}${u1}</td><td>${st}</td></tr>`}).join('');
   const shownAlloc=shown.reduce((a,s)=>a+unitsOf(s),0);
   /* count in rehearsals or hours: a Chief of Section chooses for their section, a producer for all sections without their own choice */
@@ -3092,7 +3107,17 @@ document.addEventListener('click',e=>{
     case 'row-menu':ui.menuRow=ui.menuRow===+d.i?null:+d.i;render();break;
     case 'del-scene':{if(!isProducer()||!ui.edit.parts)break;const s=scenes()[+d.i];ui.menuRow=null;if(!s)break;delete S.plan.alloc[s.id];scenes().splice(+d.i,1);commit();break}
     case 'edit-start':{const k=d.k;if(!SNAP[k])break;if(k==='alloc'?!(isProducer()||mySections().length):k==='parts'?!canManage():!isProducer())break;startEdit(k);render();break}
-    case 'edit-save':saveEdit(d.k);render();break;
+    case 'edit-save':{
+      if(d.k==='frame'){
+        const i=$('#fr-pname'),pr=S.prods[ui.prod];
+        if(i&&pr){
+          const v=(i.value||'').trim().replace(/\s+/g,' ');
+          if(!v){ui.frameMsg='Type a name for the production.';render();break}
+          if(Object.values(S.prods).some(x=>x.id!==ui.prod&&x.name.trim().toLowerCase()===v.toLowerCase())){ui.frameMsg='There is already a production called “'+v+'”.';render();break}
+          if(v!==pr.name)saveProd({...pr,name:v}).then(()=>render());
+        }
+      }
+      saveEdit(d.k);render();break}
     case 'edit-cancel':cancelEdit(d.k);render();break;
     case 'suggest-plan':{if(!isProducer())break;if(!suggestPlan())break;commit();break}
     case 'add-scene':{
