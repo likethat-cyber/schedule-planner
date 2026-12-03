@@ -317,7 +317,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
   </header>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 26. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 27. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2143,7 +2143,7 @@ function suggestPlan(){
   const pset=(x,len)=>new Set(eventParticipants(mk(x,dates[0],'',len)));
   const lastIdx={},partDates={},gotBy={};
   const left=[];let made=0,conflicts=0,instC=0;
-  const sc1=ev=>{const cf=eventConflicts(ev),ins=new Set(eventInstructors(ev).map(y=>y.p.id)),ib=cf.filter(p=>ins.has(p.id)).length;return {ib,bad:cf.length}};
+  const sc1=ev=>{const cf=eventConflicts(ev),ins=new Set(eventInstructors(ev).map(y=>y.p.id)),ib=cf.filter(p=>ins.has(p.id)).length,n=eventParticipants(ev).length;return {ib,bad:cf.length,n,frac:n?cf.length/n:0}};
   /* the best day for one piece, or for two pieces worked on together at the same time */
   const memo=new Map(),sizeMemo=new Map();
   const sizeOf=s=>{if(!sizeMemo.has(s.id))sizeMemo.set(s.id,size(s));return sizeMemo.get(s.id)};
@@ -2155,13 +2155,17 @@ function suggestPlan(){
       if(items.length>1&&!dayDoubles(d))return;
       if(items.some(x=>i<(lastIdx[x.s.id]||0)))return;
       const t=fmtT(next[d]);let cost=i*0.01,evs=[];
+      let dead=false;
       items.forEach(x=>{
         const ev=mk(x,d,t,len),r=rOf(x,d,t,len,ev);
-        cost+=r.ib*100000+(r.bad-r.ib)*1000;
+        /* a rehearsal where everybody it needs is unavailable is never planned */
+        if(r.n&&r.bad>=r.n)dead=true;
+        cost+=r.ib*100000+r.frac*10000;
         const mine=partDates[x.s.id]||[],gap=mine.length?Math.min(...mine.map(m=>Math.abs(diffDays(m,d)))):99;
         if(gap===0)cost+=500;else if(gap<3)cost+=50;
         evs.push({ev,r});
       });
+      if(dead)return;
       if(!bst||cost<bst.cost)bst={cost,d,i,len,c,evs,items};
     });
     return bst;
@@ -2181,7 +2185,7 @@ function suggestPlan(){
     for(let k=0;k<queue.length;k++){
       const q=queue[k];if(seenP.has(q.s.id))continue;seenP.add(q.s.id);
       const b1=best([q]);if(!b1)continue;
-      const r=b1.evs[0].r,m=r.ib*100+r.bad,sz=sizeOf(q.s);
+      const r=b1.evs[0].r,m=r.ib*100+r.frac*100,sz=sizeOf(q.s);
       if(!key||m<key.m||(m===key.m&&sz>key.sz)){key={m,sz};pickK=k}
     }
     if(pickK<0)break;
