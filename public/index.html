@@ -311,7 +311,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
     <div class="who" id="who"></div>
   </header>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 23. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 24. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1947,7 +1947,7 @@ function tabScript(){
     <td class="c" title="${esc(partSizeTip(s))}"><b>${partSize(s)}</b></td>
     <td style="min-width:210px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="parts" value="${esc(s.parts.join(', '))}" aria-label="Participants">${s.all?'<div class="small muted">+ everyone in the scene (ALL)</div>':''}${(s.ens||[]).length?`<div class="small ensline" dir="auto"><b>Ensemble:</b> ${esc(s.ens.join(', '))}</div>`:''}${(s.maybe||[]).length?`<div class="small muted" dir="auto"><b>Not sure:</b> ${esc(s.maybe.join(', '))}</div>`:''}</td>
     <td style="min-width:230px">${staffCell(s)}</td>
-    <td class="menucell"><button class="kebab" data-act="row-menu" data-i="${i}" aria-label="Row options" aria-haspopup="menu" aria-expanded="${ui.menuRow===i}">⋯</button>${ui.menuRow===i?`<div class="rowmenu" role="menu"><button role="menuitem" class="danger" data-act="del-scene" data-i="${i}">Remove</button></div>`:''}</td></tr>`;
+    <td class="menucell"><button class="kebab" data-act="row-menu" data-i="${i}" aria-label="Row options" aria-haspopup="menu" aria-expanded="${ui.menuRow===i}">⋯</button>${ui.menuRow===i?`<div class="rowmenu" role="menu"><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="up" ${i===0?'disabled':''}>Move up</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="down" ${i===sc.length-1?'disabled':''}>Move down</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="top" ${i===0?'disabled':''}>Move to the top</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="bottom" ${i===sc.length-1?'disabled':''}>Move to the bottom</button>${isProducer()?`<button role="menuitem" data-act="add-scene" data-at="${i}">Add a part below</button><button role="menuitem" class="danger" data-act="del-scene" data-i="${i}">Remove</button>`:''}</div>`:''}</td></tr>`;
   });
   const canReview=!ui.review&&(ui.rawText||S.plan.script.approved);
   return `${ui.review?reviewCard():''}<div class="card"><div class="row between"><div><h2>Parts</h2></div></div>
@@ -1958,7 +1958,7 @@ function tabScript(){
     ${ui.scriptMsg?`<div class="note ${ui.scriptWarn?'warn':''}">${ui.scriptMsg}${(ui.scriptNotes||[]).length?`<ul class="small" style="margin:6px 0 0;padding-left:18px">${ui.scriptNotes.map(x=>`<li>${x}</li>`).join('')}</ul>`:''}${scenes().some(rowFlags)?'<div class="small" style="margin-top:6px"><span class="flagkey warn"></span> no section or type &nbsp; <span class="flagkey info"></span> ensemble or “not sure” marks (listed in the row)</div>':''}</div>`:''}
 
 </div>
-  <div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and their instructors</h2><p class="muted small">${sc.length} parts</p></div><div class="row">${ui.edit.parts?'<button class="btn sm" data-act="add-scene">Add scene or song</button>':''}${editBar('parts')}</div></div>
+  <div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and their instructors</h2><p class="muted small">${sc.length} parts</p></div><div class="row">${ui.edit.parts&&isProducer()?`<label class="f" style="flex-direction:row;align-items:center;gap:6px"><span class="small">Add</span><select id="add-at" aria-label="Where to add the new part" style="max-width:240px"><option value="">at the end</option>${sc.map((s,i)=>`<option value="${i}">after ${i+1}. ${esc((s.title||sceneLabel(s)).slice(0,32))}</option>`).join('')}</select></label><button class="btn sm" data-act="add-scene">Add scene or song</button>`:''}${editBar('parts')}</div></div>
     <datalist id="partList">${PART_SUGGEST.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
     ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Type</th><th>Title</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="Characters plus instructors: the number the plan uses">People</th><th>Participants (comma separated)</th><th>Instructors</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
     :`<div class="empty"><b>No scenes yet</b><span class="muted small">Upload the script to extract them, or add them by hand.</span></div>`}</div>`;
@@ -3095,7 +3095,21 @@ document.addEventListener('click',e=>{
     case 'edit-save':saveEdit(d.k);render();break;
     case 'edit-cancel':cancelEdit(d.k);render();break;
     case 'suggest-plan':{if(!isProducer())break;if(!suggestPlan())break;commit();break}
-    case 'add-scene':{if(!isProducer()||!ui.edit.parts)break;const sc=scenes(),last=sc[sc.length-1];sc.push({id:uid('s'),act:last?last.act:'',kind:'scene',types:['scene'],num:'',title:'New scene',parts:[],staff:[]});commit();break}
+    case 'add-scene':{
+      if(!isProducer()||!ui.edit.parts)break;
+      const sc=scenes(),sel=$('#add-at'),raw=d.at!==undefined?d.at:(sel?sel.value:''),at=raw===''?sc.length-1:Math.min(+raw,sc.length-1),prev=sc[at];
+      const ns={id:uid('s'),act:prev?prev.act:'',kind:'scene',types:['scene'],num:'',title:'New scene',parts:[],staff:[]};
+      sc.splice(at+1,0,ns);ui.menuRow=null;ui.newScene=ns.id;commit();
+      setTimeout(()=>{const r=document.querySelector('[data-i="'+(at+1)+'"][data-f="title"]');if(r){r.scrollIntoView({block:'center'});r.focus();r.select()}},30);
+      break}
+    case 'move-scene':{
+      if(!canManage()||!ui.edit.parts)break;
+      const sc=scenes(),i=+d.i,s=sc[i];ui.menuRow=null;if(!s)break;
+      const j=d.m==='up'?i-1:d.m==='down'?i+1:d.m==='top'?0:sc.length-1;
+      if(j<0||j>=sc.length||j===i)break;
+      sc.splice(i,1);sc.splice(j,0,s);commit();
+      setTimeout(()=>{const r=document.querySelector('[data-i="'+j+'"][data-f="title"]');if(r)r.scrollIntoView({block:'center'})},30);
+      break}
     case 'rv-off':{const c=ui.review.cands[+d.i];c.on=false;delete c.merged;render();break}
     case 'rv-on':{const c=ui.review.cands[+d.i];c.on=true;delete c.merged;render();break}
     case 'rv-merge':ui.review.merging=+d.i;render();break;
