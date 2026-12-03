@@ -95,6 +95,11 @@ input[type=number]{width:64px;text-align:center;font-variant-numeric:tabular-num
 .chip.wk.off{background:transparent;color:var(--muted)}
 .tbl tr.go:hover td,.tbl tr.go:focus-visible td{background:var(--accent-soft)}
 .tbl tr.go:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.evgroup{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.evgroup.bad{border-left:3px solid var(--bad)}
+.evsub{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;border-top:1px dashed var(--line);padding-top:8px;border-radius:6px}
+.evsub>div{min-width:0}
+.evsub.focus{box-shadow:0 0 0 2px var(--accent);background:var(--accent-soft)}
 .evrow.focus{box-shadow:0 0 0 2px var(--accent);background:var(--accent-soft)}
 .btn.sm{padding:4px 10px;font-size:12px}
 .btn.danger{color:var(--bad)}
@@ -306,7 +311,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
     <div class="who" id="who"></div>
   </header>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-02 · 22. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 23. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -326,6 +331,11 @@ const firstOfMonth=d=>new Date(d.getFullYear(),d.getMonth(),1);
 const r1=n=>Math.round(n*10)/10;
 
 const DEFAULT_POS=['Producer','Director','Musical Instructor','Choreographer','Chief of Section (COS)'];
+const BTS_POS=['Assistant Director','Social Worker'];
+const ART_POS=['Setting','Costumes','Props'];
+const ORCH_POS=['Conductor','Orchestra Producer','Keyboard','Sax','Drums','Flute','Guitar','Bass','Clarinet'];
+const ASSIST_POS='Character assistant';
+const isAssistPos=x=>String(x).toLowerCase()===ASSIST_POS.toLowerCase();
 const PERIODS={
   perf:{name:'Performances',cls:'perf',allow:['show','setday','dress'],hint:'performances, setting day, dress rehearsals'},
   runs:{name:'Runs',cls:'runs',allow:['run','rehearsal'],hint:'runs and rehearsals'},
@@ -337,10 +347,10 @@ const EVT={
 };
 
 /* ---------- state ---------- */
-const emptyPlan=()=>({script:{name:'',scenes:[]},days:{},events:[],alloc:{},rate:{reg:2,runsReg:1},sections:[],characters:[],frame:{first:'',last:'',days:[],skip:[]},rehLen:120,rehStart:'19:00',doubles:'short',groups:[],sugg:null});
+const emptyPlan=()=>({script:{name:'',scenes:[]},days:{},events:[],alloc:{},rate:{reg:2,runsReg:1},sections:[],characters:[],frame:{first:'',last:'',days:[],skip:[]},rehLen:120,rehStart:'19:00',doubles:'short',groups:[],dbl:{days:null,venues:[],venue:''},sugg:null});
 const S={people:{},prods:{},plan:emptyPlan()};
 const ui={view:'avail',ready:false,prod:getProd(),planReady:false,loginMsg:'',prodMsg:'',joinMsg:'',renameProd:'',edit:{},snap:{},menuRow:null,sugBusy:false,newProd:{name:'',first:'',last:'',days:[],file:null,err:''},planSec:'',planAct:'',charMsg:'',tab:'script',mode:'periods',tool:'reg',anchor:null,sel:null,
-  cal:{prod:{view:'month',cur:iso(new Date())},avail:{view:'month',cur:iso(new Date())}},
+  cal:{prod:{view:'quarter',cur:iso(new Date())},avail:{view:'quarter',cur:iso(new Date())}},
   editPerson:null,filter:'',evDraft:null,delta:null,confirm:null,status:'',scriptMsg:'',busy:false,
   form:{name:'',phone:'',email:'',other:'',pos:[]},me:getMe(),lastProd:getProd(),loginEmail:'',availPerson:'',limDraft:null,availMsg:'',welcome:null,
   staffOpen:null,staffDraft:{pid:'',part:''},staffErr:'',wkScroll:264,drag:null,suppressClick:false};
@@ -1121,7 +1131,7 @@ let db=null,saveT=null,pendingSave=false,unsubPlan=null;
 const LS='rehearsal-planner-v2',LS1='rehearsal-planner-v1';
 const plans={};
 const clone=o=>JSON.parse(JSON.stringify(o));
-const normPlan=p=>{const e=emptyPlan();const q=Object.assign(e,p||{});q.rate=Object.assign({reg:2,runsReg:1},(p&&p.rate)||{});if(!Array.isArray(q.sections))q.sections=[];if(!Array.isArray(q.characters))q.characters=[];if(!Array.isArray(q.groups))q.groups=[];q.frame=Object.assign({first:'',last:'',days:[],skip:[]},(p&&p.frame)||{});if(!Array.isArray(q.frame.days))q.frame.days=[];return q};
+const normPlan=p=>{const e=emptyPlan();const q=Object.assign(e,p||{});q.rate=Object.assign({reg:2,runsReg:1},(p&&p.rate)||{});if(!Array.isArray(q.sections))q.sections=[];if(!Array.isArray(q.characters))q.characters=[];if(!Array.isArray(q.groups))q.groups=[];if(!q.dbl||typeof q.dbl!=='object')q.dbl={days:null,venues:[],venue:''};q.frame=Object.assign({first:'',last:'',days:[],skip:[]},(p&&p.frame)||{});if(!Array.isArray(q.frame.days))q.frame.days=[];return q};
 const lsSave=()=>{try{if(ui.prod)plans[ui.prod]=S.plan;localStorage.setItem(LS,JSON.stringify({people:S.people,prods:S.prods,plans}))}catch(e){}};
 function lsLoad(){
   try{
@@ -1475,10 +1485,10 @@ const workOf=s=>{const w=Array.isArray(s.work)?s.work.filter(x=>WORK[x]):[];retu
 const WORK_W={vocal:4,choreo:3,acting:3};
 /* a part's rehearsals divided between its work types, in quarters of a rehearsal, vocal first */
 function workSplit(s,units){
-  const ts=workOf(s),q=Math.round(units*4),tot=ts.reduce((a,t)=>a+WORK_W[t],0);
+  const ts=workOf(s),R=24,q=Math.round(units*R),tot=ts.reduce((a,t)=>a+WORK_W[t],0);
   const raw=ts.map(t=>q*WORK_W[t]/tot),fl=raw.map(Math.floor);let rest=q-fl.reduce((a,b)=>a+b,0);
   raw.map((r,i)=>[r-fl[i],i]).sort((a,b)=>b[0]-a[0]||a[1]-b[1]).forEach(x=>{if(rest>0){fl[x[1]]++;rest--}});
-  return ts.map((t,i)=>({t,u:fl[i]/4}));
+  return ts.map((t,i)=>({t,u:fl[i]/R}));
 }
 /* the work type an instructor's "part" label stands for, if any */
 const workOfLabel=txt=>{const s=String(txt||'');if(/vocal|sing|music|voice|שיר|ווקאל|מוזיק/i.test(s))return 'vocal';if(/chor|danc|move|כוריאו|תנוע|ריקוד/i.test(s))return 'choreo';if(/act|direct|stag|dialog|drama|משחק|בימוי|במאי/i.test(s))return 'acting';return null};
@@ -1494,6 +1504,18 @@ const groupSum=g=>g.ids.reduce((a,i)=>a+unitsById(i),0);
 const groupLongest=g=>Math.max(0,...g.ids.map(unitsById));
 const groupUnits=(g,squeeze)=>g.mode==='longest'||(squeeze&&g.mode!=='sum')?groupLongest(g):groupSum(g);
 const groupName=g=>g.name||g.ids.map(i=>{const s=scenes().find(x=>x.id===i);return s?(s.title||sceneLabel(s)):''}).join(' + ');
+/* doubles: two rehearsals at the same time, in two rooms. On by default; the venue and the days can switch them off. */
+const dblCfg=()=>{const d=S.plan.dbl||{};return {days:Array.isArray(d.days)?d.days:null,venues:Array.isArray(d.venues)?d.venues:[],venue:d.venue||''}};
+const venueByName=n=>{const t=String(n||'').trim().toLowerCase();return t?dblCfg().venues.find(v=>v.name.toLowerCase()===t)||null:null};
+const defVenue=()=>{const c=dblCfg();return c.venues.find(v=>v.id===c.venue)||null};
+const dayDoubles=date=>{const c=dblCfg();if(c.days&&!c.days.includes(parseISO(date).getDay()))return false;const v=defVenue();return v?v.double!==false:true};
+/* a rehearsal held in a venue that fits one rehearsal at a time cannot have a partner there */
+const slotDoubles=e=>{const v=venueByName(e.loc);return v?v.double!==false:dayDoubles(e.date)};
+/* a part's allocation can be counted in rehearsals or in hours. A Chief of Section chooses for their section, a producer for the rest. It is stored in rehearsals. */
+const allocBy=s=>{const x=s&&s.sec?sectionById(s.sec):null;return (x&&x.allocBy)||S.plan.allocBy||'reh'};
+const toShown=(s,u)=>allocBy(s)==='hours'?u*rehLen()/60:u;
+const fromShown=(s,v)=>{v=+v||0;return allocBy(s)==='hours'?Math.max(0,Math.min(99,Math.round(v*60/rehLen()*1000)/1000)):roundQ(v)};
+const allocStep=s=>0.25;
 const roundQ=x=>Math.max(0,Math.min(99,Math.round((+x||0)*4)/4));
 function perSceneScheduled(){
   const m={};
@@ -1542,13 +1564,13 @@ function goPage(k){
   endEdits();
   ui.confirm=null;ui.welcome=null;ui.limDraft=null;ui.availMsg='';ui.availPerson='';ui.editPerson=null;ui.evDraft=null;ui.anchor=null;ui.savedMsg='';ui.sel=null;
   if(['plan','script','sections','cast','rehearse'].includes(k)){ui.view='producer';ui.tab=k}
-  else if(k==='role'){const p=me();ui.editPerson=p.id;ui.form={name:p.name,phone:p.phone,email:p.email,other:'',pos:posOf(p).slice(),cosSecs:cosPrefill(p.id)};ui.view='signup'}
+  else if(k==='role'){const p=me();ui.editPerson=p.id;ui.form={name:p.name,phone:p.phone,email:p.email,other:'',pos:posOf(p).slice(),cosSecs:cosPrefill(p.id),assist:assistPrefill(p)};ui.view='signup'}
   else ui.view=k;
   render();
 }
 /* ---------- edit and save: a card is frozen until Edit is pressed ---------- */
 const SNAP={
-  frame:()=>({frame:S.plan.frame,days:S.plan.days,rate:S.plan.rate,rehLen:S.plan.rehLen,rehStart:S.plan.rehStart,events:S.plan.events}),
+  frame:()=>({dbl:S.plan.dbl,frame:S.plan.frame,days:S.plan.days,rate:S.plan.rate,rehLen:S.plan.rehLen,rehStart:S.plan.rehStart,events:S.plan.events}),
   periods:()=>({days:S.plan.days,events:S.plan.events,frame:S.plan.frame}),
   alloc:()=>({alloc:S.plan.alloc}),
   parts:()=>({script:S.plan.script,characters:S.plan.characters,sections:S.plan.sections,alloc:S.plan.alloc})
@@ -1593,9 +1615,18 @@ function positionOptions(){
   const seen=new Set(),out=[];
   const add=(n,g,he)=>{const k=n.toLowerCase();if(!seen.has(k)){seen.add(k);out.push({name:n,group:g,he:he||''})}};
   DEFAULT_POS.forEach(n=>add(n,'Behind the scenes'));
+  BTS_POS.forEach(n=>add(n,'Behind the scenes'));
+  ART_POS.forEach(n=>add(n,'Art'));
+  ORCH_POS.forEach(n=>add(n,'Orchestra'));
+  add(ASSIST_POS,'Cast');
   roleList().forEach(r=>add(r.name,'Roles',r.he));
   members().forEach(p=>posOf(p).forEach(n=>add(n,'Other')));
   return out;
+}
+/* people who help a main actor of a character; they are needed except in vocal rehearsals */
+function assistantsOf(role,work){
+  if(work==='vocal')return [];
+  return members().filter(p=>p.assist&&ui.prod&&(p.assist[ui.prod]||[]).some(c=>String(c).toLowerCase()===role.toLowerCase())&&posOf(p).some(isAssistPos));
 }
 function peopleFor(role){return members().filter(p=>posOf(p).some(x=>x.toLowerCase()===role.toLowerCase()))}
 
@@ -1669,19 +1700,27 @@ function posSelectHTML(){
   const have=new Set(ui.form.pos.map(x=>x.toLowerCase())),grant=canGrant();
   const groups={};
   positionOptions().forEach(o=>{const g=isProd(o.name)?'Producer':o.group;(groups[g]=groups[g]||[]).push(o)});
-  const order=['Producer','Behind the scenes','Roles','Other'];
-  const label={Producer:'Producer','Behind the scenes':'Behind the scenes',Roles:'Characters in the production',Other:'Added by the team'};
+  const order=['Producer','Behind the scenes','Art','Orchestra','Cast','Roles','Other'];
+  const label={Producer:'Producer','Behind the scenes':'Behind the scenes',Art:'Behind the scenes · Art',Orchestra:'Orchestra',Cast:'Cast',Roles:'Characters in the production',Other:'Added by the team'};
   const opt=o=>{const lock=RESTRICTED(o.name)&&!grant;return `<option value="${esc(o.name)}" ${have.has(o.name.toLowerCase())||lock?'disabled':''}>${esc(o.name)}${o.he?' · '+esc(o.he):''}${lock?' (a producer assigns this)':''}</option>`};
   return '<option value="">Choose a position…</option>'+order.filter(g=>groups[g]).map(g=>`<optgroup label="${label[g]}">${groups[g].map(opt).join('')}</optgroup>`).join('');
 }
-function refreshPos(){const c=$('#posChips'),s=$('#f-pos'),b=$('#cosBox');if(c)c.innerHTML=posChipsHTML();if(s)s.innerHTML=posSelectHTML();if(b)b.innerHTML=cosBoxHTML()}
+function refreshPos(){const c=$('#posChips'),s=$('#f-pos'),b=$('#cosBox');if(c)c.innerHTML=posChipsHTML();if(s)s.innerHTML=posSelectHTML();if(b)b.innerHTML=cosBoxHTML();const ab=$('#assistBox');if(ab)ab.innerHTML=assistBoxHTML()}
 function addOtherPos(){
   const i=$('#f-other');if(!i)return;const v=i.value.trim();
   if(v&&RESTRICTED(v)&&!canGrant()){const e=$('#formErr');if(e)e.textContent='Only a producer can give the Producer role.';return}
   if(v&&!ui.form.pos.some(x=>x.toLowerCase()===v.toLowerCase()))ui.form.pos.push(v);
   i.value='';ui.form.other='';refreshPos();
 }
-const resetForm=()=>{ui.form={name:'',phone:'',email:'',other:'',pos:[],cosSecs:[]}};
+const resetForm=()=>{ui.form={name:'',phone:'',email:'',other:'',pos:[],cosSecs:[],assist:[]}};
+const assistPrefill=p=>((p&&p.assist&&ui.prod&&p.assist[ui.prod])||[]).slice();
+/* a character assistant helps a main actor and is needed in the same rehearsals, except vocal ones */
+function assistBoxHTML(){
+  if(!ui.form.pos.some(isAssistPos)||!ui.prod||!S.prods[ui.prod])return '';
+  const chars=roleList().filter(r=>r.scenes||r.ens);
+  if(!chars.length)return '<div class="note small">This production has no characters yet. Once they are added you can choose the ones you help by editing your role.</div>';
+  return `<div class="groupbox"><span class="small muted"><b>Which characters do you help?</b> (one or more)</span><div class="checks">${chars.map(r=>`<label><input type="checkbox" name="assistchar" value="${esc(r.name)}" ${(ui.form.assist||[]).some(x=>x.toLowerCase()===r.name.toLowerCase())?'checked':''}><span dir="auto">${esc(r.name)}</span></label>`).join('')}</div><p class="small muted">You are needed in the same rehearsals as the main actor of the character, except the vocal ones.</p></div>`;
+}
 const isCosPos=x=>/chief of section|^co[fs]$|\(co[fs]\)/i.test(x);
 const cosPrefill=id=>sections().filter(x=>x.cof===id).map(x=>x.id);
 /* anyone can say they are the Chief of a section that has no chief yet; a producer can change it in Sections */
@@ -1706,6 +1745,7 @@ function posBoxHTML(){
       <label class="f">Position (choose one or more)<select id="f-pos">${posSelectHTML()}</select></label>
       <div class="chips" id="posChips" aria-live="polite">${posChipsHTML()}</div>
       <div id="cosBox">${cosBoxHTML()}</div>
+      <div id="assistBox">${assistBoxHTML()}</div>
       ${noRoles?'<p class="small muted">The characters of the production appear in this list after the producers upload the script or a list of parts.</p>':''}
       <div class="row" style="flex-wrap:nowrap"><input type="text" id="f-other" dir="auto" placeholder="Not in the list? Type a position" aria-label="Another position" value="${esc(ui.form.other)}"><button type="button" class="btn sm" data-act="pos-add-other">Add</button></div>
     </div>`;
@@ -1747,7 +1787,7 @@ function submitSignup(){
   const producer=$('#f-producer')?$('#f-producer').checked:!!(old&&old.producer);
   const kindMissing=!!$('#f-producer')&&!$('#f-producer').checked&&!$('#f-notproducer').checked;
   const inProd=editing&&!!ui.prod&&!!S.prods[ui.prod];
-  const cosSecs=(ui.form.cosSecs||[]).slice();
+  const cosSecs=(ui.form.cosSecs||[]).slice(),assist=(ui.form.assist||[]).slice();
   const pos=ui.form.pos.slice(),extra=$('#f-other')?g('f-other'):'';
   if(extra&&!pos.some(x=>x.toLowerCase()===extra.toLowerCase()))pos.push(extra);
   const errs=[];
@@ -1757,6 +1797,7 @@ function submitSignup(){
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))errs.push('Enter a valid email address.');
   if(inProd&&!pos.length)errs.push('Choose at least one position.');
   if(inProd&&pos.some(isCosPos)&&sections().length&&!(ui.form.cosSecs||[]).length)errs.push('Choose the section you are Chief of.');
+  if(inProd&&pos.some(isAssistPos)&&roleList().length&&!assist.length)errs.push('Choose the character you help.');
   const oldPos=old?posOf(old).map(x=>x.toLowerCase()):[];
   if(inProd&&pos.some(x=>RESTRICTED(x)&&!oldPos.includes(x.toLowerCase()))&&!canGrant())errs.push('Only a producer can give the Producer role.');
   const dup=Object.values(S.people).find(p=>(p.email||'').toLowerCase()===email.toLowerCase()&&p.id!==ui.editPerson);
@@ -1767,13 +1808,13 @@ function submitSignup(){
   Object.assign(rec,{id,name,phone,email,ts:Date.now()});
   if(self)rec.producer=producer;
   if(!rec.roles){rec.roles={};if(rec.positions&&ui.prod)rec.roles[ui.prod]=rec.positions;delete rec.positions}
-  if(inProd)rec.roles[ui.prod]=pos;
+  if(inProd){rec.roles[ui.prod]=pos;rec.assist=rec.assist||{};if(pos.some(isAssistPos))rec.assist[ui.prod]=assist;else delete rec.assist[ui.prod]}
   savePerson(rec).then(ok=>{
     if(!ok)return;
     if(inProd)applyCos(id,pos,cosSecs);
     resetForm();
     if(editing){
-      if(id===ui.me){ui.editPerson=id;ui.form={name:rec.name,phone:rec.phone,email:rec.email,other:'',pos:posOf(rec).slice(),cosSecs:cosPrefill(rec.id)};ui.savedMsg='Saved.'}
+      if(id===ui.me){ui.editPerson=id;ui.form={name:rec.name,phone:rec.phone,email:rec.email,other:'',pos:posOf(rec).slice(),cosSecs:cosPrefill(rec.id),assist:assistPrefill(rec)};ui.savedMsg='Saved.'}
       else{ui.editPerson=null;ui.view='people'}
     }else{
       ui.me=id;setMe(id);ui.availPerson=id;ui.loginMsg='';ui.prod='';watchPlan();ui.view='avail';ui.editPerson=null;
@@ -1967,7 +2008,7 @@ function tabCast(){
       <td style="min-width:240px"><div class="chips">${who.length?who.map(p=>`<span class="chip acc" dir="auto">${esc(p.name)}<button type="button" class="chipx" data-act="char-unassign" data-n="${esc(r.name)}" data-id="${p.id}" aria-label="Take ${esc(p.name)} off ${esc(r.name)}">×</button></span>`).join(''):'<span class="chip warn">Not cast yet</span>'}</div>
         ${free.length?`<select data-act="char-assign" data-n="${esc(r.name)}" aria-label="Cast someone as ${esc(r.name)}" style="margin-top:6px"><option value="">Cast someone…</option>${free.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>`:''}</td>
       <td>${!r.scenes&&!r.ens?`<button class="btn sm danger" data-act="char-del" data-n="${esc(r.name)}">Remove</button>`:''}</td></tr>`}).join('');
-  const crew=DEFAULT_POS.filter(n=>!isProd(n)||true).map(n=>{const w=peopleFor(n);return `<tr><td><b>${esc(n)}</b></td><td dir="auto">${w.length?esc(w.map(p=>p.name).join(', ')):'<span class="muted">No one yet</span>'}</td></tr>`}).join('');
+  const crew=[...DEFAULT_POS,...BTS_POS,...ART_POS,...ORCH_POS,ASSIST_POS].filter(n=>DEFAULT_POS.includes(n)||peopleFor(n).length).map(n=>{const w=peopleFor(n);return `<tr><td><b>${esc(n)}</b></td><td dir="auto">${w.length?esc(w.map(p=>p.name).join(', ')):'<span class="muted">No one yet</span>'}</td></tr>`}).join('');
   return `<div class="card"><div><h2>Characters</h2><p class="muted small">The characters of this production. They are the roles people choose when they sign up, so each person who picks one appears under “Played by”. You can also cast someone here. ${roles.length} characters${roles.length?`, ${open} not cast yet`:''}.</p></div>
     <form id="charForm" class="row" style="flex-wrap:nowrap" novalidate><input type="text" id="charNew" dir="auto" placeholder="Add a character" aria-label="New character"><button class="btn pri" type="submit" style="white-space:nowrap">Add character</button></form>
     <div class="err" role="alert">${esc(ui.charMsg)}</div>
@@ -1990,7 +2031,7 @@ function plannedDates(){
   return Object.keys(S.plan.days).filter(d=>S.plan.days[d]==='reg'&&fd.includes(parseISO(d).getDay())).sort();
 }
 function planSig(){
-  const raw=JSON.stringify([S.plan.alloc,S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,S.plan.days,S.plan.doubles,S.plan.groups,scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify([S.plan.alloc,S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,S.plan.days,S.plan.dbl,S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -1999,10 +2040,11 @@ function planSig(){
 function suggestPlan(){
   const dates=plannedDates(),sc=scenes();
   if(!dates.length||!sc.length)return null;
-  const L=rehLen(),start0=toMin(S.plan.rehStart||'19:00'),dmode=S.plan.doubles||'short';
+  const L=rehLen(),start0=toMin(S.plan.rehStart||'19:00'),venue=(defVenue()||{}).name||'';
   S.plan.events=S.plan.events.filter(e=>!e.auto&&!e.sug);
   const used={},next={};dates.forEach(d=>{used[d]=0;next[d]=start0});
-  S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&used[e.date]!==undefined){used[e.date]+=evLen(e)/L;if(e.time)next[e.date]=Math.max(next[e.date],toMin(e.time)+evLen(e))}});
+  const seenDbl=new Set();
+  S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&used[e.date]!==undefined){if(e.dbl&&seenDbl.has(e.dbl)){return}if(e.dbl)seenDbl.add(e.dbl);used[e.date]+=evLen(e)/L;if(e.time)next[e.date]=Math.max(next[e.date],toMin(e.time)+evLen(e))}});
   const done=perSceneScheduled();
   const size=s=>s.isGroup?new Set(eventParticipants({mode:'pick',ids:s.ids,work:'',date:'',type:'rehearsal'})).size:partSize(s);
   const free=dates.reduce((a,d)=>a+Math.max(0,1-used[d]),0);
@@ -2023,7 +2065,7 @@ function suggestPlan(){
   /* every part's rehearsals become pieces of work in the order vocal, choreo, acting; the biggest parts come first */
   const queue=[];let needAll=0;
   order.forEach(x=>{needAll+=x.need;(x.s.isGroup?[{t:'',u:x.need}]:workSplit(x.s,x.need)).forEach(w=>{let rem=w.u;while(rem>0.001){const c=Math.min(1,rem);queue.push({s:x.s,t:w.t,c});rem-=c}})});
-  const canDbl=dmode==='always'||(dmode==='short'&&needAll>free+0.001);
+  const anyDbl=dates.some(dayDoubles);
   const lenOf=c=>Math.max(5,Math.round(c*L/5)*5);
   const mk=(x,d,time,len)=>({date:d,time,len,mode:'pick',ids:x.s.ids?x.s.ids.slice():[x.s.id],type:'rehearsal',mgr:'',work:x.t||''});
   const pset=(x,len)=>new Set(eventParticipants(mk(x,dates[0],'',len)));
@@ -2035,6 +2077,7 @@ function suggestPlan(){
     const c=items[0].c,len=lenOf(c);let bst=null;
     dates.forEach((d,i)=>{
       if(1-used[d]<c-0.001)return;
+      if(items.length>1&&!dayDoubles(d))return;
       if(items.some(x=>i<(lastIdx[x.s.id]||0)))return;
       const t=fmtT(next[d]);let cost=i*0.01,evs=[];
       items.forEach(x=>{
@@ -2051,7 +2094,7 @@ function suggestPlan(){
   function put(b){
     const dbl=b.items.length>1?uid('d'):'';
     b.evs.forEach(({ev,r},k)=>{
-      const e={...ev,id:uid('e'),loc:'',from:'',to:'',sec:'',sug:true,src:b.d};if(dbl)e.dbl=dbl;
+      const e={...ev,id:uid('e'),loc:venue,from:'',to:'',sec:'',sug:true,src:b.d};if(dbl)e.dbl=dbl;
       S.plan.events.push(e);made++;if(r.bad)conflicts++;if(r.ib)instC++;
       const x=b.items[k];(partDates[x.s.id]=partDates[x.s.id]||[]).push(b.d);lastIdx[x.s.id]=Math.max(lastIdx[x.s.id]||0,b.i);gotBy[x.s.id]=(gotBy[x.s.id]||0)+b.c;
     });
@@ -2059,10 +2102,7 @@ function suggestPlan(){
   }
   while(queue.length){
     let A=queue.shift(),placed=false;
-    /* in the default mode a double is also used when the part alone has no day where everyone is free: sharing a slot frees a day for others */
-    let want=canDbl;
-    if(!want&&dmode==='short'){const b1=best([A]);want=!b1||b1.evs.some(z=>z.r.bad>0)}
-    if(want){
+    if(anyDbl){
       const pa=pset(A,lenOf(A.c)),seen=new Set([A.s.id]);let pick=-1,pbest=null,tried=0;
       for(let k=0;k<queue.length&&tried<14;k++){
         const q=queue[k];if(seen.has(q.s.id))continue;seen.add(q.s.id);
@@ -2163,7 +2203,7 @@ function rehDays(){
 }
 function rehLineHTML(e){
   const ins=eventInstructors(e).map(x=>x.p.name),cf=eventConflicts(e);
-  return `<button type="button" class="rp ${cf.length?'bad':''}" data-act="goto-event" data-id="${e.id}" title="Open this rehearsal on the calendar"><b dir="auto">${esc(contentBase(e))}</b>${e.work&&e.mode!=='full'?` <span class="chip">${esc(WORK[e.work].name)}</span>`:''}${ins.length?` <span class="small muted" dir="auto">· ${esc(ins.join(', '))}</span>`:''}${cf.length?` <span class="small" style="color:var(--bad)">· ✕${cf.length}</span>`:''}</button>`;
+  return `<button type="button" class="rp ${cf.length?'bad':''}" data-act="goto-event" data-id="${e.id}" title="Open this rehearsal on the calendar"><b dir="auto">${esc(contentBase(e))}</b>${e.work&&e.mode!=='full'?` <span class="chip">${esc(WORK[e.work].name)}</span>`:''}${ins.length?` <span class="small muted" dir="auto">· ${esc(ins.join(', '))}</span>`:''}${cf.length?` <span class="small" style="color:var(--bad)">· ✕${cf.length}</span>`:''}${!e.auto&&!e.sug&&e.type==='rehearsal'?' <span class="chip" title="Added or edited by hand. The plan is built around it.">By hand</span>':''}</button>`;
 }
 function rehTableHTML(){
   const days=rehDays();
@@ -2183,7 +2223,7 @@ function rehTableHTML(){
       <td class="nowrap">${esc(fmtDate(D.date,{weekday:'short',day:'numeric',month:'short'}))}</td>
       <td class="rehplan">${plan}</td>
       <td class="small" dir="auto" style="min-width:150px"><b>${need.size}</b>${need.size?' · '+esc([...need.values()].join(', ')):''}</td>
-      <td class="small" dir="auto" style="min-width:150px">${miss.size?`<span class="chip bad h${hl}">${miss.size} missing</span> ${[...miss.values()].map(x=>esc(x.name)+(x.t.length?` <span class="muted">(${x.t.join(', ')})</span>`:'')).join(', ')}`:'<span class="chip ok">Everyone is free</span>'}</td></tr>`}).join('');
+      <td class="small" dir="auto" style="min-width:150px">${miss.size?`<span class="chip bad h${hl}">${miss.size} missing</span> ${[...miss.values()].map(x=>esc(x.name)+(x.t.length?` <span class="muted">(${x.t.join(', ')})</span>`:'')).join(', ')}`:''}</td></tr>`}).join('');
   return `<div class="groupbox" style="gap:8px"><div><b>Rehearsals, in order</b> <span class="small muted">· click a rehearsal or a part of it to open it on the calendar</span></div>
     <div class="tblwrap scroll" style="max-height:520px"><table class="tbl reh-sched"><thead><tr><th title="Rehearsal number">#</th><th>Date</th><th>Rehearsal plan</th><th title="The people the rehearsal needs: cast of the parts and their instructors">Required</th><th title="Required people who are not available at that time">Missing</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
@@ -2195,18 +2235,17 @@ function planCard(){
   const why=!sc.length?'Add the parts first.':!days.length?'Choose the rehearsal days and the first rehearsal and last performance dates first.':'';
   const res=prod&&g?`<div class="groupbox" style="gap:8px">
       <div><b>Last suggestion</b> <span class="small muted">· ${esc(new Date(g.at).toLocaleString())}</span></div>
-      <div class="chips"><span class="chip ok">${g.made} rehearsal parts scheduled</span>${g.conflicts?`<span class="chip bad">${g.conflicts} with an unavailable required member (red on the calendar)</span>`:'<span class="chip ok">Everyone required is free in each one</span>'}${g.instConflicts?`<span class="chip bad">${g.instConflicts} with an unavailable instructor</span>`:(g.made?'<span class="chip ok">Every instructor is free in each one</span>':'')}${g.left.length?`<span class="chip warn">${g.left.length} parts not fully scheduled</span>`:''}</div>
+      <div class="chips"><span class="chip ok">${g.made} rehearsal parts scheduled</span>${g.conflicts?`<span class="chip bad">${g.conflicts} with an unavailable required member (red on the calendar)</span>`:''}${g.instConflicts?`<span class="chip bad">${g.instConflicts} with an unavailable instructor</span>`:''}${g.left.length?`<span class="chip warn">${g.left.length} parts not fully scheduled</span>`:''}</div>
       ${g.left.length?`<p class="small muted">The biggest parts were placed first, so the parts not fully scheduled are the smallest ones: ${esc(g.left.map(x=>x.title).slice(0,8).join(', '))}${g.left.length>8?' …':''}.</p>`:''}
     </div>`:'';
-  const dm=S.plan.doubles||'short';
   return `<div class="card" id="planCard"><div><h2>Suggest a plan</h2><p class="muted small">Places the work on every part on the planned rehearsal days: vocal first, then choreo, then acting. The instructors being free comes first, then as many of the cast as possible.</p></div>
     ${prod?`<div class="sumbar"><div class="stat"><small>Rehearsals needed</small><strong>${r2(need)}</strong><span class="small muted">${r2(m.alloc)} allocated${noDef?` + ${r2(m.def)} default for ${noDef} parts`:''}</span></div>
       <div class="stat ${need>days.length?'bad':''}"><small>Rehearsal days</small><strong>${days.length}</strong><span class="small muted">${rehLen()} min each</span></div>
       <div class="stat"><small>Parts</small><strong>${sc.length}</strong></div></div>
-    ${need>days.length&&days.length?`<div class="note warn">There are more rehearsals than days. ${dm==='never'?'Allow doubles below, or the':'The'} biggest parts are placed first and the rest are listed as left out.</div>`:''}
-    ${stale?`<div class="note warn">Availability, roles or allocations changed since the last suggestion. Click Suggest a plan to update it.</div>`:''}
+    ${need>days.length&&days.length?`<div class="note warn">There are more rehearsals than days. The biggest parts are placed first and the rest are listed as left out.</div>`:''}
+    ${stale?`<div class="note warn">Availability, roles, allocations or rehearsals added by hand changed since the last suggestion. Click Suggest a plan to update it.</div>`:''}
     <div class="row"><button class="btn pri" data-act="suggest-plan" ${why?'disabled':''}>Suggest a plan</button>
-      <label class="f" style="flex-direction:row;align-items:center;gap:8px"><span class="small">Doubles</span><select id="doubles" title="A double works on two parts at the same time, when they need different people. A song with a scene is preferred."><option value="short" ${dm==="short"?"selected":""}>When it helps (time or people are short)</option><option value="always" ${dm==='always'?'selected':''}>Whenever possible</option><option value="never" ${dm==='never'?'selected':''}>Never</option></select></label>
+
       <span class="small muted">${why||'Rehearsals you added or edited by hand stay. Earlier suggestions are replaced.'}</span></div>
     ${res}`:''}
     <div class="seg2" role="tablist" aria-label="Show the plan by"><button type="button" class="${foc==='reh'?'on':''}" data-act="plan-focus" data-k="reh">By rehearsal</button><button type="button" class="${foc==='part'?'on':''}" data-act="plan-focus" data-k="part">By part</button></div>
@@ -2226,12 +2265,22 @@ function calendarCard(){
     ${segs.length?`<div class="chips">${segs.map(s=>`<span class="chip" style="background:var(--${PERIODS[s.type].cls}-bg);color:var(--${PERIODS[s.type].cls})">${PERIODS[s.type].name} · ${fmtDate(s.start,{day:'numeric',month:'short'})} – ${fmtDate(s.end,{day:'numeric',month:'short'})} · ${r1(s.days/7)} wks</span>`).join('')}</div>`:''}
   </div>`;
 }
+/* the Doubles part of the production setting: venues and days that allow two rehearsals at once */
+function doublesHTML(){
+  const c=dblCfg(),some=!!c.days;
+  return `<div class="groupbox" id="dblSet" style="gap:10px;border-top:1px solid var(--line);padding-top:12px"><div><b>Doubles</b><p class="small muted">A double is two parts rehearsed at the same time in two rooms. The plan uses them whenever two parts need different people. A rehearsal that should be on its own can be edited in its event. A venue that fits one rehearsal at a time stops doubles there.</p></div>
+    <div class="f"><span>Days with doubles</span><div class="chips"><label class="pick"><input type="radio" name="dbl-days" value="all" ${some?'':'checked'}><span>Every rehearsal day</span></label><label class="pick"><input type="radio" name="dbl-days" value="some" ${some?'checked':''}><span>Only certain days of the week</span></label></div>
+      ${some?`<div class="chips">${DOW.map((x,i)=>`<label class="pick"><input type="checkbox" name="dbl-day" value="${i}" ${c.days.includes(i)?'checked':''}><span>${x}</span></label>`).join('')}</div><p class="small muted">The other days have a single venue: one rehearsal at a time.</p>`:''}</div>
+    <div class="f"><span>Venues <span class="small muted">(optional)</span></span>
+      ${c.venues.length?`<div class="tblwrap"><table class="tbl"><thead><tr><th>Venue</th><th>Fits two rehearsals at once</th><th>Usual venue</th><th></th></tr></thead><tbody>${c.venues.map(v=>`<tr><td dir="auto"><b>${esc(v.name)}</b></td><td class="c"><input type="checkbox" name="venue-dbl" value="${v.id}" ${v.double!==false?'checked':''} aria-label="${esc(v.name)} fits two rehearsals at once"></td><td class="c"><input type="radio" name="venue-def" value="${v.id}" ${c.venue===v.id?'checked':''} aria-label="${esc(v.name)} is the usual venue"></td><td><button type="button" class="btn sm danger" data-act="venue-del" data-id="${v.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="small muted">No venues yet. Add the places you rehearse in, and say which fit two rehearsals at once. The location of an event picks its venue.</p>'}
+      <div class="row"><input type="text" id="venue-new" dir="auto" placeholder="Venue name" style="max-width:260px" aria-label="New venue"><button type="button" class="btn sm" data-act="venue-add">Add venue</button></div></div></div>`;
+}
 const frameSet=()=>!!(S.plan.frame.first&&S.plan.frame.last);
 const frameOpen=()=>!!ui.edit.frame||(ui.frameOpen===undefined?!frameSet():ui.frameOpen);
 function frameCard(){
   const f=S.plan.frame,days=f.days||[];
-  if(!frameOpen())return `<div class="card" data-scope="frame"><div class="row between"><h2>Timeframe</h2><span data-keep><button type="button" class="btn sm" data-act="frame-toggle" aria-expanded="false">▸ Show</button></span></div></div>`;
-  return `<div class="card" data-scope="frame"><div class="row between"><div><h2>Timeframe</h2><p class="muted small">Every day from the first rehearsal to the last performance belongs to a period.</p></div><div class="row">${frameSet()&&!ui.edit.frame?'<span data-keep><button type="button" class="btn sm" data-act="frame-toggle" aria-expanded="true">▾ Hide</button></span>':''}${editBar('frame')}</div></div>
+  if(!frameOpen())return `<div class="card" data-scope="frame"><div class="row between"><h2>Production Setting</h2><span data-keep><button type="button" class="btn sm" data-act="frame-toggle" aria-expanded="false">▸ Show</button></span></div></div>`;
+  return `<div class="card" data-scope="frame"><div class="row between"><div><h2>Production Setting</h2><p class="muted small">The dates, the usual rehearsal times and where and how many rehearsals can run at once.</p></div><div class="row">${frameSet()&&!ui.edit.frame?'<span data-keep><button type="button" class="btn sm" data-act="frame-toggle" aria-expanded="true">▾ Hide</button></span>':''}${editBar('frame')}</div></div>
     ${ui.frameMsg?`<div class="note warn" role="alert">${esc(ui.frameMsg)}</div>`:''}
     <div class="formgrid"><label class="f">First rehearsal<input type="date" id="fr-first" value="${esc(f.first)}"></label><label class="f">Last performance<input type="date" id="fr-last" value="${esc(f.last)}"></label>
       <label class="f">Default length of a rehearsal (minutes)<input type="number" id="fr-len" min="15" max="600" step="5" value="${rehLen()}"></label>
@@ -2242,6 +2291,7 @@ function frameCard(){
       <div class="chips">${DOW.map((x,i)=>`<label class="pick"><input type="checkbox" name="fr-day" value="${i}" ${days.includes(i)?'checked':''}><span>${x}</span></label>`).join('')}</div></div>
     <div class="row">${days.length?'':`<label class="f" style="flex-direction:row;align-items:center;gap:8px">Rehearsals period: rehearsals per week<input type="number" id="rate-reg" min="0" max="14" value="${S.plan.rate.reg}"></label>`}
     <label class="f" style="flex-direction:row;align-items:center;gap:8px">Runs period: rehearsals per week<input type="number" id="rate-runs" min="0" max="14" value="${S.plan.rate.runsReg}"></label></div>
+    ${doublesHTML()}
   </div>`;
 }
 function tabPlan(){
@@ -2270,7 +2320,7 @@ function requiredOf(e){
   const out={people:[],roles:[]},seen=new Set();
   resolveIds(e).forEach(id=>{
     const s=scenes().find(x=>x.id===id);if(!s)return;
-    (s.parts||[]).forEach(r=>{const ps=peopleFor(r);if(!ps.length){if(!out.roles.includes(r))out.roles.push(r)}else ps.forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:r})}})});
+    (s.parts||[]).forEach(r=>{const ps=peopleFor(r);if(!ps.length){if(!out.roles.includes(r))out.roles.push(r)}else ps.forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:r})}});assistantsOf(r,e.work).forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:'Assistant · '+r})}})});
   });
   eventInstructors(e).forEach(x=>{if(!seen.has(x.p.id)){seen.add(x.p.id);out.people.push({p:x.p,role:x.role,staff:true})}});
   const off=new Set(eventConflicts(e).map(p=>p.id));
@@ -2285,6 +2335,47 @@ function requiredHTML(e,open){
     <div class="chips" style="margin-top:6px">${r.people.map(x=>`<span class="chip ${x.off?'bad':''}" dir="auto" title="${x.off?'Unavailable at this time':''}">${esc(x.p.name)} · ${esc(x.role)}${x.off?' ✕':''}</span>`).join('')}${r.roles.map(x=>`<span class="chip ghost" dir="auto" title="No one has signed up for this role yet">${esc(x)} · not signed up</span>`).join('')}</div></details>`;
 }
 const evRange=e=>e.time?`${e.time}–${fmtT(toMin(e.time)+evLen(e))}`:'';
+/* the events of a day. Parts rehearsed together (a double) are one rehearsal with a line per part. */
+function evBadges(e){
+  return `${e.auto?' <span class="chip">Planned</span>':''}${e.sug?' <span class="chip">Suggested</span>':''}${!e.auto&&!e.sug&&e.type==='rehearsal'?' <span class="chip" title="Added or edited by hand. The plan is built around it.">By hand</span>':''}`;
+}
+function evRowHTML(e,prod,sub){
+  const cf=eventConflicts(e),can=canEditEvent(e),me_=iAmRequired(e),fo=ui.focusEv===e.id;
+  const ins=e.mgr?' · Instructor: '+esc(e.mgr):(e.mode!=='full'?(()=>{const n=eventInstructors(e).map(x=>x.p.name);return n.length?' · Instructor: '+esc(n.join(', ')):''})():'');
+  const head=sub?`<b dir="auto">${esc(contentLabel(e))}</b>`:`<b>${EVT[e.type].name}</b>`;
+  const chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${heatLevel(cf.length)}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${cf.length} of ${eventParticipants(e).length} unavailable</span>`:''}${evBadges(e)}${!sub&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
+  const sec=`${sub?`<div class="small muted" dir="auto">${[e.loc?esc(e.loc):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${ins}</div>`}`;
+  const btns=can?`<div class="row"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}">✎ Edit</button>${prod?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}">Delete</button>`):''}</div>`:'';
+  return `<div class="${sub?'evsub':'evrow'} ${cf.length?'bad h'+heatLevel(cf.length):''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1">${head}${chips}
+      ${sec}
+      ${requiredHTML(e,fo)}
+      <div class="small" style="margin-top:6px"><a href="${esc(gcalLink(e))}" target="_blank" rel="noopener">＋ Add to Google Calendar</a></div></div>${btns}</div>`;
+}
+/* two events that run at the same time and are not a double */
+function evOverlaps(evs){
+  const out=[];
+  for(let i=0;i<evs.length;i++)for(let j=i+1;j<evs.length;j++){
+    const a=evs[i],b=evs[j];
+    if(a.auto||b.auto||a.type!=='rehearsal'||b.type!=='rehearsal'||!a.time||!b.time||(a.dbl&&a.dbl===b.dbl))continue;
+    const as=toMin(a.time),bs=toMin(b.time);
+    if(as<bs+evLen(b)&&bs<as+evLen(a))out.push([a,b]);
+  }
+  return out;
+}
+function evRowsHTML(evs,prod){
+  const done=new Set(),out=[];
+  const ov=evOverlaps(evs);
+  if(ov.length&&prod)out.push(`<div class="note warn small" role="status">${ov.length===1?'Two rehearsals':ov.length+' pairs of rehearsals'} run at the same time here: <b dir="auto">${esc(contentLabel(ov[0][0]))}</b> and <b dir="auto">${esc(contentLabel(ov[0][1]))}</b>${ov.length>1?' …':''}. Make them a double by editing one of them, or press Suggest a plan to build the rest of the schedule around the one added by hand.</div>`);
+  evs.forEach(e=>{
+    if(done.has(e.id))return;
+    const g=e.dbl?evs.filter(x=>x.dbl===e.dbl):[e];
+    g.forEach(x=>done.add(x.id));
+    if(g.length<2){out.push(evRowHTML(e,prod,false));return}
+    const e0=g[0],bad=g.some(x=>eventConflicts(x).length);
+    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip acc" title="Two parts at the same time, in two rooms">Double</span>${e0.time?` <span class="chip">${esc(evRange(e0))}</span>`:''}</div>${g.map(x=>evRowHTML(x,prod,true)).join('')}</div>`);
+  });
+  return out.join('');
+}
 function dayPanel(){
   const d=ui.sel,prod=isProducer();
   if(!d)return `<div class="card" id="dayPanel"><div class="empty"><b>Pick a day</b><span class="muted small">Its events${prod?', who is unavailable, and the form to add an event':''} appear here.</span></div></div>`;
@@ -2293,11 +2384,7 @@ function dayPanel(){
     <p class="small muted">${p?`${PERIODS[p].name} period`:'Not in a period.'}</p></div>
     ${ui.evDraft||!prod?'':`<button class="btn pri" data-act="new-event">Add event</button>`}</div>
     ${ua.length&&prod?`<div class="groupbox"><span class="small muted"><b>Unavailable this day</b></span><div class="chips">${ua.map(x=>`<span class="chip warn" dir="auto" title="${esc(x.ls.map(l=>l.title||'Unavailable').join(', '))}">${esc(x.p.name)} · ${esc(x.ls.map(l=>l.allDay?'all day':l.start+'–'+l.end).join(', '))}</span>`).join('')}</div></div>`:''}
-    ${evs.map(e=>{const cf=eventConflicts(e),can=canEditEvent(e);const me_=iAmRequired(e);const fo=ui.focusEv===e.id;return `<div class="evrow ${cf.length?'bad h'+heatLevel(cf.length):''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1"><b>${EVT[e.type].name}</b>${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${heatLevel(cf.length)}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${cf.length} of ${eventParticipants(e).length} unavailable</span>`:''}${e.auto?' <span class="chip">Planned</span>':''}${e.sug?' <span class="chip">Suggested</span>':''}${e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}
-      <div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${e.mgr?' · Instructor: '+esc(e.mgr):(e.mode!=='full'?(()=>{const n=eventInstructors(e).map(x=>x.p.name);return n.length?' · Instructor: '+esc(n.join(', ')):''})():'')}${e.dbl?' · <span class="chip acc">Double</span>':''}</div>
-      ${requiredHTML(e,fo)}
-      <div class="small" style="margin-top:6px"><a href="${esc(gcalLink(e))}" target="_blank" rel="noopener">＋ Add to Google Calendar</a></div></div>
-      ${can?`<div class="row"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}">✎ Edit</button>${prod?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}">Delete</button>`):''}</div>`:''}</div>`}).join('')||(ui.evDraft?'':'<div class="empty"><b>No events</b><span class="muted small">Nothing is planned for this day.</span></div>')}
+    ${evRowsHTML(evs,prod)||(ui.evDraft?'':'<div class="empty"><b>No events</b><span class="muted small">Nothing is planned for this day.</span></div>')}
     ${ui.evDraft?evForm():''}</div>`;
 }
 function readEvForm(){
@@ -2306,7 +2393,7 @@ function readEvForm(){
   const full=isProducer();
   const mode=full?((document.querySelector('input[name=evmode]:checked')||{}).value||'full'):(prev?prev.mode:'full');
   const ids=[...document.querySelectorAll('input[name=evids]:checked')].map(i=>i.value);
-  const ev={id:dr.id||'',date:g('ev-date')||dr.date,type:full?g('ev-type'):(prev?prev.type:dr.type),mode,ids:full?(mode==='pick'?ids:[]):(prev?prev.ids:[]),from:'',to:'',sec:full?(mode==='section'?g('ev-sec'):''):(prev?prev.sec:''),time:g('ev-time'),loc:g('ev-loc').trim(),mgr:g('ev-mgr').trim(),work:mode==='full'?'':g('ev-work')};
+  const ev={id:dr.id||'',date:g('ev-date')||dr.date,type:full?g('ev-type'):(prev?prev.type:dr.type),mode,ids:full?(mode==='pick'?ids:[]):(prev?prev.ids:[]),from:'',to:'',sec:full?(mode==='section'?g('ev-sec'):''):(prev?prev.sec:''),time:g('ev-time'),loc:g('ev-loc').trim(),mgr:g('ev-mgr').trim(),work:mode==='full'?'':g('ev-work'),dpart:g('ev-dpart'),dwork:g('ev-dwork'),dloc:g('ev-dloc').trim()};
   if(prev&&prev.dbl)ev.dbl=prev.dbl;
   const ln=+g('ev-len');if(ln>0)ev.len=ln;
   if(full&&mode==='range'){ev.from=g('ev-from');ev.to=g('ev-to')}
@@ -2317,6 +2404,19 @@ function updateConf(){const el=$('#evConf');if(!el||!ui.evDraft||!$('#evForm'))r
 function newEventDraft(date,time){
   const p=S.plan.days[date],t=p?PERIODS[p].allow[0]:'rehearsal',sc=scenes();
   return {date,type:t,mode:'full',ids:[],from:sc[0]&&sc[0].id,to:sc[0]&&sc[0].id,sec:'',time:time||'',loc:'',mgr:'',work:'',len:''};
+}
+/* a double: a second part rehearsed at the same time in another room */
+function evSibling(dr){return dr&&dr.id&&dr.dbl?S.plan.events.find(x=>x.dbl===dr.dbl&&x.id!==dr.id)||null:null}
+function doubleBoxHTML(dr,sc){
+  const sib=evSibling(dr),locked=!!sib&&!(sib.mode==='pick'&&sib.ids.length===1);
+  const dp=dr.dpart||'',dw=dr.dwork||'',dl=dr.dloc||'';
+  const v=venueByName(dr.loc),why=v&&v.double===false?`<div class="note warn small">${esc(v.name)} fits one rehearsal at a time. Give the second part another room below.</div>`:'';
+  if(locked)return `<div class="groupbox"><span class="small muted"><b>Double</b> · rehearsed together with <b dir="auto">${esc(contentLabel(sib))}</b>. That part has several parts in it: edit it from its own event.</span></div>`;
+  return `<div class="groupbox" id="evDbl"><span class="small muted"><b>Double</b> · a second part rehearsed at the same time, in another room</span>
+    <div class="formgrid"><label class="f">Second part<select id="ev-dpart"><option value="">None: this rehearsal is on its own</option>${sc.map(s=>`<option value="${s.id}" ${dp===s.id?'selected':''}>${esc(sceneLabel(s))}</option>`).join('')}</select></label>
+    <label class="f">Work on<select id="ev-dwork"><option value="">The whole part, all kinds</option>${WORK_ORDER.map(k=>`<option value="${k}" ${dw===k?'selected':''}>${WORK[k].name}</option>`).join('')}</select></label>
+    <label class="f">Second room (optional)<input type="text" id="ev-dloc" dir="auto" list="venueList" value="${esc(dl)}" placeholder="Another room or venue"></label></div>${why}
+    <p class="small muted">The two parts need a time, and no one can be needed in both. Choosing None removes the second part from this slot.</p></div>`;
 }
 function evForm(){
   const dr=ui.evDraft,p=S.plan.days[dr.date],sc=scenes(),full=isProducer();
@@ -2331,7 +2431,7 @@ function evForm(){
       ${full?`<label class="f">Event type<select id="ev-type">${first.length?`<optgroup label="Usual in the ${esc(PERIODS[p].name)} period">${first.map(opt).join('')}</optgroup><optgroup label="Other types">${rest.map(opt).join('')}</optgroup>`:Object.keys(EVT).map(opt).join('')}</select></label>`:`<div class="f"><span>Event type</span><b>${EVT[dr.type].name}</b></div>`}
       <label class="f">Time (optional)<input type="time" id="ev-time" value="${esc(dr.time)}"></label>
       <label class="f">Length (minutes)<input type="number" id="ev-len" min="5" max="720" step="5" value="${dr.len||''}" placeholder="${rehLen()}"></label>
-      <label class="f">Location (optional)<input type="text" id="ev-loc" dir="auto" value="${esc(dr.loc)}"></label>
+      <label class="f">Location (optional)<input type="text" id="ev-loc" dir="auto" list="venueList" value="${esc(dr.loc)}"></label><datalist id="venueList">${dblCfg().venues.map(v=>`<option value="${esc(v.name)}">`).join('')}</datalist>
       <label class="f">Work on (scenes and songs)<select id="ev-work"><option value="">The whole part, all kinds</option>${WORK_ORDER.map(k=>`<option value="${k}" ${dr.work===k?'selected':''}>${WORK[k].name}</option>`).join('')}</select></label>
       <label class="f">Instructor (optional)<select id="ev-mgr" dir="auto"><option value="">Default: the part's instructors, or its Chief of Section</option>${(dr.mgr&&!names.includes(dr.mgr)?[dr.mgr,...names]:names).map(n=>`<option value="${esc(n)}" ${n===dr.mgr?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
     </div>
@@ -2344,6 +2444,7 @@ function evForm(){
         <label class="f">From<select id="ev-from">${sc.map(s=>`<option value="${s.id}" ${s.id===dr.from?'selected':''}>${esc(sceneLabel(s))}</option>`).join('')}</select></label>
         <label class="f">To<select id="ev-to">${sc.map(s=>`<option value="${s.id}" ${s.id===dr.to?'selected':''}>${esc(sceneLabel(s))}</option>`).join('')}</select></label></div>
     </div>`:`<p class="small muted" dir="auto"><b>Content:</b> ${esc(contentLabel(dr))}. Only a producer can change the content.</p>`}
+    ${doubleBoxHTML(dr,sc)}
     <div id="evConf">${confHTML(dr)}</div>
     <div class="err" id="evErr" role="alert"></div>
     <div class="row"><button class="btn pri" type="submit">Save event</button><button class="btn" type="button" data-act="cancel-event">Cancel</button></div></form>`;
@@ -2391,8 +2492,8 @@ function tabRehearse(){
   const mySum=mine.length&&!prodr?`<div class="note ok"><b>You are Chief of Section for:</b> <span dir="auto">${esc(mine.map(x=>x.name).join(', '))}</span>. You can change the rehearsals of the parts in ${mine.length>1?'these sections':'this section'}. Other parts are read only. Your sections have <b>${sc.filter(s=>mineIds.has(s.sec)).reduce((a,s)=>a+(+S.plan.alloc[s.id]||0),0)}</b> rehearsals allocated.</div>`
     :(!prodr?`<div class="note warn">You are not assigned to a section yet, so you can only look. Ask a producer to choose you as Chief of Section.</div>`:'');
   const rows=shown.map(s=>{
-    const def=!hasAlloc(s),a=unitsOf(s),d=done[s.id]||0,can=canAlloc(s),dis=can?'':'disabled';
-    const st=!a&&!d?'<span class="muted">·</span>':Math.abs(d-a)<0.01?'<span class="chip ok">Scheduled</span>':d<a?`<span class="chip warn">${r2(a-d)} to schedule</span>`:`<span class="chip bad">${r2(d-a)} extra scheduled</span>`;
+    const def=!hasAlloc(s),a=unitsOf(s),d=done[s.id]||0,can=canAlloc(s),dis=can?'':'disabled',hr=allocBy(s)==='hours',u1=hr?' h':'';
+    const st=!a&&!d?'<span class="muted">·</span>':Math.abs(d-a)<0.01?'<span class="chip ok">Scheduled</span>':d<a?`<span class="chip warn">${r2(toShown(s,a-d))}${u1} to schedule</span>`:`<span class="chip bad">${r2(toShown(s,d-a))}${u1} extra scheduled</span>`;
     const secN=(sectionById(s.sec)||{}).name;
     const names=(s.parts||[]).map(n=>esc(n)+(s.marks&&s.marks[n]==='voice'?' <span class="muted">(voice)</span>':'')).join(', ');
     return `<tr class="${can?'':'ro'} ${rowFlags(s)}"><td><span class="kind ${s.kind}">${esc(kindLabel(s))}</span></td>
@@ -2402,16 +2503,20 @@ function tabRehearse(){
     <td class="c" title="${esc(partSizeTip(s))}"><b>${partSize(s)}</b></td>
     <td class="small" dir="auto" style="min-width:230px">${charsCellHTML(s,names)}</td>
     <td class="small" dir="auto">${staffNames(s)}</td>
-    <td><span class="stepper"><button data-act="tok" data-id="${s.id}" data-d="-0.25" aria-label="A quarter rehearsal fewer" ${dis}>−</button><input type="number" min="0" max="99" step="0.25" data-act="tokset" data-id="${s.id}" value="${def?'':r2(a)}" placeholder="${r2(a)}" class="${def?'isdef':''}" title="${def?'Default for this part, not set yet':''}" aria-label="Rehearsals for ${esc(s.title||sceneLabel(s))}" ${dis}><button data-act="tok" data-id="${s.id}" data-d="0.25" aria-label="A quarter rehearsal more" ${dis}>+</button></span></td>
-    <td class="nowrap" style="font-variant-numeric:tabular-nums">${r2(d)}</td><td>${st}</td></tr>`}).join('');
+    <td><span class="stepper"><button data-act="tok" data-id="${s.id}" data-d="-0.25" aria-label="A quarter ${hr?'hour':'rehearsal'} fewer" ${dis}>−</button><input type="number" min="0" max="99" step="0.25" data-act="tokset" data-id="${s.id}" value="${def?'':r2(toShown(s,a))}" placeholder="${r2(toShown(s,a))}" class="${def?'isdef':''}" title="${def?'Default for this part, not set yet':''}" aria-label="Rehearsals for ${esc(s.title||sceneLabel(s))}" ${dis}><button data-act="tok" data-id="${s.id}" data-d="0.25" aria-label="A quarter ${hr?'hour':'rehearsal'} more" ${dis}>+</button></span><span class="small muted nowrap"> ${hr?'hours':'rehearsals'}</span></td>
+    <td class="nowrap" style="font-variant-numeric:tabular-nums">${r2(toShown(s,d))}${u1}</td><td>${st}</td></tr>`}).join('');
   const shownAlloc=shown.reduce((a,s)=>a+unitsOf(s),0);
-  const filt=`<div class="row" data-keep><label class="f" style="min-width:170px">Section<select id="planSec">${!prodr&&mine.length?`<option value="mine" ${f==='mine'?'selected':''}>My sections</option>`:''}<option value="all" ${f===''?'selected':''}>All sections</option>${sections().map(x=>`<option value="${x.id}" ${f===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}<option value="none" ${f==='none'?'selected':''}>No section</option></select></label>
+  /* count in rehearsals or hours: a Chief of Section chooses for their section, a producer for all sections without their own choice */
+  const abScope=()=>{const f0=ui.planSec||'';if(prodr)return f0&&f0!=='all'&&f0!=='none'&&f0!=='mine'?[f0]:['']; return (f0&&f0!=='all'&&f0!=='none'&&f0!=='mine'?[f0]:mine.map(x=>x.id)).filter(id=>mineIds.has(id))};
+  const abCur=(()=>{const sc0=abScope();if(!sc0.length)return null;const v=id=>id===''?(S.plan.allocBy||'reh'):((sectionById(id)||{}).allocBy||S.plan.allocBy||'reh');const a=v(sc0[0]);return sc0.every(id=>v(id)===a)?a:'mixed'})();
+  const abBox=abCur?`<div class="f"><span class="small">Count in</span><div class="seg2" role="group" aria-label="Count the allocation in rehearsals or hours"><button type="button" class="${abCur==='reh'?'on':''}" data-act="alloc-by" data-m="reh">Rehearsals</button><button type="button" class="${abCur==='hours'?'on':''}" data-act="alloc-by" data-m="hours">Hours</button></div></div>`:'';
+  const filt=`<div class="row" data-keep>${abBox}<label class="f" style="min-width:170px">Section<select id="planSec">${!prodr&&mine.length?`<option value="mine" ${f==='mine'?'selected':''}>My sections</option>`:''}<option value="all" ${f===''?'selected':''}>All sections</option>${sections().map(x=>`<option value="${x.id}" ${f===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}<option value="none" ${f==='none'?'selected':''}>No section</option></select></label>
     ${acts.length>1?`<label class="f" style="min-width:140px">Act<select id="planAct"><option value="">All acts</option>${acts.map(x=>`<option ${act===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label>`:''}</div>`;
   return `${sumbarHTML()}${groupsCard()}
   <div class="card" data-scope="alloc"><div class="row between"><div><h2>Rehearsals per part</h2><p class="muted small">One rehearsal is one session of the default length; halves and quarters work too (0.5, 0.75, 1.5). A grey number is the default for a part that has no allocation yet. Scheduled counts come from the regular rehearsals on the calendar that name the part. ${prodr?'You can change every part.':'You can change the parts of your own sections.'}</p></div>
     <div class="row">${prodr&&ui.edit.alloc?`<button class="btn sm" data-act="spread" ${sc.length&&m.cap?'':'disabled'}>Spread evenly</button><button class="btn sm" data-act="clear-alloc" ${m.alloc?'':'disabled'}>Clear</button>`:''}${prodr||mine.length?editBar('alloc','✎ Edit allocation'):''}</div></div>
     ${mySum}${guide}${sc.length?filt:''}
-    ${sc.length?(shown.length?`<div class="tblwrap scroll"><table class="tbl plan"><thead><tr><th>Type</th><th>Part</th><th>Act</th><th>Section</th><th title="Characters plus instructors: the number the plan uses">People</th><th>Characters</th><th>Instructors</th><th>Rehearsals</th><th>Scheduled</th><th>Status</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td colspan="7"><b>${shown.length===sc.length?'Total':'Shown ('+shown.length+' of '+sc.length+')'}</b></td><td><b>${r2(shownAlloc)}</b>${shown.length===sc.length?` of ${m.cap}`:''}</td><td colspan="2">${shown.length!==sc.length?`<span class="small muted">All parts: ${r2(m.alloc+m.def)} of ${m.cap}</span>`:''}</td></tr></tfoot></table></div>`
+    ${sc.length?(shown.length?`<div class="tblwrap scroll"><table class="tbl plan"><thead><tr><th>Type</th><th>Part</th><th>Act</th><th>Section</th><th title="Characters plus instructors: the number the plan uses">People</th><th>Characters</th><th>Instructors</th><th>Allocation</th><th>Scheduled</th><th>Status</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td colspan="7"><b>${shown.length===sc.length?'Total':'Shown ('+shown.length+' of '+sc.length+')'}</b></td><td><b>${r2(shownAlloc)}</b>${shown.length===sc.length?` of ${m.cap}`:''}</td><td colspan="2">${shown.length!==sc.length?`<span class="small muted">All parts: ${r2(m.alloc+m.def)} of ${m.cap}</span>`:''}</td></tr></tfoot></table></div>`
       :`<div class="empty"><b>No parts here</b><span class="muted small">Nothing matches this filter.</span></div>`)
     :`<div class="empty"><b>No parts yet</b><span class="muted small">${prodr?'Upload the script or a list of parts to get the list to allocate.':'The producers have not added the parts yet.'}</span>${prodr?'<button class="btn pri" data-act="page" data-k="script">Open script</button>':''}</div>`}</div>`;
 }
@@ -2460,7 +2565,7 @@ function eventParticipants(ev){
   const set=new Set();
   resolveIds(ev).forEach(id=>{
     const s=scenes().find(x=>x.id===id);if(!s)return;
-    s.parts.forEach(r=>peopleFor(r).forEach(p=>set.add(p.id)));
+    s.parts.forEach(r=>{peopleFor(r).forEach(p=>set.add(p.id));assistantsOf(r,ev.work).forEach(p=>set.add(p.id))});
   });
   eventInstructors(ev).forEach(x=>set.add(x.p.id));
   return [...set];
@@ -2473,7 +2578,7 @@ function confHTML(ev){
   const ids=eventParticipants(ev);
   if(!ids.length)return '<p class="small muted">Availability is checked once the content has participants or instructors.</p>';
   const c=eventConflicts(ev);
-  if(!c.length)return `<div class="note ok small">Everyone involved (${ids.length}) is free${ev.time?' at this time':''}.</div>`;
+  if(!c.length)return '';
   return `<div class="note warn small"><b>${c.length} of ${ids.length} unavailable${ev.time?'':' (all-day limitations only, set a time to check partial days)'}:</b> ${c.map(p=>esc(p.name)).join(', ')}</div>`;
 }
 
@@ -2593,9 +2698,18 @@ function calendarHTML(c,cfg){
 function prodCfg(){
   return {
     dayClass:d=>[S.plan.days[d]?'p-'+S.plan.days[d]:'',eventsOn(d).some(iAmRequired)?'needs-me':'',(w=>w?'hd'+w:'')(Math.max(0,...eventsOn(d).map(e=>heatLevel(eventConflicts(e).length)))),ui.anchor===d?'anchor':'',eventsMode()&&ui.sel===d?'sel':''].join(' '),
-    items:d=>eventsOn(d).map(e=>{const cf=eventConflicts(e);return {id:e.id,mine:iAmRequired(e),title:`${EVT[e.type].short} · ${contentLabel(e)}`,allDay:!e.time,s:e.time?toMin(e.time):0,e:e.time?toMin(e.time)+evLen(e):0,
-      n:cf.length,cls:cf.length?'bad h'+heatLevel(cf.length):'acc',act:eventsMode()&&!periodsMode()&&canEditEvent(e)?'edit-event':null,
-      tip:`${EVT[e.type].name} · ${contentLabel(e)}${e.loc?' · '+e.loc:''}${cf.length?` · ${cf.length} unavailable: `+cf.map(x=>x.name).join(', '):''}`}})
+    /* parts rehearsed together are one rehearsal on the calendar */
+    items:d=>{const evs=eventsOn(d),seen=new Set(),out=[];
+      evs.forEach(e=>{
+        if(seen.has(e.id))return;
+        const g=e.dbl?evs.filter(x=>x.dbl===e.dbl):[e];g.forEach(x=>seen.add(x.id));
+        const cfs=g.map(eventConflicts),names=[...new Set(cfs.flat().map(x=>x.name))],n=names.length;
+        const lab=g.map(contentLabel).join(' ‖ ');
+        out.push({id:e.id,mine:g.some(iAmRequired),title:`${EVT[e.type].short} · ${lab}`,allDay:!e.time,s:e.time?toMin(e.time):0,e:e.time?toMin(e.time)+Math.max(...g.map(evLen)):0,
+          n,cls:n?'bad h'+heatLevel(n):'acc',act:eventsMode()&&!periodsMode()&&canEditEvent(e)?'edit-event':null,
+          tip:`${g.length>1?'Double · ':EVT[e.type].name+' · '}${lab}${e.loc?' · '+e.loc:''}${n?` · ${n} unavailable: `+names.join(', '):''}`});
+      });
+      return out}
   };
 }
 function availCfg(p){
@@ -2882,8 +2996,9 @@ document.addEventListener('click',e=>{
       if(!pos.length){ui.joinMsg='Choose at least one position.';render();break}
       if(pos.some(x=>RESTRICTED(x))&&!canGrant()){ui.joinMsg='Only a producer can give the Producer role.';render();break}
       if(pos.some(isCosPos)&&sections().length&&!(ui.form.cosSecs||[]).length){ui.joinMsg='Choose the section you are Chief of.';render();break}
+      if(pos.some(isAssistPos)&&roleList().length&&!(ui.form.assist||[]).length){ui.joinMsg='Choose the character you help.';render();break}
       const q=clone(m);if(!q.roles){q.roles={};if(q.positions)q.roles[ui.prod]=q.positions;delete q.positions}
-      q.roles[ui.prod]=pos;ui.joinMsg='';const cosSecs=(ui.form.cosSecs||[]).slice();resetForm();
+      q.roles[ui.prod]=pos;q.assist=q.assist||{};if(pos.some(isAssistPos))q.assist[ui.prod]=(ui.form.assist||[]).slice();else delete q.assist[ui.prod];ui.joinMsg='';const cosSecs=(ui.form.cosSecs||[]).slice();resetForm();
       savePerson(q).then(ok=>{if(!ok)return;applyCos(q.id,pos,cosSecs);ui.welcome=q.id;ui.availPerson=q.id;ui.view=canManage()?'producer':'avail';ui.tab=isProducer()?(scenes().length?'plan':'script'):'plan';render()});break}
     case 'char-unassign':{const p=S.people[d.id];if(!p)break;const q=clone(p);q.roles=q.roles||{};q.roles[ui.prod]=posOf(p).filter(x=>x.toLowerCase()!==d.n.toLowerCase());savePerson(q).then(render);break}
     case 'char-del':{S.plan.characters=(S.plan.characters||[]).filter(c=>c.name.toLowerCase()!==d.n.toLowerCase());ui.charMsg='';commit();break}
@@ -2913,6 +3028,8 @@ document.addEventListener('click',e=>{
     case 'grp-del':{if(!isProducer())break;S.plan.groups=(S.plan.groups||[]).filter(g=>g.id!==d.g);commit();break}
     case 'grp-rm':{if(!isProducer())break;const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g)break;g.ids=g.ids.filter(x=>x!==d.id);if(g.ids.length<2)S.plan.groups=S.plan.groups.filter(x=>x!==g);commit();break}
     case 'grp-mode':{if(!isProducer())break;const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g)break;g.mode=d.m||'';commit();break}
+    case 'venue-add':{if(!isProducer()||!ui.edit.frame)break;const i=$('#venue-new'),nm=i?i.value.trim():'';if(!nm)break;const c=S.plan.dbl;c.venues=c.venues||[];if(!c.venues.some(v=>v.name.toLowerCase()===nm.toLowerCase())){const v={id:uid('v'),name:nm,double:true};c.venues.push(v);if(!c.venue)c.venue=v.id}render();break}
+    case 'venue-del':{if(!isProducer()||!ui.edit.frame)break;const c=S.plan.dbl;c.venues=(c.venues||[]).filter(v=>v.id!==d.id);if(c.venue===d.id)c.venue='';render();break}
     case 'frame-toggle':ui.frameOpen=!frameOpen();render();break
     case 'plan-focus':ui.planFocus=d.k==='part'?'part':'reh';render();break
     case 'work-toggle':{
@@ -2935,7 +3052,7 @@ document.addEventListener('click',e=>{
     case 'new-event':if(!isProducer())break;ui.evDraft=newEventDraft(ui.sel,'');render();break;
     case 'edit-event':{
       const ev=S.plan.events.find(x=>x.id===d.id);if(!ev||!canEditEvent(ev))break;
-      ui.sel=ev.date;ui.evDraft=clone(ev);ui.evDraft.ids=ui.evDraft.ids||[];ui.confirm=null;render();break}
+      ui.sel=ev.date;ui.evDraft=clone(ev);ui.evDraft.ids=ui.evDraft.ids||[];{const sib=evSibling(ev);if(sib&&sib.mode==='pick'&&sib.ids.length===1){ui.evDraft.dpart=sib.ids[0];ui.evDraft.dwork=sib.work||'';ui.evDraft.dloc=sib.loc||''}}ui.confirm=null;render();break}
     case 'cancel-event':ui.evDraft=null;render();break;
     case 'ask-del':readLimForm();ui.confirm=d.id;render();break;
     case 'no-confirm':ui.confirm=null;render();break;
@@ -2943,7 +3060,7 @@ document.addEventListener('click',e=>{
     case 'del-person':ui.confirm=null;if(isProducer())removeFromProd(d.id).then(render);break;
     case 'edit-person':{
       const p=S.people[d.id];if(!p||!canEditPerson(p))break;
-      ui.editPerson=d.id;ui.form={name:p.name,phone:p.phone,email:p.email,other:'',pos:posOf(p).slice(),cosSecs:cosPrefill(p.id)};
+      ui.editPerson=d.id;ui.form={name:p.name,phone:p.phone,email:p.email,other:'',pos:posOf(p).slice(),cosSecs:cosPrefill(p.id),assist:assistPrefill(p)};
       ui.view='signup';render();break}
     case 'cancel-edit':ui.editPerson=null;resetForm();ui.view=ui.me&&ui.prod?'people':'avail';render();break;
     case 'view-avail':ui.availPerson=d.id;ui.view='avail';ui.limDraft=null;ui.availMsg='';render();break;
@@ -2993,7 +3110,13 @@ document.addEventListener('click',e=>{
     case 'rv-cancel':ui.review=null;ui.scriptMsg='';render();break;
     case 'rv-reopen':reopenReview();break;
     case 'pdf-page':showPdf(+d.p);break;
-    case 'tok':{const sc0=scenes().find(x=>x.id===d.id);if(!sc0||!canAlloc(sc0)||!ui.edit.alloc)break;S.plan.alloc[d.id]=roundQ(unitsOf(sc0)+(+d.d));commit();break}
+    case 'tok':{const sc0=scenes().find(x=>x.id===d.id);if(!sc0||!canAlloc(sc0)||!ui.edit.alloc)break;S.plan.alloc[d.id]=fromShown(sc0,toShown(sc0,unitsOf(sc0))+(+d.d));commit();break}
+    case 'alloc-by':{
+      const f0=ui.planSec||'',mineIds=new Set(mySections().map(x=>x.id));
+      const one=f0&&f0!=='all'&&f0!=='none'&&f0!=='mine'?[f0]:null;
+      if(isProducer()){if(one){const x=sectionById(one[0]);if(x)x.allocBy=d.m}else{S.plan.allocBy=d.m;sections().forEach(x=>{delete x.allocBy})}}
+      else (one||[...mineIds]).filter(id=>mineIds.has(id)).forEach(id=>{const x=sectionById(id);if(x)x.allocBy=d.m});
+      commit();break}
     case 'spread':{
       if(!isProducer()||!ui.edit.alloc)break;
       const m=metrics(),sc=scenes().slice(),n=sc.length;if(!n||!m.cap)break;
@@ -3093,10 +3216,14 @@ document.addEventListener('change',e=>{
   if(el.id==='fr-first'||el.id==='fr-last')return; /* applied when the field is left, so typing is not interrupted */
   if(el.id==='peopleFilter'){ui.filter=el.value;render();return}
   if(el.id==='f-pos'){if(el.value){ui.form.pos.push(el.value);refreshPos()}return}
+  if(el.name==='assistchar'){const a=ui.form.assist||(ui.form.assist=[]);const i=a.findIndex(x=>x.toLowerCase()===el.value.toLowerCase());if(el.checked&&i<0)a.push(el.value);if(!el.checked&&i>=0)a.splice(i,1);return}
   if(el.name==='cossec'){const a=ui.form.cosSecs||(ui.form.cosSecs=[]);const i=a.indexOf(el.value);if(el.checked&&i<0)a.push(el.value);if(!el.checked&&i>=0)a.splice(i,1);return}
   if(el.id==='availWho'){ui.availPerson=el.value;ui.limDraft=null;ui.confirm=null;ui.availMsg='';ui.welcome=null;render();return}
+  if(el.name==='dbl-days'){if(!isProducer()||!ui.edit.frame)return;S.plan.dbl.days=el.value==='some'?(S.plan.dbl.days||(S.plan.frame.days||[]).slice()):null;render();return}
+  if(el.name==='dbl-day'){if(!isProducer()||!ui.edit.frame)return;const a=S.plan.dbl.days||(S.plan.dbl.days=[]);const n=+el.value,i=a.indexOf(n);if(el.checked&&i<0)a.push(n);if(!el.checked&&i>=0)a.splice(i,1);return}
+  if(el.name==='venue-dbl'){if(!isProducer()||!ui.edit.frame)return;const v=S.plan.dbl.venues.find(x=>x.id===el.value);if(v)v.double=el.checked;return}
+  if(el.name==='venue-def'){if(!isProducer()||!ui.edit.frame)return;S.plan.dbl.venue=el.value;return}
   if(el.id==='grp-add'){if(el.value){ui.grpDraft=(ui.grpDraft||[]).concat(el.value);render()}return}
-  if(el.id==='doubles'){if(!isProducer())return;S.plan.doubles=el.value;commit();return}
   if(el.id==='planSec'){ui.planSec=el.value;render();return}
   if(el.id==='planAct'){ui.planAct=el.value;render();return}
   if(el.id==='f-prod'){ui.prod=el.value;watchPlan();ui.form.pos=[];render();return}
@@ -3138,7 +3265,7 @@ document.addEventListener('change',e=>{
     if(f==='kind')s.types=[s.kind];
     if(f==='parts')syncChars();
     commit();
-  }else if(a==='tokset'){const sc0=scenes().find(x=>x.id===el.dataset.id);if(!sc0||!canAlloc(sc0)||!ui.edit.alloc){render();return}if(String(el.value).trim()==='')delete S.plan.alloc[el.dataset.id];else S.plan.alloc[el.dataset.id]=roundQ(el.value);commit()}
+  }else if(a==='tokset'){const sc0=scenes().find(x=>x.id===el.dataset.id);if(!sc0||!canAlloc(sc0)||!ui.edit.alloc){render();return}if(String(el.value).trim()==='')delete S.plan.alloc[el.dataset.id];else S.plan.alloc[el.dataset.id]=fromShown(sc0,el.value);commit()}
   else if(a==='evmode'){
     ui.evDraft.mode=el.value;$('#evPick').hidden=el.value!=='pick';$('#evRange').hidden=el.value!=='range';$('#evSec').hidden=el.value!=='section';
   }
@@ -3185,7 +3312,26 @@ document.addEventListener('submit',e=>{
     if(ev.mode==='pick'&&!ev.ids.length)err='Choose at least one scene or song, or switch the content to the full production.';
     if(ev.mode==='range'&&(!ev.from||!ev.to))err='Choose where the range starts and ends.';
     if(ev.mode==='section'&&!ev.sec)err='Choose a section.';
+    const dpart=ev.dpart,dwork=ev.dwork,dloc=ev.dloc;delete ev.dpart;delete ev.dwork;delete ev.dloc;
+    const sib=ev.dbl?S.plan.events.find(x=>x.dbl===ev.dbl&&x.id!==ev.id):null;
+    const sibLocked=!!sib&&!(sib.mode==='pick'&&sib.ids.length===1);
+    let partner=null;
+    if(!err&&!sibLocked&&dpart){
+      if(!ev.time)err='Set a time to rehearse two parts at once.';
+      else if(resolveIds(ev).includes(dpart))err='The second part is already in this rehearsal. Choose another part.';
+      else{
+        partner={...(sib||{}),id:sib?sib.id:uid('e'),date:ev.date,type:ev.type,mode:'pick',ids:[dpart],from:'',to:'',sec:'',time:ev.time,len:ev.len,loc:dloc||ev.loc,mgr:'',work:dwork};
+        if(!ev.len)delete partner.len;delete partner.sug;delete partner.auto;
+        const sameRoom=(partner.loc||'').toLowerCase()===(ev.loc||'').toLowerCase();
+        if(sameRoom){const v=venueByName(ev.loc);if(v?v.double===false:!dayDoubles(ev.date))err=v?`${v.name} fits one rehearsal at a time. Give the second part another room.`:'Doubles are switched off for this day of the week in the Production Setting. Give the second part another room.'}
+        if(!err){const a=new Set(eventParticipants(ev)),both=eventParticipants(partner).filter(x=>a.has(x));if(both.length)err=`${both.map(x=>(S.people[x]||{}).name).filter(Boolean).slice(0,4).join(', ')}${both.length>4?' …':''} would be needed in both parts at once.`}
+      }
+    }
     if(err){$('#evErr').textContent=err;return}
+    if(!sibLocked){
+      if(partner){ev.dbl=ev.dbl||uid('d');partner.dbl=ev.dbl;const j=S.plan.events.findIndex(x=>x.id===partner.id);if(j>=0)S.plan.events[j]=partner;else S.plan.events.push(partner)}
+      else if(sib){S.plan.events=S.plan.events.filter(x=>x.id!==sib.id);delete ev.dbl}
+    }
     const i=S.plan.events.findIndex(x=>x.id===ev.id);
     if(i>=0&&S.plan.events[i].src)ev.src=S.plan.events[i].src;
     if(i>=0)S.plan.events[i]=ev;else S.plan.events.push(ev);
