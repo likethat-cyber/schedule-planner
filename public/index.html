@@ -317,7 +317,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
   </header>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 28. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 29. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2141,9 +2141,18 @@ function suggestPlan(){
   const lenOf=c=>Math.max(5,Math.round(c*L/5)*5);
   const mk=(x,d,time,len)=>({date:d,time,len,mode:'pick',ids:x.s.ids?x.s.ids.slice():[x.s.id],type:'rehearsal',mgr:'',work:x.t||''});
   const pset=(x,len)=>new Set(eventParticipants(mk(x,dates[0],'',len)));
-  const lastIdx={},partDates={},gotBy={};
+  const lastIdx={},partDates={},gotBy={},typeDates={};
   const left=[];let made=0,conflicts=0,instC=0;
-  const sc1=ev=>{const cf=eventConflicts(ev),ins=new Set(eventInstructors(ev).map(y=>y.p.id)),ib=cf.filter(p=>ins.has(p.id)).length,n=eventParticipants(ev).length;return {ib,bad:cf.length,n,frac:n?cf.length/n:0}};
+  /* who a rehearsal needs, by priority: instructors are a must; regular characters next; character assistants are secondary */
+  const tiersOf=ev=>{const inst=new Set(eventInstructors(ev).map(y=>y.p.id)),reg=new Set(),sec=new Set();
+    resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{peopleFor(r).forEach(p=>reg.add(p.id));assistantsOf(r,ev.work).forEach(p=>sec.add(p.id))})});
+    inst.forEach(i=>{reg.delete(i);sec.delete(i)});reg.forEach(i=>sec.delete(i));return {inst,reg,sec}};
+  const MAXOUT=0.4; /* more than this share of the main people unavailable: do not plan it */
+  const sc1=ev=>{const cf=new Set(eventConflicts(ev).map(p=>p.id)),t=tiersOf(ev),cnt=a=>[...a].filter(i=>cf.has(i)).length;
+    const ib=cnt(t.inst),rb=cnt(t.reg),sb=cnt(t.sec),main=t.inst.size+t.reg.size,n=main+t.sec.size;
+    const wden=t.reg.size+0.3*t.sec.size,wfrac=wden?(rb+0.3*sb)/wden:0;
+    const dead=ib>0||(main?(ib+rb)/main>MAXOUT:(n&&sb/n>MAXOUT))||(n>0&&cf.size>=n);
+    return {ib,bad:ib+rb+sb,n,frac:wfrac,dead}};
   /* the best day for one piece, or for two pieces worked on together at the same time */
   const memo=new Map(),sizeMemo=new Map();
   const sizeOf=s=>{if(!sizeMemo.has(s.id))sizeMemo.set(s.id,size(s));return sizeMemo.get(s.id)};
@@ -2158,8 +2167,9 @@ function suggestPlan(){
       items.forEach(x=>{
         const ev=mk(x,d,t,len),r=rOf(x,d,t,len,ev);
         /* a rehearsal where everybody it needs is unavailable is never planned */
-        if(r.n&&r.bad>=r.n)dead=true;
-        cost+=r.ib*100000+r.frac*10000;
+        if(r.dead)dead=true;
+        cost+=r.frac*10000;
+        const td=typeDates[x.s.id];if(td&&x.t){const rk=WORK_ORDER.indexOf(x.t);WORK_ORDER.forEach((w2,k2)=>{const a=td[w2];if(!a||!a.length)return;if(k2<rk&&Math.max(...a)>d)cost+=300;if(k2>rk&&Math.min(...a)<d)cost+=300})}
         const mine=partDates[x.s.id]||[],gap=mine.length?Math.min(...mine.map(m=>Math.abs(diffDays(m,d)))):99;
         if(gap===0)cost+=500;else if(gap<3)cost+=50;
         evs.push({ev,r});
@@ -2174,7 +2184,7 @@ function suggestPlan(){
     b.evs.forEach(({ev,r},k)=>{
       const e={...ev,id:uid('e'),loc:venue,from:'',to:'',sec:'',sug:true,src:b.d};if(dbl)e.dbl=dbl;
       S.plan.events.push(e);made++;if(r.bad)conflicts++;if(r.ib)instC++;
-      const x=b.items[k];(partDates[x.s.id]=partDates[x.s.id]||[]).push(b.d);lastIdx[x.s.id]=Math.max(lastIdx[x.s.id]||0,b.i);gotBy[x.s.id]=(gotBy[x.s.id]||0)+b.c;
+      const x=b.items[k];(partDates[x.s.id]=partDates[x.s.id]||[]).push(b.d);if(x.t){const td=typeDates[x.s.id]=typeDates[x.s.id]||{};(td[x.t]=td[x.t]||[]).push(b.d)}lastIdx[x.s.id]=Math.max(lastIdx[x.s.id]||0,b.i);gotBy[x.s.id]=(gotBy[x.s.id]||0)+b.c;
     });
     used[b.d]+=b.c;next[b.d]+=b.len;
   }
@@ -2182,10 +2192,12 @@ function suggestPlan(){
     /* the next piece is the one that keeps the most people available: fewest unavailable required people (instructors first), then the biggest part */
     let pickK=-1,key=null;const seenP=new Set();
     for(let k=0;k<queue.length;k++){
-      const q=queue[k];if(seenP.has(q.s.id))continue;seenP.add(q.s.id);
+      const q=queue[k];if(seenP.has(q.s.id))continue;
       const b1=best([q]);if(!b1)continue;
-      const r=b1.evs[0].r,m=r.ib*100+r.frac*100,sz=sizeOf(q.s);
-      if(!key||m<key.m||(m===key.m&&sz>key.sz)){key={m,sz};pickK=k}
+      seenP.add(q.s.id);
+      /* the biggest rehearsal first, so it has the most dates to choose from; then the one that keeps the most people available */
+      const r=b1.evs[0].r,m=r.frac,sz=pset(q,lenOf(q.c)).size;
+      if(!key||sz>key.sz||(sz===key.sz&&m<key.m)){key={m,sz};pickK=k}
     }
     if(pickK<0)break;
     let A=queue.splice(pickK,1)[0],placed=false;
@@ -2371,7 +2383,7 @@ function frameCard(){
     ${ui.frameMsg?`<div class="note warn" role="alert">${esc(ui.frameMsg)}</div>`:''}
     <div class="formgrid"><label class="f" style="grid-column:1/-1">Production name<input type="text" id="fr-pname" dir="auto" maxlength="120" value="${esc((S.prods[ui.prod]||{}).name||'')}"></label><label class="f">First rehearsal<input type="date" id="fr-first" value="${esc(f.first)}"></label><label class="f">Last performance<input type="date" id="fr-last" value="${esc(f.last)}"></label>
       <label class="f">Default length of a rehearsal (minutes)<input type="number" id="fr-len" min="15" max="600" step="5" value="${rehLen()}"></label>
-      <label class="f">Usual start time<input type="time" id="fr-start" value="${esc(S.plan.rehStart||'19:00')}"></label>
+      <label class="f">Usual start time <span class="small muted">(every event starts then unless changed)</span><input type="time" id="fr-start" required value="${esc(S.plan.rehStart||'19:00')}"></label>
       <label class="f">Usual end time <span class="small muted">(start + length)</span><input type="time" id="fr-end" value="${esc(rehWindow()[1])}"></label></div>
     <p class="small muted">A rehearsal runs ${esc(S.plan.rehStart||'19:00')}–${esc(rehWindow()[1])}, ${rehLen()} minutes. Change the end time and the length follows; change the length and the end time follows.</p>
     <div class="f"><span>Rehearsal days <span class="small muted">(optional)</span></span>
@@ -2480,7 +2492,7 @@ function readEvForm(){
   const full=isProducer();
   const mode=full?((document.querySelector('input[name=evmode]:checked')||{}).value||'full'):(prev?prev.mode:'full');
   const ids=[...document.querySelectorAll('input[name=evids]:checked')].map(i=>i.value);
-  const ev={id:dr.id||'',date:g('ev-date')||dr.date,type:full?g('ev-type'):(prev?prev.type:dr.type),mode,ids:full?(mode==='pick'?ids:[]):(prev?prev.ids:[]),from:'',to:'',sec:full?(mode==='section'?g('ev-sec'):''):(prev?prev.sec:''),time:g('ev-time'),loc:g('ev-loc').trim(),mgr:g('ev-mgr').trim(),work:mode==='full'?'':g('ev-work'),dpart:g('ev-dpart'),dwork:g('ev-dwork'),dloc:g('ev-dloc').trim()};
+  const ev={id:dr.id||'',date:g('ev-date')||dr.date,type:full?g('ev-type'):(prev?prev.type:dr.type),mode,ids:full?(mode==='pick'?ids:[]):(prev?prev.ids:[]),from:'',to:'',sec:full?(mode==='section'?g('ev-sec'):''):(prev?prev.sec:''),time:g('ev-time')||S.plan.rehStart||'19:00',loc:g('ev-loc').trim(),mgr:g('ev-mgr').trim(),work:mode==='full'?'':g('ev-work'),dpart:g('ev-dpart'),dwork:g('ev-dwork'),dloc:g('ev-dloc').trim()};
   if(prev&&prev.dbl)ev.dbl=prev.dbl;
   const ln=+g('ev-len');if(ln>0)ev.len=ln;
   if(full&&mode==='range'){ev.from=g('ev-from');ev.to=g('ev-to')}
@@ -2490,7 +2502,7 @@ function readEvForm(){
 function updateConf(){const el=$('#evConf');if(!el||!ui.evDraft||!$('#evForm'))return;try{el.innerHTML=confHTML(readEvForm())}catch(e){}}
 function newEventDraft(date,time){
   const p=S.plan.days[date],t=p?PERIODS[p].allow[0]:'rehearsal',sc=scenes();
-  return {date,type:t,mode:'full',ids:[],from:sc[0]&&sc[0].id,to:sc[0]&&sc[0].id,sec:'',time:time||'',loc:'',mgr:'',work:'',len:''};
+  return {date,type:t,mode:'full',ids:[],from:sc[0]&&sc[0].id,to:sc[0]&&sc[0].id,sec:'',time:time||S.plan.rehStart||'19:00',loc:'',mgr:'',work:'',len:''};
 }
 /* a double: a second part rehearsed at the same time in another room */
 function evSibling(dr){return dr&&dr.id&&dr.dbl?S.plan.events.find(x=>x.dbl===dr.dbl&&x.id!==dr.id)||null:null}
@@ -2516,7 +2528,7 @@ function evForm(){
     <div class="formgrid">
       <label class="f">Date<input type="date" id="ev-date" value="${esc(dr.date)}"></label>
       ${full?`<label class="f">Event type<select id="ev-type">${first.length?`<optgroup label="Usual in the ${esc(PERIODS[p].name)} period">${first.map(opt).join('')}</optgroup><optgroup label="Other types">${rest.map(opt).join('')}</optgroup>`:Object.keys(EVT).map(opt).join('')}</select></label>`:`<div class="f"><span>Event type</span><b>${EVT[dr.type].name}</b></div>`}
-      <label class="f">Time (optional)<input type="time" id="ev-time" value="${esc(dr.time)}"></label>
+      <label class="f">Start time <span class="small muted">(default: ${esc(S.plan.rehStart||'19:00')}, set in Production Setting)</span><input type="time" id="ev-time" required value="${esc(dr.time||S.plan.rehStart||'19:00')}"></label>
       <label class="f">Length (minutes)<input type="number" id="ev-len" min="5" max="720" step="5" value="${dr.len||''}" placeholder="${rehLen()}"></label>
       <label class="f">Location (optional)<input type="text" id="ev-loc" dir="auto" list="venueList" value="${esc(dr.loc)}"></label><datalist id="venueList">${dblCfg().venues.map(v=>`<option value="${esc(v.name)}">`).join('')}</datalist>
       <label class="f">Work on (scenes and songs)<select id="ev-work"><option value="">The whole part, all kinds</option>${WORK_ORDER.map(k=>`<option value="${k}" ${dr.work===k?'selected':''}>${WORK[k].name}</option>`).join('')}</select></label>
