@@ -80,6 +80,13 @@ input[type=number]{width:64px;text-align:center;font-variant-numeric:tabular-num
 .stcell{width:170px;max-width:190px;min-width:140px}
 .stcell select,.stcell input[type=text]{width:100%;max-width:100%;min-width:0}
 .stcell .chip{max-width:100%;white-space:normal}
+.stcell .groupbox{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.stcell .chips{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.stcell .chip.ghost small{display:block;opacity:.75;font-size:.85em}
+.workbox{display:flex;flex-direction:column;align-items:stretch;gap:3px;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+.workbox .wlab{font-size:.75em;color:var(--muted)}
+.workbox .wsegs{display:flex;gap:3px}
+.workbox .chip.wkc{flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding:3px 2px;font-size:.78em}
 .savebar{position:sticky;top:0;z-index:30;background:var(--bad);color:#fff;padding:10px 14px;border-radius:10px;margin:8px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .savebar[hidden]{display:none}
 .seg2{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;align-self:flex-start}
@@ -95,9 +102,9 @@ input[type=number]{width:64px;text-align:center;font-variant-numeric:tabular-num
 .rp{all:unset;cursor:pointer;display:block;padding:2px 4px;border-radius:6px}
 .rp:hover,.rp:focus-visible{background:var(--accent-soft);outline:2px solid transparent}
 .rp.bad{color:var(--bad)}
-.chip.wk{cursor:pointer;border:1px solid var(--line);font:inherit;font-size:.8em}
-.chip.wk.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-.chip.wk.off{background:transparent;color:var(--muted)}
+.chip.wkc{cursor:pointer;border:1px solid var(--line);font:inherit;font-size:.8em}
+.chip.wkc.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.chip.wkc.off{background:transparent;color:var(--muted)}
 .tbl tr.go:hover td,.tbl tr.go:focus-visible td{background:var(--accent-soft)}
 .tbl tr.go:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .evgroup{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
@@ -317,7 +324,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
   </header>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 29. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 30. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2141,7 +2148,12 @@ function suggestPlan(){
   const lenOf=c=>Math.max(5,Math.round(c*L/5)*5);
   const mk=(x,d,time,len)=>({date:d,time,len,mode:'pick',ids:x.s.ids?x.s.ids.slice():[x.s.id],type:'rehearsal',mgr:'',work:x.t||''});
   const pset=(x,len)=>new Set(eventParticipants(mk(x,dates[0],'',len)));
-  const lastIdx={},partDates={},gotBy={},typeDates={};
+  const lastIdx={},partDates={},gotBy={},typeDates={},dayPeople={};
+  /* acts are worked in order: a later act only when nothing of an earlier one can be placed */
+  const actList=[];scenes().forEach(s=>{const a=s.act||'';if(!actList.includes(a))actList.push(a)});
+  const actR=s=>{const ids=s.isGroup&&s.ids?s.ids:[s.id];return Math.min(...ids.map(id=>{const x=scenes().find(y=>y.id===id);return x?actList.indexOf(x.act||''):0}))};
+  const psMemo=new Map();
+  const psOf=(x,len)=>{const k=x.s.id+'|'+x.t+'|'+len;let v=psMemo.get(k);if(!v){v=pset(x,len);psMemo.set(k,v)}return v};
   const left=[];let made=0,conflicts=0,instC=0;
   /* who a rehearsal needs, by priority: instructors are a must; regular characters next; character assistants are secondary */
   const tiersOf=ev=>{const inst=new Set(eventInstructors(ev).map(y=>y.p.id)),reg=new Set(),sec=new Set();
@@ -2174,6 +2186,9 @@ function suggestPlan(){
         if(gap===0)cost+=500;else if(gap<3)cost+=50;
         evs.push({ev,r});
       });
+      /* people should not come for a short while: under half a rehearsal is a poor use of their evening, so prefer the days where the same people already work */
+      const dp=dayPeople[d]||{},half=L/2;
+      items.forEach(x=>psOf(x,len).forEach(id=>{const b0=dp[id]||0,a0=b0+len;cost+=25*((a0<half?1:0)-(b0>0&&b0<half?1:0))}));
       if(dead)return;
       if(!bst||cost<bst.cost)bst={cost,d,i,len,c,evs,items};
     });
@@ -2186,6 +2201,7 @@ function suggestPlan(){
       S.plan.events.push(e);made++;if(r.bad)conflicts++;if(r.ib)instC++;
       const x=b.items[k];(partDates[x.s.id]=partDates[x.s.id]||[]).push(b.d);if(x.t){const td=typeDates[x.s.id]=typeDates[x.s.id]||{};(td[x.t]=td[x.t]||[]).push(b.d)}lastIdx[x.s.id]=Math.max(lastIdx[x.s.id]||0,b.i);gotBy[x.s.id]=(gotBy[x.s.id]||0)+b.c;
     });
+    const dpp=dayPeople[b.d]=dayPeople[b.d]||{};b.items.forEach(x=>psOf(x,b.len).forEach(id=>{dpp[id]=(dpp[id]||0)+b.len}));
     used[b.d]+=b.c;next[b.d]+=b.len;
   }
   while(queue.length){
@@ -2196,8 +2212,8 @@ function suggestPlan(){
       const b1=best([q]);if(!b1)continue;
       seenP.add(q.s.id);
       /* the biggest rehearsal first, so it has the most dates to choose from; then the one that keeps the most people available */
-      const r=b1.evs[0].r,m=r.frac,sz=pset(q,lenOf(q.c)).size;
-      if(!key||sz>key.sz||(sz===key.sz&&m<key.m)){key={m,sz};pickK=k}
+      const m=b1.cost,sz=pset(q,lenOf(q.c)).size,ar=actR(q.s);
+      if(!key||ar<key.ar||(ar===key.ar&&(sz>key.sz||(sz===key.sz&&m<key.m)))){key={m,sz,ar};pickK=k}
     }
     if(pickK<0)break;
     let A=queue.splice(pickK,1)[0],placed=false;
@@ -2205,6 +2221,7 @@ function suggestPlan(){
       const pa=pset(A,lenOf(A.c)),seen=new Set([A.s.id]);let pick=-1,pbest=null,tried=0;
       for(let k=0;k<queue.length&&tried<14;k++){
         const q=queue[k];if(seen.has(q.s.id))continue;seen.add(q.s.id);
+        if(actR(q.s)!==actR(A.s))continue; /* a double pairs parts of the same act */
         const pb=pset(q,lenOf(q.c));if([...pb].some(id=>pa.has(id)))continue; /* one person cannot be in two rooms */
         tried++;
         const c=Math.min(A.c,q.c),bs=best([{...A,c},{...q,c}]);if(!bs)continue;
@@ -2695,7 +2712,7 @@ function staffNames(s){
 }
 function workBoxHTML(s){
   const cur=workOf(s),can=canAlloc(s);
-  return `<div class="chips workbox" title="What the rehearsals of this part work on. Vocal comes first, then choreo, then acting.">${WORK_ORDER.map(k=>can?`<button type="button" class="chip wk ${cur.includes(k)?'on':'off'}" data-act="work-toggle" data-s="${s.id}" data-w="${k}" aria-pressed="${cur.includes(k)}">${WORK[k].name}</button>`:(cur.includes(k)?`<span class="chip">${WORK[k].name}</span>`:'')).join('')}</div>`;
+  return `<div class="workbox" title="What the rehearsals of this part work on. Vocal comes first, then choreo, then acting."><span class="wlab">Works on</span><div class="wsegs">${WORK_ORDER.map(k=>can?`<button type="button" class="chip wkc ${cur.includes(k)?'on':'off'}" data-act="work-toggle" data-s="${s.id}" data-w="${k}" aria-pressed="${cur.includes(k)}">${WORK[k].name}</button>`:(cur.includes(k)?`<span class="chip">${WORK[k].name}</span>`:'')).join('')}</div></div>`;
 }
 function staffCell(s){return `${staffCell0(s)}${workBoxHTML(s)}`}
 function staffCell0(s){
@@ -2712,7 +2729,7 @@ function staffCell0(s){
   }
   const none=!members().length;
   const dflt=!chips?sceneInstructors(s):[];
-  return `<div class="groupbox" style="gap:6px">${chips?`<div class="chips">${chips}</div>`:(dflt.length?`<div class="chips"><span class="chip ghost" dir="auto" title="Teaches this part until instructors are chosen">${esc(dflt[0].p.name)} · Chief of Section</span></div>`:'<span class="small muted">None yet</span>')}<div><button type="button" class="btn sm" data-act="staff-open" data-s="${s.id}" ${none?'disabled title="Team members appear after they sign up"':''}>+ Instructor</button></div></div>`;
+  return `<div class="groupbox" style="gap:6px">${chips?`<div class="chips">${chips}</div>`:(dflt.length?`<div class="chips"><span class="chip ghost" dir="auto" title="Teaches this part until instructors are chosen">${esc(dflt[0].p.name)}<small>Chief of Section</small></span></div>`:'<span class="small muted">None yet</span>')}<div><button type="button" class="btn sm" data-act="staff-open" data-s="${s.id}" ${none?'disabled title="Team members appear after they sign up"':''}>+ Instructor</button></div></div>`;
 }
 
 /* ---------- Google-style calendar (month and week) ---------- */
