@@ -317,7 +317,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
   </header>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 27. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 28. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2153,7 +2153,6 @@ function suggestPlan(){
     dates.forEach((d,i)=>{
       if(1-used[d]<c-0.001)return;
       if(items.length>1&&!dayDoubles(d))return;
-      if(items.some(x=>i<(lastIdx[x.s.id]||0)))return;
       const t=fmtT(next[d]);let cost=i*0.01,evs=[];
       let dead=false;
       items.forEach(x=>{
