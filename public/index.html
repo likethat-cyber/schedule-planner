@@ -324,7 +324,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
   </header>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 31. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 32. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -360,7 +360,7 @@ const EVT={
 };
 
 /* ---------- state ---------- */
-const emptyPlan=()=>({script:{name:'',scenes:[]},days:{},events:[],alloc:{},rate:{reg:2,runsReg:1},sections:[],characters:[],frame:{first:'',last:'',days:[],skip:[]},rehLen:120,rehStart:'19:00',doubles:'short',groups:[],dbl:{days:null,venues:[],venue:''},sugg:null});
+const emptyPlan=()=>({script:{name:'',scenes:[]},days:{},events:[],alloc:{},rate:{reg:2,runsReg:1},sections:[],characters:[],frame:{first:'',last:'',days:[],skip:[]},rehLen:120,rehStart:'19:00',doubles:'short',groups:[],dbl:{days:null,venues:[],venue:''},actRun:{date:'',off:false},sugg:null});
 const S={people:{},prods:{},plan:emptyPlan()};
 const ui={view:'avail',ready:false,prod:getProd(),planReady:false,loginMsg:'',prodMsg:'',joinMsg:'',renameProd:'',edit:{},snap:{},menuRow:null,sugBusy:false,newProd:{name:'',first:'',last:'',days:[],file:null,err:''},planSec:'',planAct:'',charMsg:'',tab:'script',mode:'periods',tool:'reg',anchor:null,sel:null,
   cal:{prod:{view:'quarter',cur:iso(new Date())},avail:{view:'quarter',cur:iso(new Date())}},
@@ -1144,7 +1144,7 @@ let db=null,saveT=null,pendingSave=false,unsubPlan=null;
 const LS='rehearsal-planner-v2',LS1='rehearsal-planner-v1';
 const plans={};
 const clone=o=>JSON.parse(JSON.stringify(o));
-const normPlan=p=>{const e=emptyPlan();const q=Object.assign(e,p||{});q.rate=Object.assign({reg:2,runsReg:1},(p&&p.rate)||{});if(!Array.isArray(q.sections))q.sections=[];if(!Array.isArray(q.characters))q.characters=[];if(!Array.isArray(q.groups))q.groups=[];if(!q.dbl||typeof q.dbl!=='object')q.dbl={days:null,venues:[],venue:''};q.frame=Object.assign({first:'',last:'',days:[],skip:[]},(p&&p.frame)||{});if(!Array.isArray(q.frame.days))q.frame.days=[];return q};
+const normPlan=p=>{const e=emptyPlan();const q=Object.assign(e,p||{});q.actRun=Object.assign({date:'',off:false},(p&&p.actRun)||{});q.rate=Object.assign({reg:2,runsReg:1},(p&&p.rate)||{});if(!Array.isArray(q.sections))q.sections=[];if(!Array.isArray(q.characters))q.characters=[];if(!Array.isArray(q.groups))q.groups=[];if(!q.dbl||typeof q.dbl!=='object')q.dbl={days:null,venues:[],venue:''};q.frame=Object.assign({first:'',last:'',days:[],skip:[]},(p&&p.frame)||{});if(!Array.isArray(q.frame.days))q.frame.days=[];return q};
 const lsSave=()=>{try{if(ui.prod)plans[ui.prod]=S.plan;localStorage.setItem(LS,JSON.stringify({people:S.people,prods:S.prods,plans}))}catch(e){}};
 function lsLoad(){
   try{
@@ -1470,15 +1470,29 @@ function plannedCount(seg){
 /* the timeframe: every day from the first rehearsal to the last performance is in a period */
 /* the planned rehearsal days become real events: one per day, editable like any other.
    An event that was changed or moved keeps its origin (src), so its first date is not filled again. */
+/* the acts in script order, and the ACT 1 Run: a run of the first act on the rehearsal day closest to the middle of the rehearsals */
+const planActs=plan=>{const a=[];((plan.script&&plan.script.scenes)||[]).forEach(s=>{const x=s.act||'';if(!a.includes(x))a.push(x)});return a};
+function rehDaysOf(plan){const f=plan.frame;if(!f||!f.days||!f.days.length)return [];return Object.keys(plan.days).filter(d=>plan.days[d]==='reg'&&f.days.includes(parseISO(d).getDay())).sort()}
+function actRunAuto(plan){const ds=rehDaysOf(plan||S.plan);return ds.length>=3?ds[Math.floor(ds.length/2)]:''}
+function actRunDate(plan){plan=plan||S.plan;if(planActs(plan).length<2)return '';const ar=plan.actRun||{};if(ar.off)return '';const ds=rehDaysOf(plan);if(ds.length<3)return '';return ar.date&&ds.includes(ar.date)?ar.date:actRunAuto(plan)}
+function syncActRun(plan){
+  const old=plan.events.find(e=>e.actrun);plan.events=plan.events.filter(e=>!e.actrun);
+  const d=actRunDate(plan);if(!d)return;
+  const first=planActs(plan)[0],ids=plan.script.scenes.filter(s=>(s.act||'')===first).map(s=>s.id);
+  plan.events=plan.events.filter(e=>!(e.auto&&e.date===d));
+  plan.events.push({id:'actrun',date:d,type:'run',mode:'pick',ids,from:'',to:'',sec:'',time:(old&&old.date===d&&old.time)||plan.rehStart||'19:00',len:(old&&old.date===d&&old.len)||'',loc:(old&&old.loc)||'',mgr:(old&&old.mgr)||'',work:'',actrun:true,actLabel:first||'Act 1'});
+}
 function syncPlanned(plan){
   plan=plan||S.plan;const f=plan.frame;if(!f)return;
   if(!f.skip)f.skip=[];
   const want=new Set();
   if(f.days.length)Object.keys(plan.days).forEach(d=>{if(plan.days[d]==='reg'&&f.days.includes(parseISO(d).getDay()))want.add(d)});
+  {const rd=actRunDate(plan);if(rd)want.delete(rd)}
   plan.events=plan.events.filter(e=>!(e.auto&&!want.has(e.date)));
   plan.events.forEach(e=>{if(e.auto)e.time=plan.rehStart||'19:00'});
   const have=new Set(plan.events.filter(e=>e.auto||e.src).map(e=>e.src||e.date));
   want.forEach(d=>{if(!have.has(d)&&!f.skip.includes(d))plan.events.push({id:'auto'+d,date:d,type:'rehearsal',mode:'full',ids:[],from:'',to:'',sec:'',time:plan.rehStart||'19:00',loc:'',mgr:'',auto:true,src:d})});
+  syncActRun(plan);
 }
 function applyFrame(plan){
   const f=plan.frame;if(!f||!f.first||!f.last||f.last<f.first)return;
@@ -1515,6 +1529,7 @@ function resolveIds(ev){
 }
 function contentLabel(ev){const b=contentBase(ev);return ev.work&&WORK[ev.work]&&ev.mode!=='full'?b+' · '+WORK[ev.work].name:b}
 function contentBase(ev){
+  if(ev.actrun)return (ev.actLabel||'Act 1').toUpperCase()+' Run';
   if(ev.mode==='full')return 'Full production';
   if(ev.mode==='section'){const x=sectionById(ev.sec);return x?'Section: '+x.name+' ('+resolveIds(ev).length+')':'—'}
   const sc=scenes(),names=resolveIds(ev).map(id=>{const s=sc.find(x=>x.id===id);return s.title||sceneLabel(s)});
@@ -1648,7 +1663,7 @@ function goPage(k){
 }
 /* ---------- edit and save: a card is frozen until Edit is pressed ---------- */
 const SNAP={
-  frame:()=>({dbl:S.plan.dbl,frame:S.plan.frame,days:S.plan.days,rate:S.plan.rate,rehLen:S.plan.rehLen,rehStart:S.plan.rehStart,events:S.plan.events}),
+  frame:()=>({actRun:S.plan.actRun,dbl:S.plan.dbl,frame:S.plan.frame,days:S.plan.days,rate:S.plan.rate,rehLen:S.plan.rehLen,rehStart:S.plan.rehStart,events:S.plan.events}),
   periods:()=>({days:S.plan.days,events:S.plan.events,frame:S.plan.frame}),
   alloc:()=>({alloc:S.plan.alloc}),
   parts:()=>({script:S.plan.script,characters:S.plan.characters,sections:S.plan.sections,alloc:S.plan.alloc})
@@ -2019,7 +2034,7 @@ function tabScript(){
     rows+=`<tr class="${rowFlags(s)}"><td class="c small muted">${i+1}</td>
     <td><select data-act="sf" data-i="${i}" data-f="kind" aria-label="Type">${['scene','song','video','part'].map(k=>`<option value="${k}" ${s.kind===k&&!(s.types&&s.types.length>1)?'selected':''}>${KIND_EN[k]}</option>`).join('')}${s.types&&s.types.length>1?`<option value="${s.kind}" selected>${esc(kindLabel(s))}</option>`:''}</select></td>
 
-    <td style="min-width:190px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="title" value="${esc(s.title)}" aria-label="Title"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="titleHe" value="${esc(s.titleHe||'')}" placeholder="Hebrew name" aria-label="Hebrew name" style="margin-top:4px">${s.pic?`<div class="small muted" dir="auto">${esc(s.pic)}</div>`:''}</td>
+    <td style="min-width:190px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="title" value="${esc(s.title)}" aria-label="Title"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="titleHe" value="${esc(s.titleHe||'')}" placeholder="Hebrew name" aria-label="Hebrew name" style="margin-top:4px">${unschedFlag(s)}${s.pic?`<div class="small muted" dir="auto">${esc(s.pic)}</div>`:''}</td>
     <td style="min-width:90px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="act" value="${esc(s.act||'')}" aria-label="Act"></td>
     <td class="c">${ppCell(s)}</td>
     <td style="min-width:120px"><select data-act="sf" data-i="${i}" data-f="sec" aria-label="Section"><option value="">—</option>${sections().map(x=>`<option value="${x.id}" ${s.sec===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></td>
@@ -2096,6 +2111,12 @@ function tabCast(){
   <div class="card"><div><h2>Behind the scenes</h2><p class="muted small">Producers can edit anyone’s positions in People.</p></div>
     <div class="tblwrap"><table class="tbl"><thead><tr><th>Position</th><th>People</th></tr></thead><tbody>${crew}</tbody></table></div></div>`;
 }
+/* a part the plan could not place, so it has to be scheduled by hand */
+function unschedFlag(s){
+  const sg=S.plan.sugg;if(!sg||!sg.left||!sg.left.some(l=>l.id===s.id))return '';
+  const rd=actRunDate(),before=rd&&(s.act||'')===planActs(S.plan)[0];
+  return `<div class="small unsched" dir="auto" role="status"><span class="chip bad">⚠ Not scheduled</span> ${before?'Could not be placed before the '+esc((s.act||'Act 1').toUpperCase())+' Run. Schedule it by hand.':'The plan could not place all of it. Schedule it by hand.'}</div>`;
+}
 
 /* calendar tab */
 function unavailList(d){
@@ -2110,14 +2131,14 @@ function plannedDates(){
   return Object.keys(S.plan.days).filter(d=>S.plan.days[d]==='reg'&&fd.includes(parseISO(d).getDay())).sort();
 }
 function planSig(){
-  const raw=JSON.stringify([S.plan.alloc,S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,S.plan.days,S.plan.dbl,S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify([S.plan.alloc,actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,S.plan.days,S.plan.dbl,S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
 /* Suggest a plan. Big parts first (most required people), one session at a time, on the day where the most required people are free.
    What the producers made or edited by hand stays; earlier suggestions and untouched planned days are replaced. */
 function suggestPlan(){
-  const dates=plannedDates(),sc=scenes();
+  const runD=actRunDate(),dates=plannedDates().filter(d=>d!==runD),sc=scenes();
   if(!dates.length||!sc.length)return null;
   const L=rehLen(),start0=toMin(S.plan.rehStart||'19:00'),venue=(defVenue()||{}).name||'';
   S.plan.events=S.plan.events.filter(e=>!e.auto&&!e.sug);
@@ -2173,6 +2194,8 @@ function suggestPlan(){
     const c=items[0].c,len=lenOf(c);let bst=null;
     dates.forEach((d,i)=>{
       if(1-used[d]<c-0.001)return;
+      /* before the ACT 1 Run only the first act is worked on; after it, only the later acts */
+      if(runD&&(actR(items[0].s)===0?d>runD:d<runD))return;
       if(items.length>1&&!dayDoubles(d))return;
       const t=fmtT(next[d]);let cost=i*0.01,evs=[];
       let dead=false;
@@ -2212,7 +2235,7 @@ function suggestPlan(){
       const b1=best([q]);if(!b1)continue;
       seenP.add(q.s.id);
       /* the biggest rehearsal first, so it has the most dates to choose from; then the one that keeps the most people available */
-      const m=b1.cost,sz=pset(q,lenOf(q.c)).size,ar=actR(q.s);
+      const m=b1.cost,sz=pset(q,lenOf(q.c)).size,ar=runD?0:actR(q.s);
       if(!key||ar<key.ar||(ar===key.ar&&(sz>key.sz||(sz===key.sz&&m<key.m)))){key={m,sz,ar};pickK=k}
     }
     if(pickK<0)break;
@@ -2253,7 +2276,7 @@ function evSpan(e){
   const s=toMin(e.time),n=s+evLen(e);
   return {allDay:false,a:d8(e.date)+'T'+pad(Math.floor(s/60))+pad(s%60)+'00',b:d8(addDays(e.date,Math.floor(n/1440)))+'T'+pad(Math.floor(n%1440/60))+pad(n%60)+'00'};
 }
-const evTitle=e=>`${EVT[e.type].name} · ${contentLabel(e)}`;
+const evTitle=e=>e.actrun?contentLabel(e):`${EVT[e.type].name} · ${contentLabel(e)}`;
 function evDescr(e){
   const r=requiredOf(e),pn=(S.prods&&S.prods[ui.prod]&&S.prods[ui.prod].name)||'';
   const L=[pn];
@@ -2381,6 +2404,15 @@ function calendarCard(){
     ${segs.length?`<div class="chips">${segs.map(s=>`<span class="chip" style="background:var(--${PERIODS[s.type].cls}-bg);color:var(--${PERIODS[s.type].cls})">${PERIODS[s.type].name} · ${fmtDate(s.start,{day:'numeric',month:'short'})} – ${fmtDate(s.end,{day:'numeric',month:'short'})} · ${r1(s.days/7)} wks</span>`).join('')}</div>`:''}
   </div>`;
 }
+/* the ACT 1 Run part of the production setting */
+function actRunHTML(){
+  const acts=planActs(S.plan);if(acts.length<2)return '';
+  const ar=S.plan.actRun||{},d=actRunDate(),ds=rehDaysOf(S.plan),auto=actRunAuto(S.plan),first=(acts[0]||'Act 1');
+  return `<div class="groupbox" id="actRunSet" style="gap:8px;border-top:1px solid var(--line);padding-top:12px"><div><b>${esc(first.toUpperCase())} Run</b><p class="small muted">A run of the first act, in the middle of the rehearsals. Only the first act is planned before it, and only the later acts after it. It appears on the calendar.</p></div>
+    <label class="pick"><input type="checkbox" id="fr-actoff" ${ar.off?'checked':''}><span>No run of the first act</span></label>
+    ${ar.off?'':`<div class="row"><label class="f">Date <span class="small muted">(a rehearsal day)</span><select id="fr-actrun"><option value="">Automatic${auto?': '+esc(fmtDate(auto,{weekday:'short',day:'numeric',month:'short'})):''}</option>${ds.map(x=>`<option value="${x}" ${ar.date===x?'selected':''}>${esc(fmtDate(x,{weekday:'short',day:'numeric',month:'short'}))}</option>`).join('')}</select></label></div>
+    <p class="small muted">${d?`The run is on <b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${ar.date?'':', the rehearsal day closest to the point where half of the rehearsals have passed'}.`:'There are not enough rehearsal days to place it.'}</p>`}</div>`;
+}
 /* the Doubles part of the production setting: venues and days that allow two rehearsals at once */
 function doublesHTML(){
   const c=dblCfg(),some=!!c.days;
@@ -2407,6 +2439,7 @@ function frameCard(){
       <div class="chips">${DOW.map((x,i)=>`<label class="pick"><input type="checkbox" name="fr-day" value="${i}" ${days.includes(i)?'checked':''}><span>${x}</span></label>`).join('')}</div></div>
     <div class="row">${days.length?'':`<label class="f" style="flex-direction:row;align-items:center;gap:8px">Rehearsals period: rehearsals per week<input type="number" id="rate-reg" min="0" max="14" value="${S.plan.rate.reg}"></label>`}
     <label class="f" style="flex-direction:row;align-items:center;gap:8px">Runs period: rehearsals per week<input type="number" id="rate-runs" min="0" max="14" value="${S.plan.rate.runsReg}"></label></div>
+    ${actRunHTML()}
     ${doublesHTML()}
   </div>`;
 }
@@ -2458,10 +2491,10 @@ function evBadges(e){
 function evRowHTML(e,prod,sub){
   const cf=eventConflicts(e),can=canEditEvent(e),me_=iAmRequired(e),fo=ui.focusEv===e.id;
   const ins=e.mgr?' · Instructor: '+esc(e.mgr):(e.mode!=='full'?(()=>{const n=eventInstructors(e).map(x=>x.p.name);return n.length?' · Instructor: '+esc(n.join(', ')):''})():'');
-  const byPart=e.type==='rehearsal'&&e.mode!=='full';
+  const byPart=e.actrun||(e.type==='rehearsal'&&e.mode!=='full');
   const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}`:`<b>${EVT[e.type].name}</b>`;
   const chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${heatLevel(cf.length)}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${cf.length} of ${eventParticipants(e).length} unavailable</span>`:''}${evBadges(e)}${(!sub||sub==='seq')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
-  const sec=`${sub||byPart?`<div class="small muted" dir="auto">${[byPart&&!sub?'Rehearsal':'',e.loc?esc(e.loc):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${ins}</div>`}`;
+  const sec=`${sub||byPart?`<div class="small muted" dir="auto">${[byPart&&!sub?(e.actrun?'Run':'Rehearsal'):'',e.loc?esc(e.loc):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${ins}</div>`}`;
   const btns=can?`<div class="row"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}">✎ Edit</button>${prod?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}">Delete</button>`):''}</div>`:'';
   return `<div class="${sub?'evsub':'evrow'} ${cf.length?'bad h'+heatLevel(cf.length):''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1">${head}${chips}
       ${sec}
@@ -2829,7 +2862,7 @@ function prodCfg(){
         const g=e.dbl?evs.filter(x=>x.dbl===e.dbl):[e];g.forEach(x=>seen.add(x.id));
         const cfs=g.map(eventConflicts),names=[...new Set(cfs.flat().map(x=>x.name))],n=names.length;
         const lab=g.map(contentLabel).join(' ‖ ');
-        out.push({id:e.id,mine:g.some(iAmRequired),title:e.type==='rehearsal'&&e.mode!=='full'?lab:`${EVT[e.type].short} · ${lab}`,allDay:!e.time,s:e.time?toMin(e.time):0,e:e.time?toMin(e.time)+Math.max(...g.map(evLen)):0,
+        out.push({id:e.id,mine:g.some(iAmRequired),title:e.actrun||(e.type==='rehearsal'&&e.mode!=='full')?lab:`${EVT[e.type].short} · ${lab}`,allDay:!e.time,s:e.time?toMin(e.time):0,e:e.time?toMin(e.time)+Math.max(...g.map(evLen)):0,
           n,cls:n?'bad h'+heatLevel(n):'acc',act:eventsMode()&&!periodsMode()&&canEditEvent(e)?'edit-event':null,
           tip:`${g.length>1?'Double · ':EVT[e.type].name+' · '}${lab}${e.loc?' · '+e.loc:''}${n?` · ${n} unavailable: `+names.join(', '):''}`});
       });
@@ -3180,7 +3213,7 @@ document.addEventListener('click',e=>{
     case 'cancel-event':ui.evDraft=null;render();break;
     case 'ask-del':readLimForm();ui.confirm=d.id;render();break;
     case 'no-confirm':ui.confirm=null;render();break;
-    case 'del-event':if(!isProducer())break;{const x=S.plan.events.find(v=>v.id===d.id);if(x&&x.src&&!S.plan.frame.skip.includes(x.src))S.plan.frame.skip.push(x.src)}S.plan.events=S.plan.events.filter(x=>x.id!==d.id);ui.confirm=null;commit();break;
+    case 'del-event':if(!isProducer())break;{const x=S.plan.events.find(v=>v.id===d.id);if(x&&x.actrun){S.plan.actRun=S.plan.actRun||{date:'',off:false};S.plan.actRun.off=true}if(x&&x.src&&!S.plan.frame.skip.includes(x.src))S.plan.frame.skip.push(x.src)}S.plan.events=S.plan.events.filter(x=>x.id!==d.id);ui.confirm=null;commit();break;
     case 'del-person':ui.confirm=null;if(isProducer())removeFromProd(d.id).then(render);break;
     case 'edit-person':{
       const p=S.people[d.id];if(!p||!canEditPerson(p))break;
@@ -3221,6 +3254,7 @@ document.addEventListener('click',e=>{
       /* a value still being typed is taken first, so Save never loses it */
       {const ae=document.activeElement;if(ae&&ae!==document.body&&ae.matches&&ae.matches('input,select,textarea')&&ae.closest('[data-scope]')){ae.dispatchEvent(new Event('change',{bubbles:true}))}}
       if(d.k==='frame'){
+        {const ao=$('#fr-actoff'),ad=$('#fr-actrun');if(ao){S.plan.actRun=S.plan.actRun||{date:'',off:false};S.plan.actRun.off=ao.checked;if(ad)S.plan.actRun.date=ad.value||''}}
         const i=$('#fr-pname'),pr=S.prods[ui.prod];
         if(i&&pr){
           const v=(i.value||'').trim().replace(/\s+/g,' ');
@@ -3357,6 +3391,9 @@ document.addEventListener('change',e=>{
   if(el.id==='np-file'){ui.newProd.file=el.files[0]||null;readNewProdForm();render();return}
   if(el.name==='np-day'||el.id==='np-name'||el.id==='np-first'||el.id==='np-last'){readNewProdForm();return}
   if(el.name==='fr-day'){if(isProducer()&&validFrameDates())readFrame();return}
+  if(el.id==='fr-actoff'||el.id==='fr-actrun'){
+    if(isProducer()&&ui.edit.frame){S.plan.actRun=S.plan.actRun||{date:'',off:false};if(el.id==='fr-actoff')S.plan.actRun.off=el.checked;else S.plan.actRun.date=el.value||'';syncPlanned();commit();render()}
+    return}
   if(el.id==='fr-len'||el.id==='fr-start'||el.id==='fr-end'){
     if(isProducer()&&ui.edit.frame){
       const st=$('#fr-start').value;if(st)S.plan.rehStart=st;
