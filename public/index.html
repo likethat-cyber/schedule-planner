@@ -324,7 +324,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
   </header>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 30. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 31. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2458,9 +2458,10 @@ function evBadges(e){
 function evRowHTML(e,prod,sub){
   const cf=eventConflicts(e),can=canEditEvent(e),me_=iAmRequired(e),fo=ui.focusEv===e.id;
   const ins=e.mgr?' · Instructor: '+esc(e.mgr):(e.mode!=='full'?(()=>{const n=eventInstructors(e).map(x=>x.p.name);return n.length?' · Instructor: '+esc(n.join(', ')):''})():'');
-  const head=sub?`<b dir="auto">${esc(contentLabel(e))}</b>`:`<b>${EVT[e.type].name}</b>`;
-  const chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${heatLevel(cf.length)}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${cf.length} of ${eventParticipants(e).length} unavailable</span>`:''}${evBadges(e)}${!sub&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
-  const sec=`${sub?`<div class="small muted" dir="auto">${[e.loc?esc(e.loc):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${ins}</div>`}`;
+  const byPart=e.type==='rehearsal'&&e.mode!=='full';
+  const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}`:`<b>${EVT[e.type].name}</b>`;
+  const chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${heatLevel(cf.length)}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${cf.length} of ${eventParticipants(e).length} unavailable</span>`:''}${evBadges(e)}${(!sub||sub==='seq')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
+  const sec=`${sub||byPart?`<div class="small muted" dir="auto">${[byPart&&!sub?'Rehearsal':'',e.loc?esc(e.loc):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${ins}</div>`}`;
   const btns=can?`<div class="row"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}">✎ Edit</button>${prod?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}">Delete</button>`):''}</div>`:'';
   return `<div class="${sub?'evsub':'evrow'} ${cf.length?'bad h'+heatLevel(cf.length):''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1">${head}${chips}
       ${sec}
@@ -2482,6 +2483,13 @@ function evRowsHTML(evs,prod){
   const done=new Set(),out=[];
   const ov=evOverlaps(evs);
   if(ov.length&&prod)out.push(`<div class="note warn small" role="status">${ov.length===1?'Two rehearsals':ov.length+' pairs of rehearsals'} run at the same time here: <b dir="auto">${esc(contentLabel(ov[0][0]))}</b> and <b dir="auto">${esc(contentLabel(ov[0][1]))}</b>${ov.length>1?' …':''}. Make them a double by editing one of them, or press Suggest a plan to build the rest of the schedule around the one added by hand.</div>`);
+  /* the parts worked on in one day's rehearsal are one rehearsal: its title is "Rehearsal" once, and each line is a part */
+  const rh=evs.filter(e=>e.type==='rehearsal'&&!e.auto&&e.time&&e.mode!=='full').sort((a,b)=>toMin(a.time)-toMin(b.time));
+  if(rh.length>=2){
+    rh.forEach(x=>done.add(x.id));
+    const st=Math.min(...rh.map(x=>toMin(x.time))),en=Math.max(...rh.map(x=>toMin(x.time)+evLen(x))),bad=rh.some(x=>eventConflicts(x).length);
+    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} parts</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${rh.map(x=>evRowHTML(x,prod,'seq')).join('')}</div>`);
+  }
   evs.forEach(e=>{
     if(done.has(e.id))return;
     const g=e.dbl?evs.filter(x=>x.dbl===e.dbl):[e];
@@ -2821,7 +2829,7 @@ function prodCfg(){
         const g=e.dbl?evs.filter(x=>x.dbl===e.dbl):[e];g.forEach(x=>seen.add(x.id));
         const cfs=g.map(eventConflicts),names=[...new Set(cfs.flat().map(x=>x.name))],n=names.length;
         const lab=g.map(contentLabel).join(' ‖ ');
-        out.push({id:e.id,mine:g.some(iAmRequired),title:`${EVT[e.type].short} · ${lab}`,allDay:!e.time,s:e.time?toMin(e.time):0,e:e.time?toMin(e.time)+Math.max(...g.map(evLen)):0,
+        out.push({id:e.id,mine:g.some(iAmRequired),title:e.type==='rehearsal'&&e.mode!=='full'?lab:`${EVT[e.type].short} · ${lab}`,allDay:!e.time,s:e.time?toMin(e.time):0,e:e.time?toMin(e.time)+Math.max(...g.map(evLen)):0,
           n,cls:n?'bad h'+heatLevel(n):'acc',act:eventsMode()&&!periodsMode()&&canEditEvent(e)?'edit-event':null,
           tip:`${g.length>1?'Double · ':EVT[e.type].name+' · '}${lab}${e.loc?' · '+e.loc:''}${n?` · ${n} unavailable: `+names.join(', '):''}`});
       });
