@@ -89,6 +89,7 @@ input[type=number]{width:64px;text-align:center;font-variant-numeric:tabular-num
 .workbox .chip.wkc{flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding:3px 2px;font-size:.78em}
 .savebar{position:sticky;top:0;z-index:30;background:var(--bad);color:#fff;padding:10px 14px;border-radius:10px;margin:8px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .savebar[hidden]{display:none}
+.err.flash:not(:empty){background:var(--bad);color:#fff;padding:8px 12px;border-radius:8px;font-weight:500}
 .savebar.newver{background:var(--accent);color:var(--accent-ink)}
 .seg2{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;align-self:flex-start}
 .seg2 button{border:0;background:var(--surface);color:var(--ink);padding:8px 14px;font:inherit;cursor:pointer}
@@ -326,7 +327,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 34. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 35. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1893,13 +1894,14 @@ function submitSignup(){
   if(phone.replace(/\D/g,'').length<7)errs.push('Enter a phone number with at least 7 digits.');
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))errs.push('Enter a valid email address.');
   if(inProd&&!pos.length)errs.push('Choose at least one position.');
-  if(inProd&&pos.some(isCosPos)&&sections().length&&!(ui.form.cosSecs||[]).length)errs.push('Choose the section you are Chief of.');
-  if(inProd&&pos.some(isAssistPos)&&roleList().length&&!assist.length)errs.push('Choose the character you help.');
+  const byProducer=editing&&!self&&isProducer(); /* a producer editing someone else can leave the section or character for later */
+  if(inProd&&!byProducer&&pos.some(isCosPos)&&sections().length&&!(ui.form.cosSecs||[]).length)errs.push('Choose the section you are Chief of.');
+  if(inProd&&!byProducer&&pos.some(isAssistPos)&&roleList().length&&!assist.length)errs.push('Choose the character you help.');
   const oldPos=old?posOf(old).map(x=>x.toLowerCase()):[];
   if(inProd&&pos.some(x=>RESTRICTED(x)&&!oldPos.includes(x.toLowerCase()))&&!canGrant())errs.push('Only a producer can give the Producer role.');
   const dup=Object.values(S.people).find(p=>(p.email||'').toLowerCase()===email.toLowerCase()&&p.id!==ui.editPerson);
   if(dup)errs.push('This email is already signed up. Use Log in.');
-  if(errs.length){$('#formErr').textContent=errs.join(' ');return}
+  if(errs.length){const fe=$('#formErr');fe.textContent=errs.join(' ');fe.classList.add('flash');try{fe.scrollIntoView({block:'center',behavior:'smooth'})}catch(x){}return}
   const id=ui.editPerson||uid('p');
   const rec=old?clone(old):{id,limits:[],roles:{}};
   Object.assign(rec,{id,name,phone,email,ts:Date.now()});
@@ -1907,7 +1909,7 @@ function submitSignup(){
   if(!rec.roles){rec.roles={};if(rec.positions&&ui.prod)rec.roles[ui.prod]=rec.positions;delete rec.positions}
   if(inProd){rec.roles[ui.prod]=pos;rec.assist=rec.assist||{};if(pos.some(isAssistPos))rec.assist[ui.prod]=assist;else delete rec.assist[ui.prod]}
   savePerson(rec).then(ok=>{
-    if(!ok)return;
+    if(!ok){const fe=$('#formErr');if(fe){fe.textContent='Could not save the change. Check the connection and press Save again.';fe.classList.add('flash');try{fe.scrollIntoView({block:'center'})}catch(x){}}return}
     if(inProd)applyCos(id,pos,cosSecs);
     resetForm();
     if(editing){
@@ -3154,10 +3156,10 @@ document.addEventListener('click',e=>{
       const m=me();if(!m)break;
       const pos=ui.form.pos.slice(),extra=($('#f-other')||{value:''}).value.trim();
       if(extra&&!pos.some(x=>x.toLowerCase()===extra.toLowerCase()))pos.push(extra);
-      if(!pos.length){ui.joinMsg='Choose at least one position.';render();break}
-      if(pos.some(x=>RESTRICTED(x))&&!canGrant()){ui.joinMsg='Only a producer can give the Producer role.';render();break}
-      if(pos.some(isCosPos)&&sections().length&&!(ui.form.cosSecs||[]).length){ui.joinMsg='Choose the section you are Chief of.';render();break}
-      if(pos.some(isAssistPos)&&roleList().length&&!(ui.form.assist||[]).length){ui.joinMsg='Choose the character you help.';render();break}
+      if(!pos.length){ui.joinMsg='Choose at least one position.';render();flashErr();break}
+      if(pos.some(x=>RESTRICTED(x))&&!canGrant()){ui.joinMsg='Only a producer can give the Producer role.';render();flashErr();break}
+      if(pos.some(isCosPos)&&sections().length&&!(ui.form.cosSecs||[]).length){ui.joinMsg='Choose the section you are Chief of.';render();flashErr();break}
+      if(pos.some(isAssistPos)&&roleList().length&&!(ui.form.assist||[]).length){ui.joinMsg='Choose the character you help.';render();flashErr();break}
       const q=clone(m);if(!q.roles){q.roles={};if(q.positions)q.roles[ui.prod]=q.positions;delete q.positions}
       q.roles[ui.prod]=pos;q.assist=q.assist||{};if(pos.some(isAssistPos))q.assist[ui.prod]=(ui.form.assist||[]).slice();else delete q.assist[ui.prod];ui.joinMsg='';const cosSecs=(ui.form.cosSecs||[]).slice();resetForm();
       savePerson(q).then(ok=>{if(!ok)return;applyCos(q.id,pos,cosSecs);ui.welcome=q.id;ui.availPerson=q.id;ui.view=canManage()?'producer':'avail';ui.tab=isProducer()?(scenes().length?'plan':'script'):'plan';render()});break}
@@ -3587,6 +3589,7 @@ document.addEventListener('scroll',e=>{const t=e.target;if(t&&t.classList&&t.cla
 })();
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-act="reload-new"]');if(t){const go=()=>location.reload();if(typeof pendingSave!=='undefined'&&pendingSave)setTimeout(go,1200);else go()}});
 
+function flashErr(){const e=$('#formErr');if(e){e.classList.add('flash');try{e.scrollIntoView({block:'center',behavior:'smooth'})}catch(x){}}}
 render();
 initStore();
 </script>
