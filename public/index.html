@@ -324,7 +324,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
   </header>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 32. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 33. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1786,7 +1786,8 @@ function renderNow(){
 
 /* ---------- log in, sign up, productions ---------- */
 const RESTRICTED=n=>isProd(n);
-const canGrant=()=>!Object.values(S.people).some(p=>posOf(p).some(isProd))||isProducer();
+/* a producer gives the Producer role; so does someone who signed up as a producer, and anyone when the production has none yet */
+const canGrant=()=>!Object.values(S.people).some(p=>posOf(p).some(isProd))||isProducer()||canCreateProd(me());
 function posChipsHTML(){
   return ui.form.pos.map((n,i)=>`<span class="chip acc" dir="auto">${esc(n)}<button type="button" class="chipx" data-act="pos-del" data-i="${i}" aria-label="Remove ${esc(n)}">×</button></span>`).join('')||'<span class="small muted">No position chosen yet</span>';
 }
@@ -1949,6 +1950,7 @@ function viewPick(){
 }
 function viewJoin(){
   const x=S.prods[ui.prod];
+  {const m=me();if(m&&canCreateProd(m)&&!ui.form.pos.length&&!posOf(m).length)ui.form.pos=['Producer']}
   return `<div class="card" style="max-width:560px"><div><h2>Join <span dir="auto">${esc(x?x.name:'')}</span></h2><p class="muted small">Choose your position in this production. A producer can change it later.</p></div>
     ${posBoxHTML()}
     <div class="err" id="formErr" role="alert">${esc(ui.joinMsg)}</div>
