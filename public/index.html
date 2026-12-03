@@ -89,6 +89,7 @@ input[type=number]{width:64px;text-align:center;font-variant-numeric:tabular-num
 .workbox .chip.wkc{flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding:3px 2px;font-size:.78em}
 .savebar{position:sticky;top:0;z-index:30;background:var(--bad);color:#fff;padding:10px 14px;border-radius:10px;margin:8px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .savebar[hidden]{display:none}
+.savebar.newver{background:var(--accent);color:var(--accent-ink)}
 .seg2{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;align-self:flex-start}
 .seg2 button{border:0;background:var(--surface);color:var(--ink);padding:8px 14px;font:inherit;cursor:pointer}
 .seg2 button+button{border-left:1px solid var(--line)}
@@ -322,9 +323,10 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
     <nav class="nav" id="nav" aria-label="Sections" hidden></nav>
     <div class="who" id="who"></div>
   </header>
+  <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 33. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-03 · 34. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3564,6 +3566,26 @@ document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('.day[data-act],.wk-h[data-act],tr.go[data-act]')){e.preventDefault();e.target.click()}
 });
 document.addEventListener('scroll',e=>{const t=e.target;if(t&&t.classList&&t.classList.contains('wk-body'))ui.wkScroll=t.scrollTop},true);
+
+/* a page that stays open (or is kept by the browser) can be an old build: look for a newer one and offer the update */
+(function(){
+  const num=t=>{const m=/Build [\d-]+ · (\d+)\./.exec(t||'');return m?+m[1]:0};
+  const mine=num(document.getElementById('buildStamp')&&document.getElementById('buildStamp').textContent);
+  if(!mine||!/^https?:$/.test(location.protocol))return;
+  let busy=false;
+  async function look(){
+    if(busy)return;busy=true;
+    try{
+      const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});
+      if(r.ok){const n=num(await r.text());if(n>mine){const bar=document.getElementById('newVer');if(bar)bar.hidden=false}}
+    }catch(e){}
+    busy=false;
+  }
+  setTimeout(look,4000);setInterval(look,120000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)look()});
+  window.addEventListener('focus',look);
+})();
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-act="reload-new"]');if(t){const go=()=>location.reload();if(typeof pendingSave!=='undefined'&&pendingSave)setTimeout(go,1200);else go()}});
 
 render();
 initStore();
