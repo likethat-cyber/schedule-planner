@@ -361,6 +361,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 .gc-lim.h0{background:var(--h1)}
 .lim-line{display:block;height:4px;border-radius:2px;width:100%}
 .tbl.plan td:first-child{position:relative}
+.fixrow.inner{margin-left:22px;border-style:dotted}
 .fixrow{display:flex;gap:8px;align-items:center;padding:6px 10px;margin:4px 0;border:1px dashed var(--line);border-radius:8px;background:var(--soft)}
 tr.has-plus{position:relative}
 .grp-zone{position:absolute;left:0;right:0;bottom:-7px;height:14px;z-index:4;display:flex;justify-content:center;align-items:center}
@@ -376,7 +377,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-04 · 42. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-04 · 43. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1557,7 +1558,7 @@ function metrics(){
   segs.forEach(s=>{s.cap=s.type==='reg'?(plannedCount(s)!==null?plannedCount(s):s.days*S.plan.rate.reg/7):s.type==='runs'?s.days*S.plan.rate.runsReg/7:0;cap+=s.cap});
   cap=Math.round(cap);
   const alloc=Object.values(S.plan.alloc).reduce((a,b)=>a+(+b||0),0);
-  const sched=S.plan.events.filter(e=>e.type==='rehearsal').reduce((a,e)=>a+evLen(e)/rehLen(),0);
+  const sched=S.plan.events.filter(e=>e.type==='rehearsal').reduce((a,e)=>a+workLen(e)/rehLen(),0);
   const def=scenes().filter(s=>!hasAlloc(s)).reduce((a,s)=>a+defaultUnits(s),0);
   return {segs,cap,alloc,def,bal:cap-alloc,sched:Math.round(sched*100)/100,first:segs[0]&&segs[0].start,last:segs.length?segs[segs.length-1].end:null,days:Object.keys(S.plan.days).length};
 }
@@ -1627,6 +1628,8 @@ const mins=(v,d)=>v===undefined||v===null||v===''?d:Math.max(0,Math.min(60,Math.
 const brkMin=()=>mins(S.plan.brk,10),warmMin=()=>mins(S.plan.warm,10);
 const evSings=e=>{if(!e||e.type!=='rehearsal')return false;if(e.work)return e.work==='vocal';if(e.mode==='full')return scenes().some(isSong);return resolveIds(e).some(id=>{const s=scenes().find(x=>x.id===id);return !!s&&workOf(s).includes('vocal')})};
 const evLen=e=>+e.len||rehLen();
+/* a part that is the only one of the evening has the break inside its event: its work is the event without the break */
+const workLen=e=>Math.max(0,evLen(e)-(+e.brkLen||0));
 const r2=x=>String(Math.round(x*100)/100);
 const isSong=s=>s.kind==='song'||(s.types||[]).includes('song');
 /* what a rehearsal works on: a song has vocal, choreo and acting (in that order, vocal first), a scene acting only, a video vocal only. Producers and chiefs can change it per part. */
@@ -1671,7 +1674,7 @@ const allocStep=s=>0.25;
 const roundQ=x=>Math.max(0,Math.min(99,Math.round((+x||0)*4)/4));
 function perSceneScheduled(){
   const m={};
-  S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full').forEach(e=>resolveIds(e).forEach(id=>{m[id]=(m[id]||0)+evLen(e)/rehLen()}));
+  S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full').forEach(e=>resolveIds(e).forEach(id=>{m[id]=(m[id]||0)+workLen(e)/rehLen()}));
   return m;
 }
 function roleList(){
@@ -2369,10 +2372,10 @@ function suggestPlan(){
     let a2=0,si=-1,off=0;
     for(let k=0;k<items.length;k++){if(a2+items[k].len>half){si=k;off=Math.round((half-a2)/5)*5;break}a2+=items[k].len}
     if(si>=0&&items[si].u.sug&&off>=MINLEN&&items[si].len-off>=MINLEN&&(bi<0||bdev>10)){
-      const it=items[si],nd=it.u.dbl?uid('d'):'';
-      const clones=it.m.map(m=>{const n={...m,id:uid('e'),ids:(m.ids||[]).slice(),len:it.len-off};if(nd)n.dbl=nd;S.plan.events.push(n);return n});
-      it.len=off;items.splice(si+1,0,{u:clones[0],m:clones,len:clones[0].len});bi=si;
+      /* the break is an enclave inside the part: one event, with the break in its middle */
+      const it=items[si];it.m.forEach(m=>{m.brkAt=off;m.brkLen=BRK});it.len+=BRK;bi=-1;it.inner=true;
     }else if(bi<0)bi=items.length-1;
+    items.forEach(x=>{if(!x.inner)x.m.forEach(m=>{delete m.brkAt;delete m.brkLen})});
     let cur=items[0].u.sug?start0+(sing?WARM:0):toMin(items[0].u.time);
     items.forEach((x,k)=>{
       const t=x.u.sug?cur:toMin(x.u.time);
@@ -2641,7 +2644,7 @@ function evRowsHTML(evs,prod,fixed){
   if(rh.length>=2){
     rh.forEach(x=>done.add(x.id));
     const st=Math.min(...rh.map(x=>toMin(x.time)),...fixed.map(x=>x.a)),en=Math.max(...rh.map(x=>toMin(x.time)+evLen(x)),...fixed.map(x=>x.b)),bad=rh.some(x=>eventConflicts(x).length);
-    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} parts</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${[...rh.map(x=>({k:toMin(x.time),h:evRowHTML(x,prod,'seq')})),...fixed.map(x=>({k:x.a,h:`<div class="fixrow"><span class="chip">${fmtT(x.a)}–${fmtT(x.b)}</span> <b>${x.label}</b> <span class="small muted">fixed, ${x.b-x.a} minutes</span></div>`}))].sort((p,q)=>p.k-q.k).map(x=>x.h).join('')}</div>`);
+    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} parts</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${[...rh.map(x=>({k:toMin(x.time),h:evRowHTML(x,prod,'seq')})),...fixed.map(x=>({k:x.inside||x.a,h:`<div class="fixrow${x.inside?' inner':''}"><span class="chip">${fmtT(x.a)}–${fmtT(x.b)}</span> <b>${x.label}</b> <span class="small muted">fixed, ${x.b-x.a} minutes</span></div>`}))].sort((p,q)=>p.k-q.k).map(x=>x.h).join('')}</div>`);
   }
   evs.forEach(e=>{
     if(done.has(e.id))return;
@@ -2660,7 +2663,9 @@ function dayFixed(d){
   units.sort((a,b)=>toMin(a.time)-toMin(b.time));
   const out=[],B=brkMin(),W=warmMin();
   if(W&&evs.some(evSings)){const s=toMin(units[0].time);out.push({label:'Vocal warm-up',a:Math.max(0,s-W),b:s})}
-  if(B){let at=null;for(let i=0;i+1<units.length;i++){const en=toMin(units[i].time)+evLen(units[i]);if(toMin(units[i+1].time)-en>=B){at=en;break}}
+  const inn=units.find(u=>u.brkLen);
+  if(inn){const s=toMin(inn.time),at=s+Math.min(+inn.brkAt||0,Math.max(0,evLen(inn)-inn.brkLen));out.push({label:'Break',a:at,b:at+(+inn.brkLen),inside:s+0.5})}
+  else if(B){let at=null;for(let i=0;i+1<units.length;i++){const en=toMin(units[i].time)+evLen(units[i]);if(toMin(units[i+1].time)-en>=B){at=en;break}}
     if(at===null){const l=units[units.length-1];at=toMin(l.time)+evLen(l)}
     out.push({label:'Break',a:at,b:at+B})}
   return out;
@@ -2684,6 +2689,7 @@ function readEvForm(){
   const ids=[...document.querySelectorAll('input[name=evids]:checked')].map(i=>i.value);
   const ev={id:dr.id||'',date:g('ev-date')||dr.date,type:full?g('ev-type'):(prev?prev.type:dr.type),mode,ids:full?(mode==='pick'?ids:[]):(prev?prev.ids:[]),from:'',to:'',sec:full?(mode==='section'?g('ev-sec'):''):(prev?prev.sec:''),time:g('ev-time')||S.plan.rehStart||'19:00',loc:g('ev-loc').trim(),mgr:g('ev-mgr').trim(),work:mode==='full'?'':g('ev-work'),dpart:g('ev-dpart'),dwork:g('ev-dwork'),dloc:g('ev-dloc').trim()};
   if(prev&&prev.dbl)ev.dbl=prev.dbl;
+  if(prev&&prev.brkLen){ev.brkAt=prev.brkAt;ev.brkLen=prev.brkLen}
   {const u=$('#ev-uni');ev.uni=u?u.checked:!!(prev&&prev.uni);if(!ev.uni)delete ev.uni;else if(prev&&prev.inst)ev.inst=prev.inst}
   let ln=+g('ev-len');
   {const en=g('ev-end');if(en&&ev.time){const m=toMin(en)-toMin(ev.time);if(m!==rehLen()||ln)ln=m}}
