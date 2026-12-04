@@ -374,7 +374,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-04 · 40. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-04 · 41. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1619,6 +1619,10 @@ function charsCellHTML(s,names){
   return `${parts||'<span class="muted">No one listed</span>'}${s.all?'<div class="small muted">+ everyone in the scene (ALL)</div>':''}${(s.ens||[]).length?`<div class="small ensline" dir="auto"><b>Ensemble:</b> ${esc(s.ens.join(', '))}</div>`:''}${(s.maybe||[]).length?`<div class="small muted" dir="auto"><b>Not sure:</b> ${esc(s.maybe.join(', '))}</div>`:''}`;
 }
 const rehLen=()=>+S.plan.rehLen||120;
+/* every rehearsal has a break, and a rehearsal with singing a vocal warm-up first; both are fixed time inside the rehearsal, not events */
+const mins=(v,d)=>v===undefined||v===null||v===''?d:Math.max(0,Math.min(60,Math.round((+v||0)/5)*5));
+const brkMin=()=>mins(S.plan.brk,10),warmMin=()=>mins(S.plan.warm,10);
+const evSings=e=>{if(!e||e.type!=='rehearsal')return false;if(e.work)return e.work==='vocal';if(e.mode==='full')return scenes().some(isSong);return resolveIds(e).some(id=>{const s=scenes().find(x=>x.id===id);return !!s&&workOf(s).includes('vocal')})};
 const evLen=e=>+e.len||rehLen();
 const r2=x=>String(Math.round(x*100)/100);
 const isSong=s=>s.kind==='song'||(s.types||[]).includes('song');
@@ -2189,7 +2193,7 @@ function plannedDates(){
   return Object.keys(S.plan.days).filter(d=>S.plan.days[d]==='reg'&&fd.includes(parseISO(d).getDay())).sort();
 }
 function planSig(){
-  const raw=JSON.stringify([S.plan.alloc,actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,S.plan.days,S.plan.dbl,S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify([S.plan.alloc,actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.days,S.plan.dbl,S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -2198,11 +2202,11 @@ function planSig(){
 function suggestPlan(){
   const runD=actRunDate(),dates=plannedDates().filter(d=>d!==runD),sc=scenes();
   if(!dates.length||!sc.length)return null;
-  const L=rehLen(),start0=toMin(S.plan.rehStart||'19:00'),venue=(defVenue()||{}).name||'';
+  const L=rehLen(),start0=toMin(S.plan.rehStart||'19:00'),venue=(defVenue()||{}).name||'',BRK=brkMin(),WARM=warmMin(),warmed={};
   S.plan.events=S.plan.events.filter(e=>!e.auto&&!e.sug);
-  const used={},next={};dates.forEach(d=>{used[d]=0;next[d]=start0});
+  const used={},next={};dates.forEach(d=>{used[d]=BRK/L;next[d]=start0});
   const seenDbl=new Set();
-  S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&used[e.date]!==undefined){if(e.dbl&&seenDbl.has(e.dbl)){return}if(e.dbl)seenDbl.add(e.dbl);used[e.date]+=evLen(e)/L;if(e.time)next[e.date]=Math.max(next[e.date],toMin(e.time)+evLen(e))}});
+  S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&used[e.date]!==undefined){if(e.dbl&&seenDbl.has(e.dbl)){return}if(e.dbl)seenDbl.add(e.dbl);used[e.date]+=evLen(e)/L;if(evSings(e)&&!warmed[e.date]){warmed[e.date]=1;used[e.date]+=WARM/L}if(e.time)next[e.date]=Math.max(next[e.date],toMin(e.time)+evLen(e))}});
   const done=perSceneScheduled();
   const size=s=>s.isGroup?new Set(eventParticipants({mode:'pick',ids:s.ids,work:'',date:'',type:'rehearsal'})).size:partSize(s);
   const free=dates.reduce((a,d)=>a+Math.max(0,1-used[d]),0);
@@ -2221,10 +2225,12 @@ function suggestPlan(){
   let order=build(false);
   if(gs.length&&order.reduce((a,x)=>a+x.need,0)>free+0.001)order=build(true);
   /* every part's rehearsals become pieces of work in the order vocal, choreo, acting; the biggest parts come first */
+  const sings=(s,t)=>t==='vocal'||(!!s.isGroup&&!t&&(s.types||[]).includes('song'));
+  const capOf=(s,t)=>Math.max(20/L,(L-BRK-(sings(s,t)?WARM:0))/L);
   const queue=[];let needAll=0;
-  order.forEach(x=>{needAll+=x.need;(x.s.isGroup?[{t:'',u:x.need}]:workSplit(x.s,x.need)).forEach(w=>{let rem=w.u;while(rem>0.001){const c=Math.min(1,rem);queue.push({s:x.s,t:w.t,c});rem-=c}})});
+  order.forEach(x=>{needAll+=x.need;(x.s.isGroup?[{t:'',u:x.need}]:workSplit(x.s,x.need)).forEach(w=>{let rem=w.u;while(rem>0.001){const c=Math.min(capOf(x.s,w.t),rem);queue.push({s:x.s,t:w.t,c:Math.max(c,20/L)});rem-=c}})});
   const anyDbl=dates.some(dayDoubles);
-  const lenOf=c=>Math.max(5,Math.round(c*L/5)*5);
+  const lenOf=c=>Math.max(20,Math.round(c*L/5)*5);
   const mk=(x,d,time,len)=>({date:d,time,len,mode:'pick',ids:x.s.ids?x.s.ids.slice():[x.s.id],type:'rehearsal',mgr:'',work:x.t||''});
   const pset=(x,len)=>new Set(eventParticipants(mk(x,dates[0],'',len)));
   const lastIdx={},partDates={},gotBy={},typeDates={},dayPeople={};
@@ -2249,13 +2255,14 @@ function suggestPlan(){
   const sizeOf=s=>{if(!sizeMemo.has(s.id))sizeMemo.set(s.id,size(s));return sizeMemo.get(s.id)};
   const rOf=(x,d,t,len,ev)=>{const k=x.s.id+'|'+x.t+'|'+d+'|'+t+'|'+len;let r=memo.get(k);if(!r){r=sc1(ev);memo.set(k,r)}return r};
   function best(items){
-    const c=items[0].c,len=lenOf(c);let bst=null;
+    const c=Math.max(items[0].c,20/L),len=lenOf(c);let bst=null;
     dates.forEach((d,i)=>{
-      if(1-used[d]<c-0.001)return;
+      const ex=!warmed[d]&&items.some(x=>sings(x.s,x.t))?WARM/L:0;
+      if(1-used[d]<c+ex-0.001)return;
       /* before the ACT 1 Run only the first act is worked on; after it, only the later acts */
       if(runD&&(actR(items[0].s)===0?d>runD:d<runD))return;
       if(items.length>1&&!dayDoubles(d))return;
-      const t=fmtT(next[d]);let cost=i*0.01,evs=[];
+      const t=fmtT(next[d]+(ex?WARM:0));let cost=i*0.01,evs=[];
       let dead=false;
       items.forEach(x=>{
         const ev=mk(x,d,t,len),r=rOf(x,d,t,len,ev);
@@ -2283,6 +2290,7 @@ function suggestPlan(){
       const x=b.items[k];(partDates[x.s.id]=partDates[x.s.id]||[]).push(b.d);if(x.t){const td=typeDates[x.s.id]=typeDates[x.s.id]||{};(td[x.t]=td[x.t]||[]).push(b.d)}lastIdx[x.s.id]=Math.max(lastIdx[x.s.id]||0,b.i);gotBy[x.s.id]=(gotBy[x.s.id]||0)+b.c;
     });
     const dpp=dayPeople[b.d]=dayPeople[b.d]||{};b.items.forEach(x=>psOf(x,b.len).forEach(id=>{dpp[id]=(dpp[id]||0)+b.len}));
+    if(!warmed[b.d]&&b.items.some(x=>sings(x.s,x.t))){warmed[b.d]=1;used[b.d]+=WARM/L;next[b.d]+=WARM}
     used[b.d]+=b.c;next[b.d]+=b.len;
   }
   while(queue.length){
@@ -2323,7 +2331,7 @@ function suggestPlan(){
   }
   /* a piece that does not fit whole is cut: the part that fits goes into the free time of a day, so that no rehearsal stays half empty */
   for(let guard=0;queue.length&&guard<3000;guard++){
-    const gaps=[...new Set(dates.map(d=>Math.floor((1-used[d])*L/5+1e-6)*5).filter(g=>g>=20))].sort((a,b)=>b-a);
+    const gaps=[...new Set(dates.flatMap(d=>{const g=Math.floor((1-used[d])*L/5+1e-6)*5;return [g,g-WARM]}).filter(g=>g>=20))].sort((a,b)=>b-a);
     if(!gaps.length)break;
     let placed=false;
     for(let k=0;k<queue.length&&!placed;k++){
@@ -2336,24 +2344,27 @@ function suggestPlan(){
     }
     if(!placed)break;
   }
-  /* what is still free on a day with rehearsals goes to the rehearsals of that day: the whole time of the evening is used */
+  /* every day with rehearsals: the warm-up (when there is singing) and the break are fixed time inside the evening; what is still free goes to the day's rehearsals, and the times are laid out in order */
   dates.forEach(d=>{
     const evs=S.plan.events.filter(e=>e.date===d&&e.type==='rehearsal'&&e.time);if(!evs.length)return;
     const units=[],seenU=new Set();
     evs.forEach(e=>{if(e.dbl){if(seenU.has(e.dbl))return;seenU.add(e.dbl)}units.push(e)});
-    const tot=units.reduce((a,e)=>a+evLen(e),0),gap=Math.floor((L-tot)/5)*5;
-    const grow=units.filter(e=>e.sug);
-    if(gap<5||!grow.length)return;
-    const gsum=grow.reduce((a,e)=>a+evLen(e),0);let rest=gap;
-    const add=new Map(grow.map(e=>{const a=Math.floor(gap*evLen(e)/gsum/5)*5;rest-=a;return [e,a]}));
-    for(let i=0;rest>=5;i=(i+1)%grow.length){add.set(grow[i],add.get(grow[i])+5);rest-=5}
-    const sorted=units.slice().sort((a,b)=>toMin(a.time)-toMin(b.time));let cur=toMin(sorted[0].time);
+    const sing=evs.some(evSings),ov=BRK+(sing?WARM:0);
+    const tot=units.reduce((a,e)=>a+evLen(e),0),gap=Math.floor((L-ov-tot)/5)*5;
+    const grow=units.filter(e=>e.sug),add=new Map(units.map(e=>[e,0]));
+    if(gap>=5&&grow.length){
+      const gsum=grow.reduce((a,e)=>a+evLen(e),0);let rest=gap;
+      grow.forEach(e=>{const a=Math.floor(gap*evLen(e)/gsum/5)*5;rest-=a;add.set(e,a)});
+      for(let i=0;rest>=5;i=(i+1)%grow.length){add.set(grow[i],add.get(grow[i])+5);rest-=5}
+    }
+    const sorted=units.slice().sort((a,b)=>toMin(a.time)-toMin(b.time));
+    let cur=sorted[0].sug?start0+(sing?WARM:0):toMin(sorted[0].time);
+    const work=tot+[...add.values()].reduce((a,b)=>a+b,0);let acc=0,brDone=false;
     sorted.forEach(u=>{
-      const nl=evLen(u)+(add.get(u)||0);
-      const t=u.sug?Math.max(cur,0):toMin(u.time);
-      const members=u.dbl?evs.filter(x=>x.dbl===u.dbl):[u];
-      members.forEach(m=>{m.time=fmtT(t);m.len=nl});
-      cur=t+nl;
+      const nl=evLen(u)+add.get(u),t=u.sug?cur:toMin(u.time);
+      (u.dbl?evs.filter(x=>x.dbl===u.dbl):[u]).forEach(m=>{m.time=fmtT(t);m.len=nl});
+      cur=t+nl;acc+=nl;
+      if(!brDone&&acc>=work/2){brDone=true;cur+=BRK}
     });
   });
   order.forEach(x=>{const got=gotBy[x.s.id]||0;if(x.need-got>=19.99/L)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
@@ -2471,9 +2482,9 @@ function planCard(){
     </div>`:'';
   return `<div class="card" id="planCard"><div><h2>Suggest a plan</h2><p class="muted small">Places the work on every part on the planned rehearsal days: vocal first, then choreo, then acting. The instructors being free comes first, then as many of the cast as possible.</p></div>
     ${prod?`<div class="sumbar"><div class="stat"><small>Rehearsals needed</small><strong>${r2(need)}</strong><span class="small muted">${r2(m.alloc)} allocated${noDef?` + ${r2(m.def)} default for ${noDef} parts`:''}</span></div>
-      <div class="stat ${need>days.length?'bad':''}"><small>Rehearsal days</small><strong>${days.length}</strong><span class="small muted">${rehLen()} min each</span></div>
+      <div class="stat ${need>days.length*(rehLen()-brkMin())/rehLen()?'bad':''}"><small>Rehearsal days</small><strong>${days.length}</strong><span class="small muted">${rehLen()} min each</span></div>
       <div class="stat"><small>Parts</small><strong>${sc.length}</strong></div></div>
-    ${need>days.length&&days.length?`<div class="note warn">There are more rehearsals than days. The biggest parts are placed first and the rest are listed as left out.</div>`:''}
+    ${need>days.length*(rehLen()-brkMin())/rehLen()&&days.length?`<div class="note warn">There are more rehearsals than days. The biggest parts are placed first and the rest are listed as left out.</div>`:''}
     ${stale?`<div class="note warn">Availability, roles, allocations or rehearsals added by hand changed since the last suggestion. Click Suggest a plan to update it.</div>`:''}
     <div class="row"><button class="btn pri" data-act="suggest-plan" ${why?'disabled':''}>Suggest a plan</button>${prod?`<button class="btn" data-act="o-publish" data-sp="cast" title="Show the current schedule to everybody on the Calendar page">Publish schedule</button>`:''}
 
@@ -2525,7 +2536,9 @@ function frameCard(){
     <div class="formgrid"><label class="f" style="grid-column:1/-1">Production name<input type="text" id="fr-pname" dir="auto" maxlength="120" value="${esc((S.prods[ui.prod]||{}).name||'')}"></label><label class="f">First rehearsal<input type="date" id="fr-first" value="${esc(f.first)}"></label><label class="f">Last performance<input type="date" id="fr-last" value="${esc(f.last)}"></label>
       <label class="f">Default length of a rehearsal (minutes)<input type="number" id="fr-len" min="20" max="600" step="5" value="${rehLen()}"></label>
       <label class="f">Usual start time <span class="small muted">(every event starts then unless changed)</span><input type="time" id="fr-start" required value="${esc(S.plan.rehStart||'19:00')}"></label>
-      <label class="f">Usual end time <span class="small muted">(start + length)</span><input type="time" id="fr-end" value="${esc(rehWindow()[1])}"></label></div>
+      <label class="f">Usual end time <span class="small muted">(start + length)</span><input type="time" id="fr-end" value="${esc(rehWindow()[1])}"></label>
+      <label class="f">Break in every rehearsal (minutes)<input type="number" id="fr-brk" min="0" max="60" step="5" value="${brkMin()}"></label>
+      <label class="f">Vocal warm-up, when there is singing (minutes)<input type="number" id="fr-warm" min="0" max="60" step="5" value="${warmMin()}"></label></div>
     <p class="small muted">A rehearsal runs ${esc(S.plan.rehStart||'19:00')}–${esc(rehWindow()[1])}, ${rehLen()} minutes. Change the end time and the length follows; change the length and the end time follows.</p>
     <div class="f"><span>Rehearsal days <span class="small muted">(optional)</span></span>
       <div class="chips">${DOW.map((x,i)=>`<label class="pick"><input type="checkbox" name="fr-day" value="${i}" ${days.includes(i)?'checked':''}><span>${x}</span></label>`).join('')}</div></div>
@@ -2626,6 +2639,18 @@ function evRowsHTML(evs,prod){
   });
   return out.join('');
 }
+/* the warm-up and the break of a day with rehearsals: fixed time, not events */
+function dayFixed(d){
+  const evs=eventsOn(d).filter(e=>e.type==='rehearsal'&&e.time);if(!evs.length)return [];
+  const seen=new Set(),units=[];evs.forEach(e=>{if(e.dbl){if(seen.has(e.dbl))return;seen.add(e.dbl)}units.push(e)});
+  units.sort((a,b)=>toMin(a.time)-toMin(b.time));
+  const out=[],B=brkMin(),W=warmMin();
+  if(W&&evs.some(evSings)){const s=toMin(units[0].time);out.push({label:'Vocal warm-up',a:Math.max(0,s-W),b:s})}
+  if(B){let at=null;for(let i=0;i+1<units.length;i++){const en=toMin(units[i].time)+evLen(units[i]);if(toMin(units[i+1].time)-en>=B){at=en;break}}
+    if(at===null){const l=units[units.length-1];at=toMin(l.time)+evLen(l)}
+    out.push({label:'Break',a:at,b:at+B})}
+  return out;
+}
 function dayPanel(){
   const d=ui.sel,prod=isProducer();
   if(!d)return `<div class="card" id="dayPanel"><div class="empty"><b>Pick a day</b><span class="muted small">Its events${prod?', who is unavailable, and the form to add an event':''} appear here.</span></div></div>`;
@@ -2634,6 +2659,7 @@ function dayPanel(){
     <p class="small muted">${p?`${PERIODS[p].name} period`:'Not in a period.'}</p></div>
     ${ui.evDraft||!prod?'':`<button class="btn pri" data-act="new-event">Add event</button>`}</div>
     ${ua.length&&prod?`<div class="groupbox"><span class="small muted"><b>Unavailable this day</b></span><div class="chips">${ua.map(x=>`<span class="chip warn" dir="auto" title="${esc(x.ls.map(l=>l.title||'Unavailable').join(', '))}">${esc(x.p.name)} · ${esc(x.ls.map(l=>l.allDay?'all day':l.start+'–'+l.end).join(', '))}</span>`).join('')}</div></div>`:''}
+    ${(()=>{const fx=dayFixed(d);return fx.length?`<div class="chips" title="Fixed time inside the rehearsal, not events">${fx.map(x=>`<span class="chip">${fmtT(x.a)}–${fmtT(x.b)} · ${x.label}</span>`).join('')}</div>`:''})()}
     ${evRowsHTML(evs,prod)||(ui.evDraft?'':'<div class="empty"><b>No events</b><span class="muted small">Nothing is planned for this day.</span></div>')}
     ${ui.evDraft?evForm():''}</div>`;
 }
@@ -3988,6 +4014,9 @@ document.addEventListener('change',e=>{
   if(el.name==='fr-day'){if(isProducer()&&validFrameDates())readFrame();return}
   if(el.id==='fr-actoff'||el.id==='fr-actrun'){
     if(isProducer()&&ui.edit.frame){S.plan.actRun=S.plan.actRun||{date:'',off:false};if(el.id==='fr-actoff')S.plan.actRun.off=el.checked;else S.plan.actRun.date=el.value||'';syncPlanned();commit();render()}
+    return}
+  if(el.id==='fr-brk'||el.id==='fr-warm'){
+    if(isProducer()&&ui.edit.frame){const v=Math.max(0,Math.min(60,Math.round((+el.value||0)/5)*5));if(el.id==='fr-brk')S.plan.brk=v;else S.plan.warm=v;commit();render()}
     return}
   if(el.id==='fr-len'||el.id==='fr-start'||el.id==='fr-end'){
     if(isProducer()&&ui.edit.frame){
