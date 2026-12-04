@@ -328,6 +328,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 .gc-pill.lim{background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad)}
 .gc-block.ghost{background:transparent;border:1px dashed var(--line);color:var(--muted)}
 .evrow{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.gc-pill.sugg,.gc-block.sugg{outline:1px dashed var(--ok);outline-offset:-1px}
 </style>
 <div class="wrap">
   <header class="top">
@@ -338,7 +339,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-04 · 36. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-04 · 37. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2201,11 +2202,11 @@ function suggestPlan(){
   const tiersOf=ev=>{const inst=new Set(eventInstructors(ev).map(y=>y.p.id)),reg=new Set(),sec=new Set();
     resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{peopleFor(r).forEach(p=>reg.add(p.id));assistantsOf(r,ev.work).forEach(p=>sec.add(p.id))})});
     inst.forEach(i=>{reg.delete(i);sec.delete(i)});reg.forEach(i=>sec.delete(i));return {inst,reg,sec}};
-  const MAXOUT=0.4; /* more than this share of the main people unavailable: do not plan it */
+  const MAXOUT=0.25; /* more than this share of the participants (instructors not counted: they are a must) unavailable: do not plan it */
   const sc1=ev=>{const cf=new Set(eventConflicts(ev).map(p=>p.id)),t=tiersOf(ev),cnt=a=>[...a].filter(i=>cf.has(i)).length;
     const ib=cnt(t.inst),rb=cnt(t.reg),sb=cnt(t.sec),main=t.inst.size+t.reg.size,n=main+t.sec.size;
     const wden=t.reg.size+0.3*t.sec.size,wfrac=wden?(rb+0.3*sb)/wden:0;
-    const dead=ib>0||(main?(ib+rb)/main>MAXOUT:(n&&sb/n>MAXOUT))||(n>0&&cf.size>=n);
+    const dead=ib>0||((t.reg.size+t.sec.size)&&(rb+sb)/(t.reg.size+t.sec.size)>MAXOUT)||(n>0&&cf.size>=n);
     return {ib,bad:ib+rb+sb,n,frac:wfrac,dead}};
   /* the best day for one piece, or for two pieces worked on together at the same time */
   const memo=new Map(),sizeMemo=new Map();
@@ -3059,14 +3060,18 @@ function orchDates(){
   }
   return out;
 }
+const ORCH_MAXOUT=0.25; /* at least 75% of the players must be able to come (the conductor is a must) */
 function groupMiss(songIds,date){
   const u=new Set();songIds.forEach(id=>songInst(id).forEach(i=>u.add(i)));
-  const t0=toMin(orchStart()),len=orchLen();let miss=0;
-  u.forEach(i=>{const ps=peopleFor(i);if(!ps.length)return;const off=unavailable(ps.map(p=>p.id),date,t0,t0+len).length;miss+=off;if(off===ps.length)miss+=3});
+  const t0=toMin(orchStart()),len=orchLen();let miss=0,tot=new Set(),out=new Set();
+  u.forEach(i=>{const ps=peopleFor(i);if(!ps.length)return;const off=unavailable(ps.map(p=>p.id),date,t0,t0+len);off.forEach(p=>out.add(p.id));ps.forEach(p=>tot.add(p.id));miss+=off.length;if(off.length===ps.length)miss+=3});
+  groupMiss.dead=tot.size>0&&out.size/tot.size>ORCH_MAXOUT;
   return miss;
 }
+const groupDead=(ids,date)=>{groupMiss(ids,date);return groupMiss.dead};
 function suggestOrch(){
   const o=S.plan.orch,fr=S.plan.frame,out={events:[],flags:[],at:new Date().toISOString()};
+  o.events=o.events.filter(e=>!e.sug); /* a new suggestion replaces the previous one */
   if(!fr.first||!fr.last){out.flags.push('Set the first rehearsal and the last performance in the Production Setting first.');o.sugg=out;return out}
   if(!(o.days||[]).length){out.flags.push('Choose the default rehearsal days of the orchestra first.');o.sugg=out;return out}
   if(!peopleFor('Conductor').length)out.flags.push('No conductor has joined yet. A rehearsal needs the conductor, so add one in People.');
@@ -3092,18 +3097,20 @@ function suggestOrch(){
   /* give the groups dates: fewest missing players, spread across the period, near the script order */
   const D=dates.length,G=groups.length,used=new Set(),assign=[];
   const target=i=>G<=1?Math.floor((D-1)/2):Math.round(i*(D-1)/(G-1));
-  const cost=(i,j,asg)=>{let c=10*groupMiss(groups[i],dates[j])+0.4*Math.abs(j-target(i));asg.forEach((jj,ii)=>{if(ii<i&&jj>j)c+=0.8;if(ii>i&&jj<j)c+=0.8});return c};
+  const cost=(i,j,asg)=>{let c=10*groupMiss(groups[i],dates[j])+(groupDead(groups[i],dates[j])?1e5:0)+0.4*Math.abs(j-target(i));asg.forEach((jj,ii)=>{if(ii<i&&jj>j)c+=0.8;if(ii>i&&jj<j)c+=0.8});return c};
   for(let i=0;i<G;i++){let bj=-1,bc=Infinity;for(let j=0;j<D;j++){if(used.has(j))continue;const c=cost(i,j,assign);if(c<bc){bc=c;bj=j}}assign[i]=bj;used.add(bj)}
   for(let pass=0;pass<3;pass++){let ch=false;for(let a=0;a<G;a++)for(let b=a+1;b<G;b++){
     const cur=cost(a,assign[a],assign)+cost(b,assign[b],assign),t=assign.slice();t[a]=assign[b];t[b]=assign[a];
     if(cost(a,t[a],t)+cost(b,t[b],t)<cur-1e-9){assign[a]=t[a];assign[b]=t[b];ch=true}}if(!ch)break}
   groups.forEach((g,i)=>{
-    const date=dates[assign[i]],songsOrd=g.slice().sort((a,b)=>order.get(a)-order.get(b));
+    const date=dates[assign[i]];
+    if(groupDead(g,date)){out.flags.push(`Not planned: ${g.map(id=>{const s=scenes().find(x=>x.id===id);return s?songName(s):''}).join(', ')}. More than 25% of the players are unavailable on every free day. Plan it by hand.`);return}
+    const songsOrd=g.slice().sort((a,b)=>order.get(a)-order.get(b));
     out.events.push({id:uid('o'),date,time:orchStart(),len:orchLen(),songs:[...new Set(songsOrd)],auto:true,sug:true});
   });
   out.events.sort((a,b)=>a.date.localeCompare(b.date));
   out.events.forEach(e=>{const c=orchConflicts(e);if(c.length)out.flags.push(`${fmtDate(e.date,{weekday:'short',day:'numeric',month:'short'})}: ${c.length} unavailable (${c.map(p=>p.name).join(', ')}).`)});
-  o.sugg=out;return out;
+  out.events.forEach(e=>o.events.push(e));o.sugg={flags:out.flags,at:out.at};return out;
 }
 
 /* ---------------- the cost of moving a rehearsal ---------------- */
@@ -3235,7 +3242,7 @@ function orchPlanCard(){
     ${(o.days||[]).length||true?orchDayImpactHTML(o.days||[]):''}</div>`;
 }
 function orchPlannerCard(){
-  const sg=S.plan.orch.sugg;
+  const sg0=S.plan.orch.sugg,sev=S.plan.orch.events.filter(e=>e.sug),sg=sg0||sev.length?{flags:(sg0&&sg0.flags)||[],events:sev}:null;
   return `<div class="card"><div class="row between"><div><h2>Plan the rehearsals</h2><p class="muted small">Puts the songs in the script order across the rehearsal days, so that the fewest players are missing. A rehearsal gets songs with the same instruments.</p></div>
     <div class="row"><button class="btn pri" data-act="o-suggest">Suggest a plan</button>${sg&&sg.events.length?`<button class="btn" data-act="o-accept">Accept all (${sg.events.length})</button>`:''}${sg?`<button class="btn" data-act="o-discard">Discard</button>`:''}</div></div>
     ${sg?`${sg.flags.map(f=>`<div class="note warn small">${esc(f)}</div>`).join('')}${sg.events.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>Date</th><th>Time</th><th>Songs</th><th>Unavailable</th></tr></thead><tbody>${sg.events.map(e=>{const c=orchConflicts(e);return `<tr><td class="nowrap">${esc(fmtD(e.date))}</td><td>${esc(e.time)}</td><td dir="auto">${esc(orchTitle(e))}</td><td class="small">${c.length?nm(c):'<span class="muted">none</span>'}</td></tr>`}).join('')}</tbody></table></div>`:''}`:''}</div>`;
@@ -3245,7 +3252,7 @@ function orchCfg(){
     dayClass:d=>[orchEventsOn(d).some(orchMine)||uniEventsOn(d).some(iAmRequired)?'needs-me':'',(w=>w?'hd'+w:'')(Math.max(0,...orchEventsOn(d).map(e=>heatLevel(orchConflicts(e).length)))),ui.osel===d?'sel':''].join(' '),
     items:d=>{const out=[];
       orchEventsOn(d).forEach(e=>{const c=orchConflicts(e),n=c.length,t=e.time?toMin(e.time):0;
-        out.push({id:e.id,mine:orchMine(e),title:orchTitle(e),allDay:!e.time,s:t,e:e.time?t+orchEvLen(e):0,n,cls:n?'bad h'+heatLevel(n):'orc',act:orchManage()?'o-edit':null,tip:`Orchestra · ${orchTitle(e)}${e.loc?' · '+e.loc:''}${n?` · ${n} unavailable: `+c.map(p=>p.name).join(', '):''}`})});
+        out.push({id:e.id,mine:orchMine(e),title:orchTitle(e),allDay:!e.time,s:t,e:e.time?t+orchEvLen(e):0,n,cls:(n?'bad h'+heatLevel(n):'orc')+(e.sug?' sugg':''),act:orchManage()?'o-edit':null,tip:`${e.sug?'Suggested · ':''}Orchestra · ${orchTitle(e)}${e.loc?' · '+e.loc:''}${n?` · ${n} unavailable: `+c.map(p=>p.name).join(', '):''}`})});
       uniEventsOn(d).forEach(e=>{const t=e.time?toMin(e.time):0;
         out.push({id:e.id,mine:iAmRequired(e)||(!!ui.me&&uniOrchPeople(e).includes(ui.me)),title:'⊕ '+contentLabel(e),allDay:!e.time,s:t,e:e.time?t+evLen(e):0,n:0,cls:'uni',act:orchProducer()?'o-edit':null,tip:`Unified event · ${contentLabel(e)}${e.loc?' · '+e.loc:''}`})});
       if(ui.showCast)S.plan.events.filter(e=>!e.uni&&e.date===d).forEach(e=>{const t=e.time?toMin(e.time):0;
@@ -3394,8 +3401,8 @@ function tabCalendar(){
 function orchAct(a,d){
   switch(a){
     case 'o-suggest':if(!orchManage())return true;suggestOrch();released.add('orch');commit();return true;
-    case 'o-accept':{if(!orchManage())return true;const sg=S.plan.orch.sugg;if(!sg)return true;sg.events.forEach(e=>{const x=Object.assign({},e);delete x.sug;S.plan.orch.events.push(x)});S.plan.orch.sugg=null;released.add('orch');commit();return true}
-    case 'o-discard':S.plan.orch.sugg=null;released.add('orch');commit();return true;
+    case 'o-accept':{if(!orchManage())return true;S.plan.orch.events.forEach(e=>{delete e.sug});S.plan.orch.sugg=null;released.add('orch');commit();return true}
+    case 'o-discard':S.plan.orch.events=S.plan.orch.events.filter(e=>!e.sug);S.plan.orch.sugg=null;released.add('orch');commit();return true;
     case 'o-inst':{if(!ui.edit.orch||!orchManage())return true;const p=S.plan.orch.parts[d.s]=S.plan.orch.parts[d.s]||{},cur=songInst(d.s),nx=instList().filter(x=>cur.includes(x)?x!==d.i:x===d.i);
       if(nx.length===instList().length)delete p.inst;else p.inst=nx;render();return true}
     case 'o-addinst':{if(!ui.edit.orch||!orchProducer())return true;const i=$('#o-newinst'),v=i?i.value.trim().replace(/\s+/g,' '):'';if(!v)return true;
