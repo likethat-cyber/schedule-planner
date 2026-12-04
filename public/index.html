@@ -364,9 +364,16 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 .fixrow.inner{margin-left:22px;border-style:dotted}
 .fixrow{display:flex;gap:8px;align-items:center;padding:6px 10px;margin:4px 0;border:1px dashed var(--line);border-radius:8px;background:var(--soft)}
 tr.has-plus{position:relative}
-.grp-zone{position:absolute;left:0;right:0;bottom:-7px;height:14px;z-index:4;display:flex;justify-content:center;align-items:center}
-.grp-plus{width:20px;height:20px;border-radius:50%;border:1px solid var(--accent);background:var(--surface);color:var(--accent);font:700 14px/1 inherit;padding:0;cursor:pointer;opacity:0;display:grid;place-items:center}
-.grp-zone:hover .grp-plus,.grp-plus.on,.grp-plus:focus-visible{opacity:1}
+.grp-zone{position:absolute;left:0;right:0;bottom:-7px;height:14px;z-index:4;display:flex;justify-content:center;align-items:center;pointer-events:none}
+.grp-plus{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--accent);background:var(--surface);color:var(--accent);font:700 18px/1 inherit;padding:0;cursor:pointer;opacity:0;pointer-events:none;display:grid;place-items:center;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.grp-plus:focus-visible{opacity:1;pointer-events:auto}
+#grpFloat{position:fixed;z-index:30;opacity:1;pointer-events:auto;display:none}
+#grpFloat:hover{background:var(--accent);color:#fff}
+.flash{animation:flash 1.8s ease-out}
+@keyframes flash{0%,35%{outline:3px solid var(--accent);outline-offset:3px}100%{outline:3px solid transparent;outline-offset:3px}}
+.leave-box{background:var(--surface);color:var(--ink);border-radius:14px;max-width:460px;width:100%;margin:auto;padding:22px;display:flex;flex-direction:column;gap:14px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
+.leave-box .row{flex-wrap:wrap;gap:10px}
+.leave-box .btn{padding:11px 16px;font-size:15px}
 </style>
 <div class="wrap">
   <header class="top">
@@ -377,7 +384,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-04 · 43. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-04 · 44. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1714,9 +1721,30 @@ function pageKey(){
   if(ui.view==='signup'&&ui.editPerson&&ui.editPerson===ui.me)return 'role';
   return '';
 }
+/* leaving a page with edits that were not saved asks first */
+const dirtyEdits=()=>Object.keys(ui.edit).filter(k=>ui.edit[k]&&ui.snap[k]!==undefined&&SNAP[k]&&JSON.stringify(SNAP[k]())!==ui.snap[k]);
+function leaveDialog(next){
+  const old=document.getElementById('leaveDlg');if(old)old.remove();
+  const m=document.createElement('div');m.className='pv';m.id='leaveDlg';m.style.alignItems='center';m.style.justifyContent='center';
+  m.innerHTML=`<div class="leave-box" role="alertdialog" aria-modal="true" aria-labelledby="leaveT"><h2 id="leaveT" style="margin:0">Your changes are not saved</h2><p class="muted" style="margin:0">If you leave this page now, the changes you made will not be saved.</p><div class="row"><button type="button" class="btn pri" data-lv="save">Save and leave</button><button type="button" class="btn" data-lv="drop">Leave without saving</button><button type="button" class="btn" data-lv="stay">Let me take another look</button></div></div>`;
+  document.body.appendChild(m);
+  const close=()=>{m.remove();document.removeEventListener('keydown',esc,true)};
+  const esc=e=>{if(e.key==='Escape'){e.stopPropagation();close()}};document.addEventListener('keydown',esc,true);
+  m.addEventListener('click',e=>{
+    const b=e.target.closest('[data-lv]');if(!b){if(e.target===m)close();return}
+    const w=b.dataset.lv;
+    if(w==='stay'){close();return}
+    if(w==='drop'){dirtyEdits().forEach(k=>cancelEdit(k));close();goPage(next);return}
+    /* save and leave: the same Save as on the page, so its checks apply; if one of them stops it, the person stays */
+    dirtyEdits().forEach(k=>{const sb=document.querySelector('[data-act="edit-save"][data-k="'+k+'"]');if(sb)sb.click();else saveEdit(k)});
+    close();if(!dirtyEdits().length&&!Object.values(ui.edit).some(Boolean))goPage(next);
+  });
+  const f=m.querySelector('[data-lv=save]');if(f)f.focus();
+}
 function goPage(k){
   if(k==='rehearse')k='script';
   if(!menu().includes(k))return;
+  if(dirtyEdits().length){leaveDialog(k);return}
   endEdits();
   ui.confirm=null;ui.welcome=null;ui.limDraft=null;ui.availMsg='';ui.availPerson='';ui.editPerson=null;ui.evDraft=null;ui.anchor=null;ui.savedMsg='';ui.sel=null;
   if(['calendar','plan','script','sections','cast','orch'].includes(k)){ui.view='producer';ui.tab=k}
@@ -1744,7 +1772,7 @@ function cancelEdit(k){
 function endEdits(){if(!anyEdit())return;ui.edit={};ui.snap={};ui.anchor=null;savePlan()}
 function editBar(k,label,big){
   const on=!!ui.edit[k];
-  return on?`<div class="row" data-keep><span class="chip warn">Editing</span><button class="btn pri sm" data-act="edit-save" data-k="${k}">Save</button><button class="btn sm" data-act="edit-cancel" data-k="${k}">Cancel</button></div>`
+  return on?`<div class="row" data-keep><span class="chip warn">Editing</span><button class="btn pri edit-big" data-act="edit-save" data-k="${k}">Save</button><button class="btn" data-act="edit-cancel" data-k="${k}">Cancel</button></div>`
     :`<span data-keep><button class="btn pri edit-big" data-act="edit-start" data-k="${k}">${label||'✎ Edit'}</button></span>`;
 }
 /* everything in a scope is read-only until its Edit is pressed */
@@ -3792,7 +3820,9 @@ document.addEventListener('click',e=>{
       if(ga&&gb){if(ga!==gb){ga.ids=[...ga.ids,...gb.ids];S.plan.groups=G.filter(g=>g!==gb);ga.mode=''}}
       else if(ga){ga.ids.push(d.b);ga.mode=''}else if(gb){gb.ids.push(d.a);gb.mode=''}
       else G.push({id:uid('g'),ids:[d.a,d.b],mode:''});
-      S.plan.groups.forEach(g=>g.ids.sort((x,y)=>ord.get(x)-ord.get(y)));commit();break}
+      S.plan.groups.forEach(g=>g.ids.sort((x,y)=>ord.get(x)-ord.get(y)));commit();
+      /* the groups card is higher on the page: take the person there and mark what changed */
+      setTimeout(()=>{const gc=document.getElementById('groupsCard');if(gc){gc.scrollIntoView({behavior:'smooth',block:'start'});gc.classList.remove('flash');void gc.offsetWidth;gc.classList.add('flash')}},60);break}
     case 'cancel-anchor':ui.anchor=null;render();break;
     case 'cal-nav':{
       const st=ui.cal[d.c],n=+d.n;
@@ -4233,15 +4263,25 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 function flashErr(){const e=$('#formErr');if(e){e.classList.add('flash');try{e.scrollIntoView({block:'center',behavior:'smooth'})}catch(x){}}}
 render();
 initStore();
-/* the + between two parts shows when the mouse is near the border between their rows, anywhere along it */
-(()=>{let gp=null;document.addEventListener('mousemove',ev=>{
-  const t=ev.target;if(!t||!t.closest)return;
-  let b=t.closest('.grp-plus');
-  if(!b){const tr=t.closest('tr');if(tr){const r=tr.getBoundingClientRect();
-    if(tr.classList.contains('has-plus')&&ev.clientY>=r.bottom-8)b=tr.querySelector('.grp-plus');
-    else if(ev.clientY<=r.top+8){const p=tr.previousElementSibling;if(p&&p.classList.contains('has-plus'))b=p.querySelector('.grp-plus')}}}
-  if(b!==gp){if(gp)gp.classList.remove('on');if(b)b.classList.add('on');gp=b}
-});})();
+/* the + between two parts: one button, centred on the table, shown where the mouse is near the border between two rows */
+(()=>{let fl=null;const hide=()=>{if(fl)fl.style.display='none'};
+  const mk=()=>{if(!fl){fl=document.createElement('button');fl.type='button';fl.id='grpFloat';fl.className='grp-plus';fl.dataset.act='grp-join';fl.textContent='+';document.body.appendChild(fl)}return fl};
+  document.addEventListener('mousemove',ev=>{
+    const t=ev.target;if(!t||!t.closest)return;
+    if(t.closest('#grpFloat'))return;
+    const tr=t.closest('tr');let row=null,y=0;
+    if(tr){const r=tr.getBoundingClientRect();
+      if(tr.classList.contains('has-plus')&&ev.clientY>=r.bottom-9){row=tr;y=r.bottom}
+      else if(ev.clientY<=r.top+9){const p=tr.previousElementSibling;if(p&&p.classList.contains('has-plus')){row=p;y=r.top}}}
+    const src=row&&row.querySelector('.grp-plus');
+    if(!src){hide();return}
+    const tb=row.closest('table').getBoundingClientRect(),x=(Math.max(tb.left,0)+Math.min(tb.right,innerWidth))/2,b=mk();
+    b.dataset.a=src.dataset.a;b.dataset.b=src.dataset.b;b.title=src.title;b.setAttribute('aria-label',src.getAttribute('aria-label')||'Group');
+    b.style.left=(x-13)+'px';b.style.top=(y-13)+'px';b.style.display='grid';
+  });
+  window.addEventListener('scroll',hide,true);
+  document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('#grpFloat'))setTimeout(hide,0)},true);
+})();
 </script>
 
 </body></html>
