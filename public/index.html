@@ -374,7 +374,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-04 · 39. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-04 · 40. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2321,7 +2321,42 @@ function suggestPlan(){
     if(placed)continue;
     const b=best([A]);if(b)put(b);
   }
-  order.forEach(x=>{const got=gotBy[x.s.id]||0;if(got<x.need-0.001)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
+  /* a piece that does not fit whole is cut: the part that fits goes into the free time of a day, so that no rehearsal stays half empty */
+  for(let guard=0;queue.length&&guard<3000;guard++){
+    const gaps=[...new Set(dates.map(d=>Math.floor((1-used[d])*L/5+1e-6)*5).filter(g=>g>=20))].sort((a,b)=>b-a);
+    if(!gaps.length)break;
+    let placed=false;
+    for(let k=0;k<queue.length&&!placed;k++){
+      const A=queue[k];
+      for(const g of gaps){
+        const c=Math.min(A.c,g/L);if(c*L<19.99)continue;
+        const b=best([{...A,c}]);
+        if(b){put(b);const rem=A.c-c;if(rem*L>=19.99)queue[k]={...A,c:rem};else queue.splice(k,1);placed=true;break}
+      }
+    }
+    if(!placed)break;
+  }
+  /* what is still free on a day with rehearsals goes to the rehearsals of that day: the whole time of the evening is used */
+  dates.forEach(d=>{
+    const evs=S.plan.events.filter(e=>e.date===d&&e.type==='rehearsal'&&e.time);if(!evs.length)return;
+    const units=[],seenU=new Set();
+    evs.forEach(e=>{if(e.dbl){if(seenU.has(e.dbl))return;seenU.add(e.dbl)}units.push(e)});
+    const tot=units.reduce((a,e)=>a+evLen(e),0),gap=Math.floor((L-tot)/5)*5;
+    const grow=units.filter(e=>e.sug);
+    if(gap<5||!grow.length)return;
+    const gsum=grow.reduce((a,e)=>a+evLen(e),0);let rest=gap;
+    const add=new Map(grow.map(e=>{const a=Math.floor(gap*evLen(e)/gsum/5)*5;rest-=a;return [e,a]}));
+    for(let i=0;rest>=5;i=(i+1)%grow.length){add.set(grow[i],add.get(grow[i])+5);rest-=5}
+    const sorted=units.slice().sort((a,b)=>toMin(a.time)-toMin(b.time));let cur=toMin(sorted[0].time);
+    sorted.forEach(u=>{
+      const nl=evLen(u)+(add.get(u)||0);
+      const t=u.sug?Math.max(cur,0):toMin(u.time);
+      const members=u.dbl?evs.filter(x=>x.dbl===u.dbl):[u];
+      members.forEach(m=>{m.time=fmtT(t);m.len=nl});
+      cur=t+nl;
+    });
+  });
+  order.forEach(x=>{const got=gotBy[x.s.id]||0;if(x.need-got>=19.99/L)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
   S.plan.sugg={at:Date.now(),sig:planSig(),made,conflicts,instConflicts:instC,left,need:needAll,days:dates.length};
   return S.plan.sugg;
 }
