@@ -369,6 +369,11 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 .stat.btnlike{cursor:pointer;text-align:left;font:inherit;color:inherit;border:1px solid var(--line)}
 .stat.btnlike:hover{border-color:var(--accent)}
 .stat.btnlike.warn{border-color:var(--warn,#c8962b)}
+.evnote{white-space:pre-wrap;font-size:13px;margin-top:6px;padding:6px 10px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 8px 8px 0}
+textarea{font:inherit;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--surface);color:var(--ink);resize:vertical}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
 .fixrow.inner{margin-left:22px;border-style:dotted}
 .fixrow{display:flex;gap:8px;align-items:center;padding:6px 10px;margin:4px 0;border:1px dashed var(--line);border-radius:8px;background:var(--soft)}
 tr.has-plus{position:relative}
@@ -392,7 +397,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-05 · 45. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-05 · 46. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1598,10 +1603,11 @@ function resolveIds(ev){
   if(ev.mode==='range'){const a=sc.findIndex(s=>s.id===ev.from),b=sc.findIndex(s=>s.id===ev.to);return a<0||b<0?[]:sc.slice(Math.min(a,b),Math.max(a,b)+1).map(s=>s.id)}
   return (ev.ids||[]).filter(id=>sc.some(s=>s.id===id));
 }
-function contentLabel(ev){const b=contentBase(ev);return ev.work&&WORK[ev.work]&&ev.mode!=='full'?b+' · '+WORK[ev.work].name:b}
+function contentLabel(ev){const b=contentBase(ev);return ev.work&&WORK[ev.work]&&ev.mode!=='full'&&ev.mode!=='tbd'?b+' · '+WORK[ev.work].name:b}
 function contentBase(ev){
   if(ev.actrun)return (ev.actLabel||'Act 1').toUpperCase()+' Run';
   if(ev.mode==='full')return 'Full production';
+  if(ev.mode==='tbd')return 'TBD';
   if(ev.mode==='section'){const x=sectionById(ev.sec);return x?'Section: '+x.name+' ('+resolveIds(ev).length+')':'—'}
   const sc=scenes(),names=resolveIds(ev).map(id=>{const s=sc.find(x=>x.id===id);return s.title||sceneLabel(s)});
   if(ev.mode==='range'&&names.length>1)return names[0]+' → '+names[names.length-1];
@@ -2275,7 +2281,21 @@ function planSig(){
 }
 /* Suggest a plan. Big parts first (most required people), one session at a time, on the day where the most required people are free.
    What the producers made or edited by hand stays; earlier suggestions and untouched planned days are replaced. */
-function suggestPlan(){
+/* how good the current suggestion is: time not placed first, then people missing, then the number of rehearsals that miss somebody */
+function planScore(){
+  const g=S.plan.sugg||{},leftU=(g.left||[]).reduce((a,x)=>a+Math.max(0,x.need-x.got),0);
+  let miss=0;S.plan.events.filter(e=>e.sug&&e.type==='rehearsal').forEach(e=>{const cf=eventConflicts(e).length,n=eventParticipants(e).length||1;miss+=workLen(e)/rehLen()*cf/n});
+  /* the order of work (vocal, choreo, acting) turned around between dates, and one part twice on a day */
+  let viol=0;const byPart={};
+  S.plan.events.filter(e=>e.sug&&e.type==='rehearsal').forEach(e=>(e.ids||[]).forEach(id=>(byPart[id]=byPart[id]||[]).push(e)));
+  Object.values(byPart).forEach(a=>{
+    for(let i=0;i<a.length;i++)for(let j=i+1;j<a.length;j++){const x=a[i],y=a[j];if(x.work&&y.work&&x.work!==y.work){const dx=WORK_ORDER.indexOf(x.work),dy=WORK_ORDER.indexOf(y.work);if((dx<dy&&x.date>y.date)||(dx>dy&&x.date<y.date))viol++}}
+    const days={};a.forEach(e=>{days[e.date]=(days[e.date]||0)+1});viol+=Object.values(days).filter(n=>n>1).length*0.5;
+  });
+  return Math.round((leftU*1000+miss*100+viol*3+(g.conflicts||0)*2+(g.instConflicts||0)*20)*1000)/1000;
+}
+function suggestPlan(opt){
+  opt=opt||{};let rs=(opt.seed||0)>>>0;const rnd=()=>{rs=(rs+0x6D2B79F5)>>>0;let t=rs;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296},noise=opt.seed?(opt.noise===undefined?60:opt.noise):0;
   const runD=actRunDate(),dates=plannedDates().filter(d=>d!==runD&&!frozenDate(d)),sc=scenes();
   if(!dates.length||!sc.length)return null;
   const L=rehLen(),start0=toMin(S.plan.rehStart||'19:00'),venue=(defVenue()||{}).name||'',BRK=brkMin(),WARM=warmMin(),cnt={};
@@ -2336,7 +2356,7 @@ function suggestPlan(){
       /* before the ACT 1 Run only the first act is worked on; after it, only the later acts */
       if(runD&&(actR(items[0].s)===0?d>runD:(d<runD&&!allowEarly)))return;
       if(items.length>1&&!dayDoubles(d))return;
-      const t=fmtT(next[d]);let cost=i*0.01,evs=[];
+      const t=fmtT(next[d]);let cost=i*0.01+(noise?rnd()*noise:0),evs=[];
       let dead=false;
       items.forEach(x=>{
         const ev=mk(x,d,t,len),r=rOf(x,d,t,len,ev);
@@ -2374,7 +2394,7 @@ function suggestPlan(){
       const b1=best([q]);if(!b1)continue;
       seenP.add(q.s.id);
       /* the biggest rehearsal first, so it has the most dates to choose from; then the one that keeps the most people available */
-      const m=b1.cost,sz=pset(q,lenOf(q.c)).size,ar=runD?0:actR(q.s);
+      const m=b1.cost,sz=pset(q,lenOf(q.c)).size+(noise?Math.floor(rnd()*3):0),ar=runD?0:actR(q.s);
       if(!key||ar<key.ar||(ar===key.ar&&(sz>key.sz||(sz===key.sz&&m<key.m)))){key={m,sz,ar};pickK=k}
     }
     if(pickK<0)break;
@@ -2457,7 +2477,32 @@ function suggestPlan(){
   });
   order.forEach(x=>{const got=gotBy[x.s.id]||0;if(x.need-got>=(MINLEN-0.01)/L)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
   S.plan.sugg={at:Date.now(),sig:planSig(),made,conflicts,instConflicts:instC,left,need:needAll,days:dates.length};
+  S.plan.sugg.score=planScore();
   return S.plan.sugg;
+}
+/* The planner is greedy, and where a part goes depends on the order the parts are tried in. With a little time to spare it tries
+   many orders (the first is the usual one) and keeps the best plan, up to about three seconds. */
+async function suggestPlanBest(ms){
+  if(ui.sugBusy)return null;
+  const plan0=S.plan,orig=clone(S.plan.events);
+  ui.sugBusy=true;render();await new Promise(r=>setTimeout(r,40));
+  let best=null,runs=0;const t0=performance.now();
+  try{
+    for(let s=0;;s++){
+      if(S.plan!==plan0)return null; /* the plan was replaced by an update from somebody else */
+      S.plan.events=clone(orig);
+      const g=suggestPlan(s?{seed:s}:undefined);
+      if(!g){best=null;break}
+      runs++;
+      if(!best||g.score<best.sugg.score-1e-9)best={events:clone(S.plan.events),sugg:clone(S.plan.sugg)};
+      if(performance.now()-t0>=ms||runs>=300)break;
+      await new Promise(r=>setTimeout(r,0));
+    }
+  }finally{ui.sugBusy=false}
+  if(S.plan!==plan0)return null;
+  if(!best){S.plan.events=orig;render();return null}
+  S.plan.events=best.events;S.plan.sugg=best.sugg;S.plan.sugg.runs=runs;S.plan.sugg.sig=planSig();
+  commit();return S.plan.sugg;
 }
 /* ---------- Google Calendar: a .ics file (Google Calendar imports it), or one event at a time through a link ---------- */
 const icsEsc=t=>String(t==null?'':t).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
@@ -2474,6 +2519,7 @@ function evDescr(e){
   const L=[pn];
   if(r.people.length)L.push('Required: '+r.people.map(x=>`${x.p.name} (${x.role})`).join(', '));
   if(r.roles.length)L.push('Not signed up yet: '+r.roles.join(', '));
+  if(e.note)L.push('Notes: '+e.note);
   return L.filter(Boolean).join('\n');
 }
 const gcalLink=e=>{const t=evSpan(e);return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(evTitle(e))+'&dates='+t.a+'/'+t.b+'&details='+encodeURIComponent(evDescr(e))+(e.loc?'&location='+encodeURIComponent(e.loc):'')};
@@ -2566,7 +2612,7 @@ function planCard(){
   const why=!sc.length?'Add the parts first.':!days.length?'Choose the rehearsal days and the first rehearsal and last performance dates first.':'';
   const res=prod&&g?`<div class="groupbox" style="gap:8px">
       <div><b>Last suggestion</b> <span class="small muted">· ${esc(new Date(g.at).toLocaleString())}</span></div>
-      <div class="chips"><span class="chip ok">${g.made} rehearsal parts scheduled</span>${g.conflicts?`<span class="chip bad">${g.conflicts} with an unavailable required member (red on the calendar)</span>`:''}${g.instConflicts?`<span class="chip bad">${g.instConflicts} with an unavailable instructor</span>`:''}${g.left.length?`<span class="chip warn">${g.left.length} parts not fully scheduled</span>`:''}</div>
+      <div class="chips"><span class="chip ok">${g.made} rehearsal parts scheduled</span>${g.runs>1?`<span class="chip" title="The planner tried ${g.runs} ways to place the parts and kept the best one">best of ${g.runs} plans</span>`:''}${g.conflicts?`<span class="chip bad">${g.conflicts} with an unavailable required member (red on the calendar)</span>`:''}${g.instConflicts?`<span class="chip bad">${g.instConflicts} with an unavailable instructor</span>`:''}${g.left.length?`<span class="chip warn">${g.left.length} parts not fully scheduled</span>`:''}</div>
     </div>`:'';
   return `<div class="card" id="planCard"><div><h2>Suggest a plan</h2><p class="muted small">Places the work on every part on the planned rehearsal days: vocal first, then choreo, then acting. The instructors being free comes first, then as many of the cast as possible.</p></div>
     ${prod?`<div class="sumbar"><div class="stat"><small>Rehearsals needed</small><strong>${r2(need)}</strong><span class="small muted">${r2(m.alloc)} allocated${noDef?` + ${r2(m.def)} default for ${noDef} parts`:''}</span></div>
@@ -2576,9 +2622,9 @@ function planCard(){
     ${need>days.length*(rehLen()-brkMin())/rehLen()&&days.length?`<div class="note warn">There are more rehearsals than days. The biggest parts are placed first and the rest are listed as left out.</div>`:''}
     ${stale?`<div class="note warn">Availability, roles, allocations or rehearsals added by hand changed since the last suggestion. Click Suggest a plan to update it.</div>`:''}
     <div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:8px">Keep every event up to and including <input type="date" id="plan-freeze" value="${esc(S.plan.freezeTo||'')}"></label><span class="small muted">${(S.plan.frozenDays||[]).length?`${(S.plan.frozenDays||[]).length} more ${(S.plan.frozenDays||[]).length===1?'day is':'days are'} frozen one by one. `:''}Frozen days stay exactly as they are in the next plan; freeze a single day from its panel on the calendar.</span></div>
-    <div class="row"><button class="btn pri" data-act="suggest-plan" ${why?'disabled':''}>Suggest a plan</button>${prod?`<button class="btn" data-act="o-publish" data-sp="cast" title="Show the current schedule to everybody on the Calendar page">Publish schedule</button>`:''}
+    <div class="row"><button class="btn pri" data-act="suggest-plan" ${why||ui.sugBusy?'disabled':''}>${ui.sugBusy?'<span class="spin" aria-hidden="true"></span> Finding the best plan…':'Suggest a plan'}</button>${prod?`<button class="btn" data-act="o-publish" data-sp="cast" title="Show the current schedule to everybody on the Calendar page">Publish schedule</button>`:''}
 
-      <span class="small muted">${why||''}</span></div>
+      <span class="small muted" role="status">${ui.sugBusy?'Trying many ways to place the parts, up to 3 seconds.':(why||'')}</span></div>
     ${res}`:''}
     <div class="seg2" role="tablist" aria-label="Show the plan by"><button type="button" class="${foc==='reh'?'on':''}" data-act="plan-focus" data-k="reh">By rehearsal</button><button type="button" class="${foc==='part'?'on':''}" data-act="plan-focus" data-k="part">By part</button></div>
     ${foc==='reh'?rehTableHTML():partsTableHTML()}</div>`;
@@ -2695,6 +2741,7 @@ function evRowHTML(e,prod,sub){
   const btns=can?`<div class="row"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}">✎ Edit</button>${prod?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}">Delete</button>`):''}</div>`:'';
   return `<div class="${sub?'evsub':'evrow'} ${cf.length?'bad h'+heatLevel(cf.length):''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1">${head}${chips}
       ${sec}
+      ${e.note?`<div class="evnote" dir="auto">${esc(e.note)}</div>`:''}
       ${requiredHTML(e,fo)}
       <div class="small" style="margin-top:6px"><a href="${esc(gcalLink(e))}" target="_blank" rel="noopener">＋ Add to Google Calendar</a></div></div>${btns}</div>`;
 }
@@ -2764,7 +2811,8 @@ function readEvForm(){
   const full=isProducer();
   const mode=full?((document.querySelector('input[name=evmode]:checked')||{}).value||'full'):(prev?prev.mode:'full');
   const ids=[...document.querySelectorAll('input[name=evids]:checked')].map(i=>i.value);
-  const ev={id:dr.id||'',date:g('ev-date')||dr.date,type:full?g('ev-type'):(prev?prev.type:dr.type),mode,ids:full?(mode==='pick'?ids:[]):(prev?prev.ids:[]),from:'',to:'',sec:full?(mode==='section'?g('ev-sec'):''):(prev?prev.sec:''),time:g('ev-time')||S.plan.rehStart||'19:00',loc:g('ev-loc').trim(),mgr:g('ev-mgr').trim(),work:mode==='full'?'':g('ev-work'),dpart:g('ev-dpart'),dwork:g('ev-dwork'),dloc:g('ev-dloc').trim()};
+  const ev={id:dr.id||'',date:g('ev-date')||dr.date,type:full?g('ev-type'):(prev?prev.type:dr.type),mode,ids:full?(mode==='pick'?ids:[]):(prev?prev.ids:[]),from:'',to:'',sec:full?(mode==='section'?g('ev-sec'):''):(prev?prev.sec:''),time:g('ev-time')||S.plan.rehStart||'19:00',loc:g('ev-loc').trim(),mgr:g('ev-mgr').trim(),work:mode==='full'||mode==='tbd'?'':g('ev-work'),dpart:g('ev-dpart'),dwork:g('ev-dwork'),dloc:g('ev-dloc').trim()};
+  {const nt=g('ev-note').trim();if(nt)ev.note=nt}
   if(prev&&prev.dbl)ev.dbl=prev.dbl;
   if(prev&&prev.brkLen){ev.brkAt=prev.brkAt;ev.brkLen=prev.brkLen}
   if(prev&&prev.wuLen)ev.wuLen=prev.wuLen;
@@ -2812,10 +2860,11 @@ function evForm(){
       <label class="f">Length (minutes, at least 30)<input type="number" id="ev-len" min="30" max="720" step="5" value="${dr.len||''}" placeholder="${rehLen()}"></label>
       <label class="f">Location (optional)<input type="text" id="ev-loc" dir="auto" list="venueList" value="${esc(dr.loc)}"></label><datalist id="venueList">${dblCfg().venues.map(v=>`<option value="${esc(v.name)}">`).join('')}</datalist>
       ${setd?'':`<label class="f">Work on (scenes and songs)<select id="ev-work"><option value="">The whole part, all kinds</option>${WORK_ORDER.map(k=>`<option value="${k}" ${dr.work===k?'selected':''}>${WORK[k].name}</option>`).join('')}</select></label>`}
+      <label class="f" style="grid-column:1/-1">Notes (optional)<textarea id="ev-note" dir="auto" rows="3" maxlength="1000" placeholder="Anything people should know about this event">${esc(dr.note||'')}</textarea></label>
       ${setd?'':`<label class="f">Instructor (optional)<select id="ev-mgr" dir="auto"><option value="">Default: the part's instructors, or its Chief of Section</option>${(dr.mgr&&!names.includes(dr.mgr)?[dr.mgr,...names]:names).map(n=>`<option value="${esc(n)}" ${n===dr.mgr?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`}
     </div>
     ${full?`<div class="groupbox"><span class="small muted"><b>Content</b></span>
-      <div class="chips">${[['full','Full production'],['section','A section'],['pick','Selected scenes and songs'],['range','A range']].map(([v,t])=>`<label class="pick"><input type="radio" name="evmode" value="${v}" data-act="evmode" ${dr.mode===v?'checked':''} ${v==='section'?(!sections().length?'disabled':''):(v!=='full'&&!sc.length?'disabled':'')}><span>${t}</span></label>`).join('')}</div>
+      <div class="chips">${[['full','Full production'],['section','A section'],['pick','Selected scenes and songs'],['range','A range'],['tbd','TBD (to be decided)']].map(([v,t])=>`<label class="pick"><input type="radio" name="evmode" value="${v}" data-act="evmode" ${dr.mode===v?'checked':''} ${v==='section'?(!sections().length?'disabled':''):(v!=='full'&&v!=='tbd'&&!sc.length?'disabled':'')}><span>${t}</span></label>`).join('')}</div>
       ${sc.length?'':'<p class="small muted">Upload the script to choose individual scenes and songs.</p>'}
       <div class="formgrid" id="evSec" ${dr.mode==='section'?'':'hidden'}><label class="f">Section<select id="ev-sec"><option value="">Choose…</option>${sections().map(x=>`<option value="${x.id}" ${dr.sec===x.id?'selected':''}>${esc(x.name)} (${sectionScenes(x.id).length})</option>`).join('')}</select></label></div>
       <div class="checks" id="evPick" ${dr.mode==='pick'?'':'hidden'}>${sc.map(s=>`<label><input type="checkbox" name="evids" value="${s.id}" ${dr.ids.includes(s.id)?'checked':''}><span dir="auto">${esc(sceneLabel(s))}</span></label>`).join('')}</div>
@@ -3515,8 +3564,8 @@ function orchDayPanel(){
   const d=ui.osel,mg=orchManage();
   if(!d)return `<div class="card" id="orchDay"><div class="empty"><b>Pick a day</b><span class="muted small">Its events${mg?' and the form to add a rehearsal':''} appear here.</span></div></div>`;
   const evs=orchEventsOn(d),us=uniEventsOn(d),cast=ui.showCast?S.plan.events.filter(e=>!e.uni&&e.date===d):[];
-  const row=e=>{const c=orchConflicts(e);return `<div class="evrow"><div><b dir="auto">${esc(orchTitle(e))}</b><div class="small muted">${esc(e.time||'All day')}${e.time?'–'+esc(fmtT(toMin(e.time)+orchEvLen(e))):''}${e.loc?' · '+esc(e.loc):''}</div>${c.length?`<div class="small"><span class="chip warn">${c.length} unavailable</span> ${nm(c)}</div>`:''}<div class="small muted">Needs: ${esc(evInstUnion(e).join(', ')||'—')}</div></div>${mg?`<div class="row"><button class="btn sm" data-act="o-edit" data-id="${e.id}">Edit</button><button class="btn sm" data-act="o-del" data-id="${e.id}">Delete</button></div>`:''}</div>`};
-  const urow=e=>`<div class="evrow"><div><b dir="auto">⊕ ${esc(contentLabel(e))}</b><div class="small muted">Unified event · ${esc(e.time||'All day')}${e.loc?' · '+esc(e.loc):''}</div></div>${orchProducer()?`<div class="row"><button class="btn sm" data-act="o-edit" data-id="${e.id}">Edit</button><button class="btn sm" data-act="o-del" data-id="${e.id}">Delete</button></div>`:''}</div>`;
+  const row=e=>{const c=orchConflicts(e);return `<div class="evrow"><div><b dir="auto">${esc(orchTitle(e))}</b><div class="small muted">${esc(e.time||'All day')}${e.time?'–'+esc(fmtT(toMin(e.time)+orchEvLen(e))):''}${e.loc?' · '+esc(e.loc):''}</div>${c.length?`<div class="small"><span class="chip warn">${c.length} unavailable</span> ${nm(c)}</div>`:''}<div class="small muted">Needs: ${esc(evInstUnion(e).join(', ')||'—')}</div>${e.note?`<div class="evnote" dir="auto">${esc(e.note)}</div>`:''}</div>${mg?`<div class="row"><button class="btn sm" data-act="o-edit" data-id="${e.id}">Edit</button><button class="btn sm" data-act="o-del" data-id="${e.id}">Delete</button></div>`:''}</div>`};
+  const urow=e=>`<div class="evrow"><div><b dir="auto">⊕ ${esc(contentLabel(e))}</b><div class="small muted">Unified event · ${esc(e.time||'All day')}${e.loc?' · '+esc(e.loc):''}</div>${e.note?`<div class="evnote" dir="auto">${esc(e.note)}</div>`:''}</div>${orchProducer()?`<div class="row"><button class="btn sm" data-act="o-edit" data-id="${e.id}">Edit</button><button class="btn sm" data-act="o-del" data-id="${e.id}">Delete</button></div>`:''}</div>`;
   return `<div class="card" id="orchDay"><div class="row between"><div><h2>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</h2></div>${mg&&!ui.oev?`<button class="btn pri" data-act="o-new">Add rehearsal</button>`:''}</div>
     ${evs.map(row).join('')}${us.map(urow).join('')}${cast.map(e=>`<div class="evrow"><div><b dir="auto">Cast · ${esc(contentLabel(e))}</b><div class="small muted">${esc(e.time||'All day')}</div></div></div>`).join('')}
     ${!evs.length&&!us.length&&!cast.length&&!ui.oev?'<div class="empty"><b>No events</b><span class="muted small">Nothing is planned for this day.</span></div>':''}
@@ -3531,7 +3580,8 @@ function orchEvForm(){
       <label class="f">Start time<input type="time" id="o-time" step="300" required value="${esc(dr.time||orchStart())}"></label>
       <label class="f">End time<input type="time" id="o-end" step="300" value="${esc(fmtT((toMin(dr.time||orchStart())+(+dr.len||orchLen()))%1440))}"></label>
       <label class="f">Length (minutes, at least 30)<input type="number" id="o-elen" min="30" max="720" step="5" value="${dr.len||''}" placeholder="${orchLen()}"></label>
-      <label class="f">Location (optional)<input type="text" id="o-loc" dir="auto" value="${esc(dr.loc||'')}"></label></div>
+      <label class="f">Location (optional)<input type="text" id="o-loc" dir="auto" value="${esc(dr.loc||'')}"></label>
+      <label class="f" style="grid-column:1/-1">Notes (optional)<textarea id="o-note" dir="auto" rows="3" maxlength="1000" placeholder="Anything people should know about this event">${esc(dr.note||'')}</textarea></label></div>
     ${dr.uniEv?`<p class="small muted"><b>Content:</b> ${esc(contentLabel(dr.uniEv))}. The cast content of a unified event is set by a producer on the Production Plan page.</p>`:`<div class="groupbox"><span class="small muted"><b>Songs</b> (a rehearsal can hold several; the same instruments in all of them is best)</span>
       <div class="checks">${songs.map(s=>`<label><input type="checkbox" name="o-songs" value="${s.id}" ${(dr.songs||[]).includes(s.id)?'checked':''}><span dir="auto">${esc(songName(s))}</span></label>`).join('')||'<span class="muted small">No songs yet.</span>'}</div></div>`}
     <div class="groupbox"><span class="small muted"><b>Instruments needed</b></span><div class="chips">${all.map(i=>`<label class="pick"><input type="checkbox" name="o-inst" value="${esc(i)}" ${cur.includes(i)?'checked':''}><span>${esc(i)}</span></label>`).join('')}</div></div>
@@ -3542,7 +3592,7 @@ function orchEvForm(){
 }
 function readOForm(){
   const dr=ui.oev,g=id=>$('#'+id)?$('#'+id).value:'';
-  const ev={id:dr.id||'',date:g('o-date')||dr.date,time:g('o-time')||orchStart(),loc:g('o-loc').trim(),songs:dr.uniEv?[]:[...document.querySelectorAll('input[name=o-songs]:checked')].map(i=>i.value)};
+  const ev={id:dr.id||'',date:g('o-date')||dr.date,time:g('o-time')||orchStart(),loc:g('o-loc').trim(),note:g('o-note').trim(),songs:dr.uniEv?[]:[...document.querySelectorAll('input[name=o-songs]:checked')].map(i=>i.value)};
   let ln=+g('o-elen');const en=g('o-end');if(en&&ev.time){const m=toMin(en)-toMin(ev.time);if(m!==orchLen()||ln)ln=m}
   if(ln)ev.len=ln;
   const sel=[...document.querySelectorAll('input[name=o-inst]:checked')].map(i=>i.value);
@@ -3571,15 +3621,15 @@ function orchSubmit(){
   if(dr.uniEv){
     if(!orchProducer())return;
     const i=S.plan.events.findIndex(x=>x.id===dr.uniEv.id);if(i<0)return;
-    const x=S.plan.events[i];x.date=ev.date;x.time=ev.time;x.loc=ev.loc;if(ev.len)x.len=ev.len;else delete x.len;if(ev.inst)x.inst=ev.inst;else delete x.inst;
+    const x=S.plan.events[i];x.date=ev.date;x.time=ev.time;x.loc=ev.loc;if(ev.note)x.note=ev.note;else delete x.note;if(ev.len)x.len=ev.len;else delete x.len;if(ev.inst)x.inst=ev.inst;else delete x.inst;
   }else if(ev.uni){
     if(!orchProducer()){err.textContent='Only a producer or the Orchestra Producer can create a unified event.';return}
     const ids=ev.songs.slice(),ue={id:dr.id||uid('e'),date:ev.date,type:'rehearsal',mode:ids.length?'pick':'full',ids,from:'',to:'',sec:'',time:ev.time,loc:ev.loc,mgr:'',work:'',uni:true};
-    if(ev.len)ue.len=ev.len;if(ev.inst)ue.inst=ev.inst;
+    if(ev.note)ue.note=ev.note;if(ev.len)ue.len=ev.len;if(ev.inst)ue.inst=ev.inst;
     o.events=o.events.filter(x=>x.id!==dr.id);S.plan.events.push(ue);
   }else{
     const i=o.events.findIndex(x=>x.id===ev.id);const ne={id:ev.id||uid('o'),date:ev.date,time:ev.time,songs:ev.songs,loc:ev.loc};
-    if(ev.len)ne.len=ev.len;if(ev.inst)ne.inst=ev.inst;
+    if(ev.note)ne.note=ev.note;if(ev.len)ne.len=ev.len;if(ev.inst)ne.inst=ev.inst;
     if(i>=0)o.events[i]=ne;else o.events.push(ne);
   }
   released.add('orch');released.add('events');
@@ -3591,7 +3641,7 @@ function pubEvents(sp){
   const out=[],item=(e,kind)=>{
     const ids=kind==='orch'?orchEvPeople(e):eventParticipants(e);
     const t=kind==='orch'?orchTitle(e):(e.actrun||(e.type==='rehearsal'&&e.mode!=='full')?contentLabel(e):`${EVT[e.type].short} · ${contentLabel(e)}`);
-    return {id:e.id,date:e.date,time:e.time||'',len:kind==='orch'?orchEvLen(e):evLen(e),title:t,loc:e.loc||'',kind:e.uni?'uni':kind,type:e.type||'',who:ids};
+    return {id:e.id,date:e.date,time:e.time||'',len:kind==='orch'?orchEvLen(e):evLen(e),title:t,loc:e.loc||'',note:e.note||'',kind:e.uni?'uni':kind,type:e.type||'',who:ids};
   };
   S.plan.events.forEach(e=>{if(sp==='cast'||e.uni){const it=item(e,'cast');if(e.uni)it.who=[...new Set([...it.who,...uniOrchPeople(e)])];out.push(it)}});
   if(sp==='orch')S.plan.orch.events.forEach(e=>out.push(item(e,'orch')));
@@ -3632,7 +3682,7 @@ function tabCalendar(){
   const nothing=!pub.cast&&!pub.orch;
   const sel=ui.psel,list=(sel?pubOn(sel):pubVisible().filter(e=>e.date>=iso(new Date())||false)).slice(0,80);
   const byDate={};list.forEach(e=>{(byDate[e.date]=byDate[e.date]||[]).push(e)});
-  const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${byDate[d].sort((a,b)=>(a.time||'').localeCompare(b.time||'')).map(e=>`<div class="small" style="padding:3px 0;${e.who.includes(ui.me)?'font-weight:600':''}"><span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${esc(e.time||'All day')}${e.time?'–'+esc(fmtT(toMin(e.time)+e.len)):''} · <span dir="auto">${esc(e.title)}</span>${e.loc?` · ${esc(e.loc)}`:''}${e.who.includes(ui.me)?' · <b>you are needed</b>':''}</div>`).join('')}</div>`).join('');
+  const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${byDate[d].sort((a,b)=>(a.time||'').localeCompare(b.time||'')).map(e=>`<div class="small" style="padding:3px 0;${e.who.includes(ui.me)?'font-weight:600':''}"><span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${esc(e.time||'All day')}${e.time?'–'+esc(fmtT(toMin(e.time)+e.len)):''} · <span dir="auto">${esc(e.title)}</span>${e.loc?` · ${esc(e.loc)}`:''}${e.who.includes(ui.me)?' · <b>you are needed</b>':''}${e.note?`<div class="evnote" dir="auto">${esc(e.note)}</div>`:''}</div>`).join('')}</div>`).join('');
   const lay=(k,t)=>`<label class="pick"><input type="checkbox" data-o="layer" data-k="${k}" ${L[k]?'checked':''}><span>${t}</span></label>`;
   return `<div class="card"><div class="row between"><div><h2>Calendar</h2><p class="muted small">The latest published schedule of the production. Choose which schedules to show.</p></div>
     <div class="row">${isProducer()?`<button class="btn pri" data-act="o-publish" data-sp="cast">Publish cast schedule</button>`:''}${orchProducer()?`<button class="btn pri" data-act="o-publish" data-sp="orch">Publish orchestra schedule</button>`:''}</div></div>
@@ -4006,7 +4056,7 @@ document.addEventListener('click',e=>{
     case 'edit-cancel':cancelEdit(d.k);render();break;
     case 'goto-open':ui.planSec='all';ui.planAct='';ui.planSt='open';ui.planOrd='size';goPage('script');break;
     case 'freeze-day':{if(!isProducer())break;const fd=S.plan.frozenDays=S.plan.frozenDays||[];const i=fd.indexOf(d.d);if(i>=0)fd.splice(i,1);else fd.push(d.d);commit();break}
-    case 'suggest-plan':{if(!isProducer())break;if(!suggestPlan())break;commit();break}
+    case 'suggest-plan':{if(!isProducer())break;suggestPlanBest(2800).then(g=>{if(!g)render()});break}
     case 'add-scene':{
       if(!isProducer()||!ui.edit.parts)break;
       const sc=scenes(),sel=$('#add-at'),raw=d.at!==undefined?d.at:(sel?sel.value:''),at=raw===''?sc.length-1:Math.min(+raw,sc.length-1),prev=sc[at];
