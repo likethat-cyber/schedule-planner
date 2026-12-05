@@ -405,7 +405,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-05 · 48. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-05 · 49. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1646,6 +1646,9 @@ function eventInstructors(e){
 const canEditEvent=(e,p)=>{p=p||me();if(!p||!e)return false;if(isProducer(p))return true;if(e.uni&&orchProducer())return true;return e.mode!=='full'&&eventInstructors(e).some(x=>x.p.id===p.id)};
 /* the number of required members of a part: its characters plus its instructors. The scheduler orders parts by this same number. */
 const partSize=s=>(s.parts||[]).length+sceneInstructors(s).length;
+/* what the tables show: the roles listed in the row, so the count and the list agree. The plan itself also counts the instructors (partSize) */
+const castN=s=>(s.parts||[]).length;
+const castTip=s=>`${castN(s)} role${castN(s)===1?'':'s'} listed. The instructors are in their own column`+((s.ens||[]).length?`; ${s.ens.length} ensemble not counted`:'');
 const partSizeTip=s=>`${(s.parts||[]).length} characters + ${sceneInstructors(s).length} instructor${sceneInstructors(s).length===1?'':'s'}${(s.staff||[]).length?'':' (the Chief of Section by default)'}${(s.ens||[]).length?`. ${s.ens.length} ensemble not counted`:''}`;
 const rowFlags=s=>{const a=[];if(!s.sec||!sectionById(s.sec)||!(s.types||[]).length)a.push('miss');if((s.ens||[]).length||(s.maybe||[]).length)a.push('ens');return a.join(' ')};
 function charsCellHTML(s,names){
@@ -1893,6 +1896,7 @@ function currentView(){
 }
 let rendering=false;
 function render(){
+  ui._pf=0;
   if(rendering){setTimeout(render,0);return}
   rendering=true;try{renderNow()}finally{rendering=false}
 }
@@ -2154,10 +2158,11 @@ function reviewCard(){
   </div>`;
 }
 function tabScript(){
-  const sc=scenes();
+  const sc=scenes(),keepIds=new Set(pfList(sc,perSceneScheduled()).map(s=>s.id)),ordI=pfList(sc,perSceneScheduled()).map(s=>sc.indexOf(s));
   let rows='',lastAct=null;
-  sc.forEach((s,i)=>{
-    if(s.act!==lastAct){lastAct=s.act;if(s.act)rows+=`<tr class="act"><td colspan="10" dir="auto">${esc(s.act.toUpperCase())}</td></tr>`}
+  const order=ui.planOrd?ordI:sc.map((s,i)=>i).filter(i=>keepIds.has(sc[i].id));
+  order.forEach(i=>{const s=sc[i];
+    if(!ui.planOrd&&s.act!==lastAct){lastAct=s.act;if(s.act&&sc.some(x=>x.act===s.act&&keepIds.has(x.id)))rows+=`<tr class="act"><td colspan="10" dir="auto">${esc(s.act.toUpperCase())}</td></tr>`}
     rows+=`<tr class="${rowFlags(s)}"><td class="c small muted">${i+1}</td>
     <td><select data-act="sf" data-i="${i}" data-f="kind" aria-label="Type">${['scene','song','video','part'].map(k=>`<option value="${k}" ${s.kind===k&&!(s.types&&s.types.length>1)?'selected':''}>${KIND_EN[k]}</option>`).join('')}${s.types&&s.types.length>1?`<option value="${s.kind}" selected>${esc(kindLabel(s))}</option>`:''}</select></td>
 
@@ -2165,7 +2170,7 @@ function tabScript(){
     <td style="min-width:90px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="act" value="${esc(s.act||'')}" aria-label="Act"></td>
     <td class="c">${ppCell(s)}</td>
     <td style="min-width:120px"><select data-act="sf" data-i="${i}" data-f="sec" aria-label="Section"><option value="">—</option>${sections().map(x=>`<option value="${x.id}" ${s.sec===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></td>
-    <td class="c" title="${esc(partSizeTip(s))}"><b>${partSize(s)}</b></td>
+    <td class="c" title="${esc(castTip(s))}"><b>${castN(s)}</b></td>
     <td style="min-width:210px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="parts" value="${esc(s.parts.join(', '))}" aria-label="Participants">${thirdHTML(s)}${s.all?'<div class="small muted">+ everyone in the scene (ALL)</div>':''}${(s.ens||[]).length?`<div class="small ensline" dir="auto"><b>Ensemble:</b> ${esc(s.ens.join(', '))}</div>`:''}${(s.maybe||[]).length?`<div class="small muted" dir="auto"><b>Not sure:</b> ${esc(s.maybe.join(', '))}</div>`:''}</td>
     <td class="stcell">${staffCell(s)}</td>
     <td class="menucell"><button class="kebab" data-act="row-menu" data-i="${i}" aria-label="Row options" aria-haspopup="menu" aria-expanded="${ui.menuRow===i}">⋯</button>${ui.menuRow===i?`<div class="rowmenu" role="menu"><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="up" ${i===0?'disabled':''}>Move up</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="down" ${i===sc.length-1?'disabled':''}>Move down</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="top" ${i===0?'disabled':''}>Move to the top</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="bottom" ${i===sc.length-1?'disabled':''}>Move to the bottom</button>${isProducer()?`<button role="menuitem" data-act="add-scene" data-at="${i}">Add a part below</button><button role="menuitem" class="danger" data-act="del-scene" data-i="${i}">Remove</button>`:''}</div>`:''}</td></tr>`;
@@ -2181,7 +2186,8 @@ function tabScript(){
 </div>
   <div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and People</h2><p class="muted small">${sc.length} parts · attendance: the instructor is a must, then every required role, then supporting roles</p></div><div class="row">${ui.edit.parts&&isProducer()?`<label class="f" style="flex-direction:row;align-items:center;gap:6px"><span class="small">Add</span><select id="add-at" aria-label="Where to add the new part" style="max-width:240px"><option value="">at the end</option>${sc.map((s,i)=>`<option value="${i}">after ${i+1}. ${esc((s.title||sceneLabel(s)).slice(0,32))}</option>`).join('')}</select></label><button class="btn sm" data-act="add-scene">Add scene or song</button>`:''}${editBar('parts')}</div></div>
     <datalist id="partList">${PART_SUGGEST.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
-    ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Type</th><th>Title</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="Characters plus instructors: the number the plan uses">People</th><th>Participants (comma separated)</th><th>Instructors</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+    ${sc.length?pfBar():''}
+    ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Type</th><th>Title</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="The number of roles listed in the next column">Roles</th><th>Participants (comma separated)</th><th>Instructors</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${rows?'':'<div class="empty"><b>No part matches the filters</b></div>'}`
     :`<div class="empty"><b>No scenes yet</b><span class="muted small">Upload the script to extract them, or add them by hand.</span></div>`}</div>`;
 }
 
@@ -2267,7 +2273,7 @@ function plannedDates(){
 }
 /* ---- filters and order shared by the tables of parts: act, section, how far a part is scheduled (several values can be chosen), and the order ---- */
 const PF_STL={none:'Not scheduled',part:'Partly scheduled',done:'Fully scheduled',over:'Over-scheduled',nil:'No time allocated'};
-const PF_ORD=[['','Table order'],['show','Order of the show'],['time','Time allocated'],['size','Participants']];
+const PF_ORD=[['','Table order'],['show','Order of the show'],['time','Time allocated'],['size','Roles']];
 function partStatus(s,done){const a=unitsOf(s),d=done[s.id]||0;if(d>a+0.01)return 'over';if(a>0&&d<0.01)return 'none';if(d<a-0.01)return 'part';return a>0?'done':'nil'}
 const pfSel=k=>Array.isArray(ui[k])?ui[k]:[];
 /* a Chief of Section starts on their own sections until they choose otherwise */
@@ -2278,7 +2284,7 @@ function pfList(sc,done){
   const o=ui.planOrd;
   if(o==='show')r.sort((a,b)=>idx.get(a.id)-idx.get(b.id));
   else if(o==='time')r.sort((a,b)=>unitsOf(b)-unitsOf(a)||idx.get(a.id)-idx.get(b.id));
-  else if(o==='size')r.sort((a,b)=>partSize(b)-partSize(a)||idx.get(a.id)-idx.get(b.id));
+  else if(o==='size')r.sort((a,b)=>castN(b)-castN(a)||idx.get(a.id)-idx.get(b.id));
   return r;
 }
 /* a drop-down with a check box for every value that exists in the table */
@@ -2289,6 +2295,8 @@ function msel(key,label,opts,sel){
 }
 const ordSel=(opts)=>`<label class="f" style="min-width:170px">Order by<select id="planOrd">${opts.map(o=>`<option value="${esc(o[0])}" ${String(ui.planOrd||'')===String(o[0])?'selected':''}>${esc(o[1])}</option>`).join('')}</select></label>`;
 function pfBar(extra){
+  /* one set of filters per screen: a second table on the same screen shares them and only adds its own buttons */
+  if(ui._pf++)return extra?`<div class="row pfbar" data-keep>${extra}</div>`:'';
   const prodr=isProducer(),mine=mySections(),sc=scenes(),done=perSceneScheduled(),am=actMap(S.plan);
   const secs=[...(!prodr&&mine.length?[['mine','My sections']]:[]),...sections().filter(x=>sc.some(s=>s.sec===x.id)).map(x=>[x.id,x.name]),...(sc.some(s=>!s.sec)?[['none','No section']]:[])];
   const acts=planActs(S.plan).filter(Boolean).map(x=>[x,x]);
@@ -2595,18 +2603,18 @@ function firstEventOf(id){
 /* every part, biggest first: how many rehearsals it needs and how many are on the calendar. Built from the live data, so it follows the allocation. */
 function partsTableHTML(){
   const sc=scenes();if(!sc.length)return '';
-  const done=perSceneScheduled(),base=sc.map((s,i)=>({s,i})).sort((a,b)=>partSize(b.s)-partSize(a.s)||a.i-b.i),keep=new Set(pfList(sc,done).map(s=>s.id)),ordd=pfList(sc,done).map(s=>s.id),list=ui.planOrd?ordd.map(id=>base.find(x=>x.s.id===id)):base.filter(x=>keep.has(x.s.id));
+  const done=perSceneScheduled(),base=sc.map((s,i)=>({s,i})).sort((a,b)=>castN(b.s)-castN(a.s)||a.i-b.i),keep=new Set(pfList(sc,done).map(s=>s.id)),ordd=pfList(sc,done).map(s=>s.id),list=ui.planOrd?ordd.map(id=>base.find(x=>x.s.id===id)):base.filter(x=>keep.has(x.s.id));
   let tn=0,tg=0;
   const rows=list.map(({s})=>{
     const need=unitsOf(s),got=done[s.id]||0,first=firstEventOf(s.id);tn+=need;tg+=got;
     const st=got<=0?'bad':got<need-0.001?'warn':'ok';
     return `<tr class="${first?'go':''}" ${first?`data-act="goto-part" data-id="${s.id}" tabindex="0" title="Open its first rehearsal on ${esc(fmtDate(first.date,{day:'numeric',month:'short'}))}"`:'title="Not on the calendar yet"'}>
       <td dir="auto"><b>${esc(s.title||sceneLabel(s))}</b>${groupOfPart(s.id)?' <span class="chip acc" title="Rehearsed together with the rest of its group">Group</span>':''}${first?` <span class="small muted">· ${esc(fmtDate(first.date,{day:'numeric',month:'short'}))}${first.time?' '+esc(first.time):''}</span>`:''}</td>
-      <td class="c" title="${esc(partSizeTip(s))}">${partSize(s)}</td>
+      <td class="c" title="${esc(castTip(s))}">${castN(s)}</td>
       <td class="c">${r2(need)}${hasAlloc(s)?'':' <span class="small muted" title="Default: no allocation yet">·</span>'}</td>
       <td class="c"><span class="chip ${st}">${r2(got)}</span></td></tr>`}).join('');
   return `<div class="groupbox" style="gap:8px"><div><b>Parts${ui.planOrd?'':', biggest first'}</b> <span class="small muted">· click a part to open its first rehearsal on the calendar</span></div>${pfBar()}
-    <div class="tblwrap scroll" style="max-height:420px"><table class="tbl parts-sched"><thead><tr><th>Part</th><th title="Characters plus instructors: the number the plan uses">Participants</th><th title="Rehearsals the part needs. A dot marks the default, used until someone allocates rehearsals to the part.">Rehearsals needed</th><th title="Rehearsals of this part that are on the calendar">Allocated</th></tr></thead><tbody>${rows}</tbody>
+    <div class="tblwrap scroll" style="max-height:420px"><table class="tbl parts-sched"><thead><tr><th>Part</th><th title="The number of roles listed for the part">Roles</th><th title="Rehearsals the part needs. A dot marks the default, used until someone allocates rehearsals to the part.">Rehearsals needed</th><th title="Rehearsals of this part that are on the calendar">Allocated</th></tr></thead><tbody>${rows}</tbody>
     <tfoot><tr><td><b>Total</b></td><td></td><td class="c"><b>${r2(tn)}</b></td><td class="c"><b>${r2(tg)}</b></td></tr></tfoot></table></div></div>`;
 }
 /* the rehearsals one by one: the day, what is worked on at which time, who is needed and who cannot come */
@@ -2735,13 +2743,13 @@ function tabParts(){
       <td dir="auto" style="min-width:170px"><b>${esc(s.title||sceneLabel(s))}</b>${s.titleHe?`<div class="small" dir="auto">${esc(s.titleHe)}</div>`:''}</td>
       <td class="small nowrap" dir="auto">${esc(s.act||'')||'<span class="muted">—</span>'}</td><td class="c">${ppCell(s)}</td>
       <td class="small" dir="auto" style="min-width:110px">${secN?esc(secN):'<span class="muted">—</span>'}</td>
-      <td class="c" title="${esc(partSizeTip(s))}"><b>${partSize(s)}</b></td>
+      <td class="c" title="${esc(castTip(s))}"><b>${castN(s)}</b></td>
       <td class="small" dir="auto" style="min-width:230px">${charsCellHTML(s)}</td>
       <td class="stcell">${can?staffCell(s):staffNames(s)}</td></tr>`}).join('');
   return `<div class="card" data-scope="parts"><div class="row between"><div><h2>Parts</h2><p class="muted small">${mine.length?`You are Chief of Section for <b dir="auto">${esc(mine.map(x=>x.name).join(', '))}</b>. You teach the rehearsals of ${mine.length>1?'these sections':'this section'} yourself unless you choose instructors for a part, which hands that part over. Other parts are read only.`:'You are not assigned to a section yet, so you can only look. Ask a producer to choose you as Chief of Section.'}</p></div>${mine.length?editBar('parts'):''}</div>
     <datalist id="partList">${PART_SUGGEST.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
     ${sc.length?pfBar():''}
-    ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>Type</th><th>Part</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="Characters plus instructors: the number the plan uses">People</th><th>Characters</th><th>Instructors</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>Type</th><th>Part</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="The number of roles listed for the part">Roles</th><th>Characters</th><th>Instructors</th></tr></thead><tbody>${rows}</tbody></table></div>`
       :`<div class="empty"><b>No parts yet</b><span class="muted small">The producers have not added the parts yet.</span></div>`}</div>`;
 }
 /* who an event needs: people holding the characters in its parts, their instructors, and the characters nobody has signed up for yet */
@@ -2800,10 +2808,10 @@ function evRowsHTML(evs,prod,fixed){
   if(ov.length&&prod)out.push(`<div class="note warn small" role="status">${ov.length===1?'Two rehearsals':ov.length+' pairs of rehearsals'} run at the same time here: <b dir="auto">${esc(contentLabel(ov[0][0]))}</b> and <b dir="auto">${esc(contentLabel(ov[0][1]))}</b>${ov.length>1?' …':''}. Make them a double by editing one of them, or press Suggest a plan to build the rest of the schedule around the one added by hand.</div>`);
   /* the parts worked on in one day's rehearsal are one rehearsal: its title is "Rehearsal" once, and each line is a part */
   const rh=evs.filter(e=>e.type==='rehearsal'&&!e.auto&&e.time&&e.mode!=='full').sort((a,b)=>toMin(a.time)-toMin(b.time));
-  if(rh.length>=2){
+  if(rh.length>=2||(rh.length&&fixed.length)){
     rh.forEach(x=>done.add(x.id));
     const st=Math.min(...rh.map(x=>toMin(x.time)),...fixed.map(x=>x.a)),en=Math.max(...rh.map(x=>toMin(x.time)+evLen(x)),...fixed.map(x=>x.b)),bad=rh.some(x=>eventConflicts(x).length);
-    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} parts</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${[...rh.map(x=>({k:toMin(x.time),h:evRowHTML(x,prod,'seq')})),...fixed.map(x=>({k:x.inside||x.a,h:`<div class="fixrow${x.inside?' inner':''}"><span class="chip">${fmtT(x.a)}–${fmtT(x.b)}</span> <b>${x.label}</b> <span class="small muted">fixed, ${x.b-x.a} minutes</span></div>`}))].sort((p,q)=>p.k-q.k).map(x=>x.h).join('')}</div>`);
+    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} part${rh.length===1?'':'s'}</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${[...rh.map(x=>({k:toMin(x.time),h:evRowHTML(x,prod,'seq')})),...fixed.map(x=>({k:x.label==='Warm up'?x.a-0.5:x.a,h:`<div class="fixrow"><span class="chip">${fmtT(x.a)}–${fmtT(x.b)}</span> <b>${x.label}</b> <span class="small muted">fixed, ${x.b-x.a} minutes</span></div>`}))].sort((p,q)=>p.k-q.k).map(x=>x.h).join('')}</div>`);
   }
   evs.forEach(e=>{
     if(done.has(e.id))return;
@@ -2977,7 +2985,7 @@ function tabRehearse(noSum){
     <td dir="auto" style="min-width:170px"><b>${esc(s.title||sceneLabel(s))}</b>${s.titleHe?`<div class="small" dir="auto">${esc(s.titleHe)}</div>`:''}</td>
     <td class="small nowrap" dir="auto">${esc(s.act||'')||'<span class="muted">—</span>'}</td>
     <td class="small" dir="auto" style="min-width:110px">${secN?esc(secN):'<span class="muted">—</span>'}</td>
-    <td class="c" title="${esc(partSizeTip(s))}"><b>${partSize(s)}</b></td>
+    <td class="c" title="${esc(castTip(s))}"><b>${castN(s)}</b></td>
     <td class="small" dir="auto" style="min-width:230px">${charsCellHTML(s,names)}</td>
     <td class="small" dir="auto">${staffNames(s)}</td>
     <td class="alloccell" style="min-width:${allocTypes(s)?250:190}px">${allocCellHTML(s,can,def,a,hr,dis,u1)}</td>
@@ -2992,7 +3000,7 @@ function tabRehearse(noSum){
   <div class="card" data-scope="alloc"><div class="row between"><div><h2>Rehearsals per part</h2><p class="muted small">One rehearsal is one session of the default length; halves and quarters work too (0.5, 0.75, 1.5). A grey number is the default for a part that has no allocation yet. Scheduled counts come from the regular rehearsals on the calendar that name the part. ${prodr?'You can change every part.':'You can change the parts of your own sections.'}</p></div>
     <div class="row">${prodr||mine.length?editBar('alloc','✎ Edit allocation'):''}</div></div>
     ${mySum}${guide}${sc.length?filt:''}
-    ${sc.length?(shown.length?`<div class="tblwrap scroll"><table class="tbl plan"><thead><tr><th>Type</th><th>Part</th><th>Act</th><th>Section</th><th title="Characters plus instructors: the number the plan uses">People</th><th>Characters</th><th>Instructors</th><th>Allocation</th><th>Scheduled</th><th>Status</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td colspan="7"><b>${shown.length===sc.length?'Total':'Shown ('+shown.length+' of '+sc.length+')'}</b></td><td><b>${r2(shownAlloc)}</b>${shown.length===sc.length?` of ${m.cap}`:''}</td><td colspan="2">${shown.length!==sc.length?`<span class="small muted">All parts: ${r2(m.alloc+m.def)} of ${m.cap}</span>`:''}</td></tr></tfoot></table></div>`
+    ${sc.length?(shown.length?`<div class="tblwrap scroll"><table class="tbl plan"><thead><tr><th>Type</th><th>Part</th><th>Act</th><th>Section</th><th title="The number of roles listed for the part">Roles</th><th>Characters</th><th>Instructors</th><th>Allocation</th><th>Scheduled</th><th>Status</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td colspan="7"><b>${shown.length===sc.length?'Total':'Shown ('+shown.length+' of '+sc.length+')'}</b></td><td><b>${r2(shownAlloc)}</b>${shown.length===sc.length?` of ${m.cap}`:''}</td><td colspan="2">${shown.length!==sc.length?`<span class="small muted">All parts: ${r2(m.alloc+m.def)} of ${m.cap}</span>`:''}</td></tr></tfoot></table></div>`
       :`<div class="empty"><b>No parts here</b><span class="muted small">Nothing matches this filter.</span></div>`)
     :`<div class="empty"><b>No parts yet</b><span class="muted small">${prodr?'Upload the script or a list of parts to get the list to allocate.':'The producers have not added the parts yet.'}</span>${prodr?'<button class="btn pri" data-act="page" data-k="script">Open script</button>':''}</div>`}</div>`;
 }
