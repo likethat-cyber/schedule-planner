@@ -405,7 +405,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-05 · 47. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-05 · 48. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2179,7 +2179,7 @@ function tabScript(){
     ${ui.scriptMsg?`<div class="note ${ui.scriptWarn?'warn':''}">${ui.scriptMsg}${(ui.scriptNotes||[]).length?`<ul class="small" style="margin:6px 0 0;padding-left:18px">${ui.scriptNotes.map(x=>`<li>${x}</li>`).join('')}</ul>`:''}${scenes().some(rowFlags)?'<div class="small" style="margin-top:6px"><span class="flagkey warn"></span> no section or type &nbsp; <span class="flagkey info"></span> ensemble or “not sure” marks (listed in the row)</div>':''}</div>`:''}
 
 </div>
-  <div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and People</h2><p class="muted small">${sc.length} parts · attendance: the instructor is a must, then every required role, and roles marked “⅓ of the time” attend only a third of the part’s rehearsals</p></div><div class="row">${ui.edit.parts&&isProducer()?`<label class="f" style="flex-direction:row;align-items:center;gap:6px"><span class="small">Add</span><select id="add-at" aria-label="Where to add the new part" style="max-width:240px"><option value="">at the end</option>${sc.map((s,i)=>`<option value="${i}">after ${i+1}. ${esc((s.title||sceneLabel(s)).slice(0,32))}</option>`).join('')}</select></label><button class="btn sm" data-act="add-scene">Add scene or song</button>`:''}${editBar('parts')}</div></div>
+  <div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and People</h2><p class="muted small">${sc.length} parts · attendance: the instructor is a must, then every required role, then supporting roles</p></div><div class="row">${ui.edit.parts&&isProducer()?`<label class="f" style="flex-direction:row;align-items:center;gap:6px"><span class="small">Add</span><select id="add-at" aria-label="Where to add the new part" style="max-width:240px"><option value="">at the end</option>${sc.map((s,i)=>`<option value="${i}">after ${i+1}. ${esc((s.title||sceneLabel(s)).slice(0,32))}</option>`).join('')}</select></label><button class="btn sm" data-act="add-scene">Add scene or song</button>`:''}${editBar('parts')}</div></div>
     <datalist id="partList">${PART_SUGGEST.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
     ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Type</th><th>Title</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="Characters plus instructors: the number the plan uses">People</th><th>Participants (comma separated)</th><th>Instructors</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
     :`<div class="empty"><b>No scenes yet</b><span class="muted small">Upload the script to extract them, or add them by hand.</span></div>`}</div>`;
@@ -2242,9 +2242,10 @@ function tabCast(){
 /* attendance hierarchy: the instructor is a must, the roles are required, and the roles marked here are needed for only a third of the part's time */
 function thirdHTML(s){
   const th=s.third||[],roles=s.parts||[],ed=!!(ui.edit&&ui.edit.parts)&&isProducer();
+  const tip='A supporting role is needed for the main part of the work, not for all of it: they come to about a third of this part’s rehearsals and can attend another event the rest of the time.';
   if(!roles.length)return '';
-  if(!ed)return th.length?`<div class="small muted" dir="auto" title="Needed for about a third of the rehearsal time of this part. The rest of the time they can attend another event.">⅓ of the time: ${esc(th.join(', '))}</div>`:'';
-  return `<div class="small" style="margin-top:4px" title="Required roles come for all of the part. Mark the ones needed for only a third of its time: they are free to attend another event the rest of the time."><span class="muted">Needed ⅓ of the time:</span> ${roles.map((r,k)=>`<button type="button" class="chip ${th.includes(r)?'ok':''}" style="cursor:pointer" data-act="third-toggle" data-id="${esc(s.id)}" data-r="${k}" aria-pressed="${th.includes(r)}" dir="auto">${esc(r)}</button>`).join(' ')}</div>`;
+  if(!ed)return th.length?`<div class="small muted" dir="auto" title="${esc(tip)}">Supporting: ${esc(th.join(', '))}</div>`:'';
+  return `<div class="small" style="margin-top:4px"><span class="muted">Importance · click to mark a role as supporting:</span> ${roles.map((r,k)=>`<button type="button" class="chip ${th.includes(r)?'':'ok'}" style="cursor:pointer" title="${esc(th.includes(r)?'Supporting role. '+tip:'Required role: needed in all of the part’s rehearsals. Click to mark as supporting.')}" data-act="third-toggle" data-id="${esc(s.id)}" data-r="${k}" aria-pressed="${th.includes(r)}" dir="auto">${esc(r)} · ${th.includes(r)?'supporting':'required'}</button>`).join(' ')}</div>`;
 }
 function unschedFlag(s){
   const sg=liveSugg();if(!sg||!sg.left.some(l=>l.id===s.id))return '';
@@ -3014,7 +3015,7 @@ const availP=()=>{const p=S.people[ui.availPerson||ui.me];return p&&(p.id===ui.m
 function limOccurs(l,d){
   if(!l.date)return false;
   if(l.kind!=='weekly')return d>=l.date&&d<=(l.endDate||l.date);
-  if(d<l.date||(l.until&&d>l.until))return false;
+  if(d<l.date||(l.until&&d>l.until)||(l.skip||[]).includes(d))return false;
   if(!(l.days||[]).includes(parseISO(d).getDay()))return false;
   const wk=Math.floor(diffDays(weekStart(l.date),weekStart(d))/7);
   return wk%(l.every||1)===0;
@@ -3229,13 +3230,15 @@ function limList(p,edit){
     ${ls.length?`<div class="groupbox">${ls.map(row).join('')}</div>`:`<div class="empty"><b>No limitations yet</b><span class="muted small">${edit?'If you can attend every rehearsal there is nothing to add. Otherwise add work, exams or trips.':'Nothing recorded.'}</span></div>`}`;
 }
 function limForm(){
-  const d=ui.limDraft,w=d.kind==='weekly';
+  const d=ui.limDraft,w=d.kind==='weekly'&&d.scope!=='one';
   return `<form id="limForm" class="groupbox" style="gap:12px" novalidate>
     <h3>${d.id?'Edit limitation':'New limitation'}</h3>
     <label class="f">What is it? (optional)<input type="text" id="lim-title" dir="auto" placeholder="Work, exam, family trip" value="${esc(d.title)}"></label>
-    <div class="groupbox"><span class="small muted"><b>How often</b></span><div class="chips">${[['once','One time'],['weekly','Recurring']].map(([v,t])=>`<label class="pick"><input type="radio" name="limkind" value="${v}" data-act="limkind" ${d.kind===v?'checked':''}><span>${t}</span></label>`).join('')}</div></div>
+    ${d.orig?`<div class="groupbox"><span class="small muted"><b>Apply the change to</b></span><div class="chips">${[['one','Only one occurrence'],['from','This one and all after it'],['all','The whole series']].map(([v,t])=>`<label class="pick"><input type="radio" name="limscope" value="${v}" data-act="limscope" ${(d.scope||'all')===v?'checked':''}><span>${t}</span></label>`).join('')}</div>
+      ${(d.scope||'all')!=='all'?`<label class="f">Which occurrence<input type="date" id="lim-occ" value="${esc(d.occ)}" data-act="limscope"></label>`:''}</div>`:''}
+    <div class="groupbox" ${d.scope==='one'?'hidden':''}><span class="small muted"><b>How often</b></span><div class="chips">${[['once','One time'],['weekly','Recurring']].map(([v,t])=>`<label class="pick"><input type="radio" name="limkind" value="${v}" data-act="limkind" ${d.kind===v?'checked':''}><span>${t}</span></label>`).join('')}</div></div>
     <div class="formgrid">
-      <label class="f">${w?'Starting':'From'}<input type="date" id="lim-date" value="${esc(d.date)}"></label>
+      <label class="f" ${d.scope&&d.scope!=='all'?'hidden':''}>${w?'Starting':'From'}<input type="date" id="lim-date" value="${esc(d.date)}"></label>
       <label class="f" ${w?'hidden':''}>To (empty for one day)<input type="date" id="lim-end" value="${esc(d.endDate)}"></label>
       <label class="f" ${w?'':'hidden'}>Until (optional)<input type="date" id="lim-until" value="${esc(d.until)}"></label>
     </div>
@@ -3253,11 +3256,13 @@ function limForm(){
 function readLimForm(){
   const d=ui.limDraft;if(!d||!$('#limForm'))return d;
   const g=id=>{const e=$('#'+id);return e?e.value:''};
-  d.title=g('lim-title').trim();d.date=g('lim-date');d.endDate=g('lim-end');d.until=g('lim-until');
+  const sc0=document.querySelector('input[name=limscope]:checked');if(sc0)d.scope=sc0.value;if($('#lim-occ'))d.occ=g('lim-occ');
+  d.title=g('lim-title').trim();if($('#lim-date')&&!(d.scope&&d.scope!=='all'))d.date=g('lim-date');d.endDate=g('lim-end');d.until=g('lim-until');
   d.allDay=$('#lim-allday').checked;d.start=g('lim-start')||d.start;d.end=g('lim-endt')||d.end;d.note=g('lim-note').trim();
   d.days=[...document.querySelectorAll('input[name=limday]:checked')].map(i=>+i.value);
   d.every=Math.max(1,Math.min(8,+g('lim-every')||1));
   const k=document.querySelector('input[name=limkind]:checked');if(k)d.kind=k.value;
+  if(d.scope==='one'){d.kind='once';d.date=d.occ||d.date;d.endDate=''}else if(d.scope==='from'){d.kind='weekly';d.date=d.occ||d.date}
   return d;
 }
 function openLimDraft(o){
@@ -3281,10 +3286,19 @@ function saveLim(){
   if(!d.allDay&&(!d.start||!d.end||d.start>=d.end))err.push('The end time must be after the start time.');
   if(err.length){$('#limErr').textContent=err.join(' ');return}
   const w=d.kind==='weekly';
+  const orig=d.orig&&d.scope&&d.scope!=='all'?(p.limits||[]).find(x=>x.id===d.id):null;
+  if(orig&&!limOccurs(orig,d.occ)){$('#limErr').textContent='That date is not one of the occurrences of this limitation.';return}
   const l={id:d.id||uid('l'),title:d.title,kind:d.kind,date:d.date,endDate:!w&&d.endDate&&d.endDate!==d.date?d.endDate:'',allDay:d.allDay,start:d.start,end:d.end,
     days:w?d.days.slice().sort((a,b)=>a-b):[],every:w?d.every:1,until:w?d.until:'',note:d.note};
   p.limits=p.limits||[];
-  const i=p.limits.findIndex(x=>x.id===l.id);if(i>=0)p.limits[i]=l;else p.limits.push(l);
+  if(orig){
+    if(d.scope==='one'){orig.skip=[...(orig.skip||[]),d.occ];l.id=uid('l');l.kind='once';l.days=[];l.every=1;l.until='';p.limits.push(l)}
+    else{
+      const later=(orig.skip||[]).filter(x=>x>=d.occ);
+      if(d.occ<=orig.date){const i=p.limits.indexOf(orig);if(later.length)l.skip=later;p.limits[i]=l}
+      else{orig.until=addDays(d.occ,-1);orig.skip=(orig.skip||[]).filter(x=>x<d.occ);l.id=uid('l');if(later.length)l.skip=later;p.limits.push(l)}
+    }
+  }else{const i=p.limits.findIndex(x=>x.id===l.id);if(i>=0)p.limits[i]=l;else p.limits.push(l)}
   savePerson(p).then(ok=>{if(ok){ui.limDraft=null;ui.welcome=null;render()}});
 }
 /* =====================================================================
@@ -4052,12 +4066,22 @@ document.addEventListener('click',e=>{
     case 'new-lim':openLimDraft({date:iso(new Date())});break;
     case 'edit-lim':{
       const p=availP(),l=p&&(p.limits||[]).find(x=>x.id===d.id);if(!l)break;
-      ui.limDraft=newLim(clone(l));ui.confirm=null;ui.availMsg='';render();
+      ui.limDraft=newLim(clone(l));
+      if(l.kind==='weekly'){const t=iso(new Date()),ds=[];for(let k=0;k<400&&ds.length<1;k++){const x=addDays(t,k);if(limOccurs(l,x))ds.push(x)}Object.assign(ui.limDraft,{orig:true,scope:'all',occ:ds[0]||l.date})}
+      ui.confirm=null;ui.availMsg='';render();
       const f=$('#limForm');if(f&&f.scrollIntoView)f.scrollIntoView({block:'nearest'});break}
     case 'cancel-lim':ui.limDraft=null;ui.confirm=null;render();break;
     case 'del-lim':{
       const p=availP();if(!p)break;
-      p.limits=(p.limits||[]).filter(x=>x.id!==d.id);ui.confirm=null;
+      const dr=ui.limDraft,o0=(p.limits||[]).find(x=>x.id===d.id);
+      if(dr&&dr.id===d.id&&dr.orig&&dr.scope&&dr.scope!=='all'&&o0){
+        readLimForm();
+        if(!limOccurs(o0,dr.occ)){ui.confirm=null;render();const e=$('#limErr');if(e)e.textContent='That date is not one of the occurrences of this limitation.';break}
+        if(dr.scope==='one')o0.skip=[...(o0.skip||[]),dr.occ];
+        else if(dr.occ<=o0.date)p.limits=p.limits.filter(x=>x!==o0);
+        else o0.until=addDays(dr.occ,-1);
+      }else p.limits=(p.limits||[]).filter(x=>x.id!==d.id);
+      ui.confirm=null;
       if(ui.limDraft&&ui.limDraft.id===d.id)ui.limDraft=null;
       savePerson(p).then(render);break}
     case 'staff-open':ui.staffOpen=d.s;ui.staffDraft={pid:'',part:''};ui.staffErr='';render();break;
@@ -4293,7 +4317,7 @@ document.addEventListener('change',e=>{
     if(el.value==='__name')return;
     sec.cof=el.value;if(el.value)sec.cofName='';else sec.cofName='';
     commit();return}
-  if(a==='limkind'||a==='limallday'){
+  if(a==='limkind'||a==='limallday'||a==='limscope'){
     readLimForm();
     if(ui.limDraft&&ui.limDraft.kind==='weekly'&&!ui.limDraft.days.length&&ui.limDraft.date)ui.limDraft.days=[parseISO(ui.limDraft.date).getDay()];
     render();return}
