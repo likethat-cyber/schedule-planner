@@ -409,7 +409,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 58. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 59. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1578,10 +1578,8 @@ function syncPlanned(plan){
   const want=new Set();
   if(f.days.length)Object.keys(plan.days).forEach(d=>{if(plan.days[d]==='reg'&&f.days.includes(parseISO(d).getDay()))want.add(d)});
   {const rd=actRunDate(plan);if(rd)want.delete(rd)}
-  plan.events=plan.events.filter(e=>!(e.auto&&!want.has(e.date)));
-  plan.events.forEach(e=>{if(e.auto)e.time=plan.rehStart||'19:00'});
-  const have=new Set(plan.events.filter(e=>e.auto||e.src).map(e=>e.src||e.date));
-  want.forEach(d=>{if(!have.has(d)&&!f.skip.includes(d))plan.events.push({id:'auto'+d,date:d,type:'rehearsal',mode:'full',ids:[],from:'',to:'',sec:'',time:plan.rehStart||'19:00',loc:'',mgr:'',auto:true,src:d})});
+  /* no placeholder days: an empty rehearsal day is simply empty until a plan is made */
+  plan.events=plan.events.filter(e=>!e.auto);
   syncActRun(plan);
 }
 function applyFrame(plan){
@@ -2405,7 +2403,10 @@ function suggestPlanCore(opt){
   /* every part's rehearsals become pieces of work in the order vocal, choreo, acting; the biggest parts come first */
   const capOf=()=>Math.max(MINLEN/L,(L-BRK-WARM)/L);
   const queue=[];let needAll=0;
-  order.forEach(x=>{needAll+=x.need;(x.s.isGroup?[{t:'',u:x.need}]:workSplit(x.s,x.need)).forEach(w=>{let rem=w.u;while(rem>0.001){const c=Math.min(capOf(),rem);queue.push({s:x.s,t:w.t,c:Math.max(c,MINLEN/L)});rem-=c}})});
+  order.forEach(x=>{needAll+=x.need;(x.s.isGroup?[{t:'',u:x.need}]:workSplit(x.s,x.need)).forEach(w=>{let rem=w.u;const cs=[];while(rem>0.001){const c=Math.min(capOf(),rem);cs.push(c);rem-=c}
+    /* a small remainder is not stretched to the shortest rehearsal: it takes its time from the piece before it, so the total stays what was allocated */
+    const mn=MINLEN/L,n=cs.length;if(n>1&&cs[n-1]<mn-0.001){const df=mn-cs[n-1];if(cs[n-2]-df>=mn-0.001){cs[n-2]-=df;cs[n-1]=mn}}
+    cs.forEach(c=>queue.push({s:x.s,t:w.t,c:Math.max(c,mn)}))})});
   const anyDbl=dates.some(dayDoubles);
   const lenOf=c=>Math.max(MINLEN,Math.round(c*L/5)*5);
   const coreN={};
@@ -2587,6 +2588,7 @@ function suggestPlanCore(opt){
     MAXOUT=0.25;memo.clear();
   }
   /* every day with rehearsals: the warm up (the start of the first part) and the break are fixed time inside the evening; what is still free goes to the day's rehearsals, and the times are laid out in order */
+  const sched=perSceneScheduled(),extra={};
   dates.forEach(d=>{
     const evs=S.plan.events.filter(e=>e.date===d&&e.type==='rehearsal'&&e.time);if(!evs.length)return;
     const units=[],seenU=new Set();
@@ -2595,9 +2597,16 @@ function suggestPlanCore(opt){
     const tot=units.reduce((a,e)=>a+workLen(e),0),gap=Math.floor((L-ov-tot)/5)*5;
     const grow=units.filter(e=>e.sug),add=new Map(units.map(e=>[e,0]));
     if(gap>=5&&grow.length){
-      const gsum=grow.reduce((a,e)=>a+workLen(e),0);let rest=gap;
-      grow.forEach(e=>{const a=Math.floor(gap*workLen(e)/gsum/5)*5;rest-=a;add.set(e,a)});
-      for(let i=0;rest>=5;i=(i+1)%grow.length){add.set(grow[i],add.get(grow[i])+5);rest-=5}
+      let rest=gap;
+      /* first the parts that still need rehearsal time (what was added by hand already counts), then what is left to all of them */
+      const dfc=e=>Math.max(0,...(e.dbl?evs.filter(x=>x.dbl===e.dbl):[e]).flatMap(m=>resolveIds(m)).map(id=>{const s=sc.find(x=>x.id===id);return s?(unitsOf(s)-(sched[id]||0))*L-(extra[id]||0):0}));
+      for(;rest>=5;){let bu=null,bd=4;grow.forEach(g=>{const dd=dfc(g)-add.get(g);if(dd>bd){bd=dd;bu=g}});if(!bu)break;add.set(bu,add.get(bu)+5);rest-=5}
+      if(rest>=5){
+        const gsum=grow.reduce((a,e)=>a+workLen(e),0),r0=rest;
+        grow.forEach(e=>{const a=Math.floor(r0*workLen(e)/gsum/5)*5;rest-=a;add.set(e,add.get(e)+a)});
+        for(let i=0;rest>=5;i=(i+1)%grow.length){add.set(grow[i],add.get(grow[i])+5);rest-=5}
+      }
+      grow.forEach(g=>(g.dbl?evs.filter(x=>x.dbl===g.dbl):[g]).forEach(m=>resolveIds(m).forEach(id=>{extra[id]=(extra[id]||0)+add.get(g)})));
     }
     const sorted=units.slice().sort((a,b)=>toMin(a.time)-toMin(b.time));
     const items=sorted.map(u=>({u,m:u.dbl?evs.filter(x=>x.dbl===u.dbl):[u],w:workLen(u)+add.get(u),wu:0,bk:0}));
@@ -2921,7 +2930,7 @@ function evRowsHTML(evs,prod,fixed){
   if(rh.length>=2||(rh.length&&fixed.length)){
     rh.forEach(x=>done.add(x.id));
     const st=Math.min(...rh.map(x=>toMin(x.time)),...fixed.map(x=>x.a)),en=Math.max(...rh.map(x=>toMin(x.time)+evLen(x)),...fixed.map(x=>x.b)),bad=rh.some(x=>eventConflicts(x).length);
-    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} part${rh.length===1?'':'s'}</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${[...rh.map(x=>({k:toMin(x.time),h:evRowHTML(x,prod,'seq')})),...fixed.map(x=>({k:x.label==='Warm up'?x.a-0.5:x.a,h:`<div class="fixrow"><span class="chip">${fmtT(x.a)}–${fmtT(x.b)}</span> <b>${x.label}</b> <span class="small muted">fixed, ${x.b-x.a} minutes</span></div>`}))].sort((p,q)=>p.k-q.k).map(x=>x.h).join('')}${evNotesHTML(rh)}</div>`);
+    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} part${rh.length===1?'':'s'}</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${[...rh.flatMap(x=>{const h=evRowHTML(x,prod,'seq'),bk=x.brkLen?fixed.find(f=>f.label==='Break'&&f.inside!==undefined&&f.inside>=toMin(x.time)&&f.inside<toMin(x.time)+evLen(x)):null;if(!bk)return [{k:toMin(x.time),h}];const full=evRange(x),s0=toMin(x.time),en=s0+evLen(x);return [{k:s0,h:h.replace(full,fmtT(s0)+'–'+fmtT(bk.a))},{k:bk.b+0.1,h:`<div class="fixrow"><span class="chip">${fmtT(bk.b)}–${fmtT(en)}</span> <b dir="auto">${esc(contentLabel(x))}</b> <span class="small muted">continues after the break</span></div>`}]}),...fixed.map(x=>({k:x.label==='Warm up'?x.a-0.5:x.a,h:`<div class="fixrow"><span class="chip">${fmtT(x.a)}–${fmtT(x.b)}</span> <b>${x.label}</b> <span class="small muted">fixed, ${x.b-x.a} minutes</span></div>`}))].sort((p,q)=>p.k-q.k).map(x=>x.h).join('')}${evNotesHTML(rh)}</div>`);
   }
   evs.forEach(e=>{
     if(done.has(e.id))return;
