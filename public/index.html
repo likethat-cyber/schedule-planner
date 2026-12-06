@@ -376,6 +376,7 @@ textarea{font:inherit;width:100%;box-sizing:border-box;border:1px solid var(--li
 @media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
 .stepper input[type=number],.alloccell input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .stepper input[type=number]::-webkit-inner-spin-button,.stepper input[type=number]::-webkit-outer-spin-button,.alloccell input[type=number]::-webkit-inner-spin-button,.alloccell input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.partnum{display:inline-block;min-width:1.8em;margin-inline-end:4px;padding:0 5px;border-radius:6px;background:var(--surface2,rgba(127,127,127,.15));color:var(--muted);font-weight:600;font-size:.85em;text-align:center}
 .grpgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,360px));gap:10px}
 .grpbox{padding:10px 12px}
 .grpname{flex:1;min-width:0;font-weight:600}
@@ -408,7 +409,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 52. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 53. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2851,7 +2852,7 @@ function evRowHTML(e,prod,sub){
   return `<div class="${sub?'evsub':'evrow'} ${cf.length?'bad h'+heatLevel(cf.length):''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1">${head}${chips}
       ${sec}
       ${(()=>{const go=groupOfEvent(e);return go&&go.name?`<div class="evnote" dir="auto"><b>Parts:</b> ${esc(groupPartNames(go).join(', '))}</div>`:''})()}
-      ${e.note?`<div class="evnote" dir="auto">${esc(e.note)}</div>`:''}
+      ${e.note&&!sub?`<div class="evnote" dir="auto">${esc(e.note)}</div>`:''}
       ${requiredHTML(e,fo)}
       <div class="small" style="margin-top:6px"><a href="${esc(gcalLink(e))}" target="_blank" rel="noopener">＋ Add to Google Calendar</a></div></div>${btns}</div>`;
 }
@@ -2866,6 +2867,12 @@ function evOverlaps(evs){
   }
   return out;
 }
+/* the notes belong to the whole rehearsal: they come once, after all its parts */
+function evNotesHTML(list){
+  const n=list.filter(x=>x.note&&x.note.trim());if(!n.length)return '';
+  const same=new Set(n.map(x=>x.note.trim())).size===1;
+  return same?`<div class="evnote" dir="auto">${esc(n[0].note)}</div>`:n.map(x=>`<div class="evnote" dir="auto"><b>${esc(contentLabel(x))}:</b> ${esc(x.note)}</div>`).join('');
+}
 function evRowsHTML(evs,prod,fixed){
   fixed=fixed||[];
   const done=new Set(),out=[];
@@ -2876,7 +2883,7 @@ function evRowsHTML(evs,prod,fixed){
   if(rh.length>=2||(rh.length&&fixed.length)){
     rh.forEach(x=>done.add(x.id));
     const st=Math.min(...rh.map(x=>toMin(x.time)),...fixed.map(x=>x.a)),en=Math.max(...rh.map(x=>toMin(x.time)+evLen(x)),...fixed.map(x=>x.b)),bad=rh.some(x=>eventConflicts(x).length);
-    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} part${rh.length===1?'':'s'}</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${[...rh.map(x=>({k:toMin(x.time),h:evRowHTML(x,prod,'seq')})),...fixed.map(x=>({k:x.label==='Warm up'?x.a-0.5:x.a,h:`<div class="fixrow"><span class="chip">${fmtT(x.a)}–${fmtT(x.b)}</span> <b>${x.label}</b> <span class="small muted">fixed, ${x.b-x.a} minutes</span></div>`}))].sort((p,q)=>p.k-q.k).map(x=>x.h).join('')}</div>`);
+    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} part${rh.length===1?'':'s'}</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${[...rh.map(x=>({k:toMin(x.time),h:evRowHTML(x,prod,'seq')})),...fixed.map(x=>({k:x.label==='Warm up'?x.a-0.5:x.a,h:`<div class="fixrow"><span class="chip">${fmtT(x.a)}–${fmtT(x.b)}</span> <b>${x.label}</b> <span class="small muted">fixed, ${x.b-x.a} minutes</span></div>`}))].sort((p,q)=>p.k-q.k).map(x=>x.h).join('')}${evNotesHTML(rh)}</div>`);
   }
   evs.forEach(e=>{
     if(done.has(e.id))return;
@@ -2884,7 +2891,7 @@ function evRowsHTML(evs,prod,fixed){
     g.forEach(x=>done.add(x.id));
     if(g.length<2){out.push(evRowHTML(e,prod,false));return}
     const e0=g[0],bad=g.some(x=>eventConflicts(x).length);
-    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip acc" title="Two parts at the same time, in two rooms">Double</span>${e0.time?` <span class="chip">${esc(evRange(e0))}</span>`:''}</div>${g.map(x=>evRowHTML(x,prod,true)).join('')}</div>`);
+    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip acc" title="Two parts at the same time, in two rooms">Double</span>${e0.time?` <span class="chip">${esc(evRange(e0))}</span>`:''}</div>${g.map(x=>evRowHTML(x,prod,true)).join('')}${evNotesHTML(g)}</div>`);
   });
   return out.join('');
 }
@@ -2938,7 +2945,7 @@ function readEvForm(){
 function updateConf(){const el=$('#evConf');if(!el||!ui.evDraft||!$('#evForm'))return;try{el.innerHTML=confHTML(readEvForm())}catch(e){}}
 function newEventDraft(date,time){
   const p=S.plan.days[date],t=p?PERIODS[p].allow[0]:'rehearsal',sc=scenes();
-  return {date,type:t,mode:'full',ids:[],from:sc[0]&&sc[0].id,to:sc[0]&&sc[0].id,sec:'',time:time||S.plan.rehStart||'19:00',loc:'',mgr:'',work:'',len:''};
+  return {date,type:t,mode:t==='rehearsal'?'pick':'full',ids:[],from:sc[0]&&sc[0].id,to:sc[0]&&sc[0].id,sec:'',time:time||S.plan.rehStart||'19:00',loc:'',mgr:'',work:'',len:''};
 }
 /* a double: a second part rehearsed at the same time in another room */
 function evSibling(dr){return dr&&dr.id&&dr.dbl?S.plan.events.find(x=>x.dbl===dr.dbl&&x.id!==dr.id)||null:null}
@@ -3054,7 +3061,7 @@ function tabRehearse(noSum){
     const secN=(sectionById(s.sec)||{}).name;
     const names=(s.parts||[]).map(n=>esc(n)+(s.marks&&s.marks[n]==='voice'?' <span class="muted">(voice)</span>':'')).join(', ');
     return `<tr class="${can?'':'ro'} ${rowFlags(s)}${adj?' has-plus':''}"><td><span class="kind ${s.kind}">${esc(kindLabel(s))}</span>${adj?`<span class="grp-zone" data-keep><button type="button" class="grp-plus" data-act="grp-join" data-a="${s.id}" data-b="${nxt.id}" title="Group this part with the next one" aria-label="Group ${esc(s.title||sceneLabel(s))} with ${esc(nxt.title||sceneLabel(nxt))}">+</button></span>`:''}</td>
-    <td dir="auto" style="min-width:170px"><b>${esc(s.title||sceneLabel(s))}</b>${s.titleHe?`<div class="small" dir="auto">${esc(s.titleHe)}</div>`:''}</td>
+    <td dir="auto" style="min-width:170px">${s.num?`<span class="partnum" title="Number of the part in the script">${esc(s.num)}</span> `:''}<b>${esc(s.title||sceneLabel(s))}</b>${s.titleHe?`<div class="small" dir="auto">${esc(s.titleHe)}</div>`:''}</td>
     <td class="small nowrap" dir="auto">${esc(s.act||'')||'<span class="muted">—</span>'}</td>
     <td class="small" dir="auto" style="min-width:110px">${secN?esc(secN):'<span class="muted">—</span>'}</td>
     <td class="c" title="${esc(castTip(s))}"><b>${castN(s)}</b></td>
@@ -4327,7 +4334,7 @@ document.addEventListener('focusout',e=>{
 document.addEventListener('change',e=>{
   const el=e.target;
   if(el.dataset&&el.dataset.o&&orchChange(el))return;
-  if(el.id==='ev-type'&&ui.evDraft){ui.evDraft=Object.assign({},ui.evDraft,readEvForm());render();return}
+  if(el.id==='ev-type'&&ui.evDraft){const nd=Object.assign({},ui.evDraft,readEvForm());nd.mode=nd.type==='rehearsal'?(nd.mode==='full'&&!ui.evDraft.id?'pick':nd.mode):(nd.mode==='pick'&&!(nd.ids||[]).length?'full':nd.mode);ui.evDraft=nd;render();return}
   if(el.id&&/^(ev-time|ev-len|ev-end|o-time|o-elen|o-end)$/.test(el.id))syncEvTimes(el);
   if(el.closest&&el.closest('#oForm'))updateOConf();
   if(el.id==='scriptFile'&&el.files[0]){
