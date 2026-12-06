@@ -376,6 +376,9 @@ textarea{font:inherit;width:100%;box-sizing:border-box;border:1px solid var(--li
 @media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
 .stepper input[type=number],.alloccell input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .stepper input[type=number]::-webkit-inner-spin-button,.stepper input[type=number]::-webkit-outer-spin-button,.alloccell input[type=number]::-webkit-inner-spin-button,.alloccell input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.grpgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,360px));gap:10px}
+.grpbox{padding:10px 12px}
+.grpname{flex:1;min-width:0;font-weight:600}
 .msel{position:relative;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .msel>summary{list-style:none;cursor:pointer;padding:7px 12px;display:flex;gap:8px;align-items:center;min-width:130px}
 .msel>summary::-webkit-details-marker{display:none}
@@ -405,7 +408,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-05 · 49. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 50. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1617,6 +1620,7 @@ function contentBase(ev){
   if(ev.mode==='full')return 'Full production';
   if(ev.mode==='tbd')return 'TBD';
   if(ev.mode==='section'){const x=sectionById(ev.sec);return x?'Section: '+x.name+' ('+resolveIds(ev).length+')':'—'}
+  const go=groupOfEvent(ev);if(go&&go.name)return go.name;
   const sc=scenes(),names=resolveIds(ev).map(id=>{const s=sc.find(x=>x.id===id);return s.title||sceneLabel(s)});
   if(ev.mode==='range'&&names.length>1)return names[0]+' → '+names[names.length-1];
   return names.length>3?names.slice(0,3).join(', ')+' +'+(names.length-3):(names.join(', ')||'—');
@@ -1653,7 +1657,7 @@ const partSizeTip=s=>`${(s.parts||[]).length} characters + ${sceneInstructors(s)
 const rowFlags=s=>{const a=[];if(!s.sec||!sectionById(s.sec)||!(s.types||[]).length)a.push('miss');if((s.ens||[]).length||(s.maybe||[]).length)a.push('ens');return a.join(' ')};
 function charsCellHTML(s,names){
   const parts=names!==undefined?names:esc((s.parts||[]).join(', '));
-  return `${parts||'<span class="muted">No one listed</span>'}${s.all?'<div class="small muted">+ everyone in the scene (ALL)</div>':''}${(s.ens||[]).length?`<div class="small ensline" dir="auto"><b>Ensemble:</b> ${esc(s.ens.join(', '))}</div>`:''}${(s.maybe||[]).length?`<div class="small muted" dir="auto"><b>Not sure:</b> ${esc(s.maybe.join(', '))}</div>`:''}`;
+  return `${parts||'<span class="muted">No one listed</span>'}${typeof thirdHTML==='function'?thirdHTML(s):''}${s.all?'<div class="small muted">+ everyone in the scene (ALL)</div>':''}${(s.ens||[]).length?`<div class="small ensline" dir="auto"><b>Ensemble:</b> ${esc(s.ens.join(', '))}</div>`:''}${(s.maybe||[]).length?`<div class="small muted" dir="auto"><b>Not sure:</b> ${esc(s.maybe.join(', '))}</div>`:''}`;
 }
 const rehLen=()=>+S.plan.rehLen||120;
 /* a frozen day keeps its events when a new plan is suggested: nothing on it is changed and nothing is added to it */
@@ -1698,7 +1702,10 @@ const groupOfPart=id=>groups().find(g=>g.ids.includes(id));
 const unitsById=id=>{const s=scenes().find(x=>x.id===id);return s?unitsOf(s):0};
 const groupSum=g=>g.ids.reduce((a,i)=>a+unitsById(i),0);
 const groupLongest=g=>Math.max(0,...g.ids.map(unitsById));
-const groupUnits=(g,squeeze)=>g.mode==='longest'||(squeeze&&g.mode!=='sum')?groupLongest(g):groupSum(g);
+const groupUnits=(g,squeeze)=>g.mode==='own'?(g.own===undefined||g.own===''?groupLongest(g):Math.max(0,+g.own||0)):g.mode==='longest'||(squeeze&&g.mode!=='sum')?groupLongest(g):groupSum(g);
+/* the group an event works on: all of its parts, nothing else */
+const groupOfEvent=ev=>{if(!ev||ev.mode==='full'||ev.mode==='tbd'||ev.mode==='section')return null;const ids=resolveIds(ev);if(ids.length<2)return null;return groups().find(g=>g.ids.length===ids.length&&g.ids.every(i=>ids.includes(i)))||null};
+const groupPartNames=g=>g.ids.map(i=>{const s=scenes().find(x=>x.id===i);return s?(s.title||sceneLabel(s)):''}).filter(Boolean);
 const groupName=g=>g.name||g.ids.map(i=>{const s=scenes().find(x=>x.id===i);return s?(s.title||sceneLabel(s)):''}).join(' + ');
 /* doubles: two rehearsals at the same time, in two rooms. On by default; the venue and the days can switch them off. */
 const dblCfg=()=>{const d=S.plan.dbl||{};return {days:Array.isArray(d.days)?d.days:null,venues:Array.isArray(d.venues)?d.venues:[],venue:d.venue||''}};
@@ -1897,6 +1904,7 @@ function currentView(){
 let rendering=false;
 function render(){
   ui._pf=0;
+  if(ui._fltFor!==ui.prod){ui._fltFor=ui.prod;loadFlt()}
   if(rendering){setTimeout(render,0);return}
   rendering=true;try{renderNow()}finally{rendering=false}
 }
@@ -2273,7 +2281,7 @@ function plannedDates(){
 }
 /* ---- filters and order shared by the tables of parts: act, section, how far a part is scheduled (several values can be chosen), and the order ---- */
 const PF_STL={none:'Not scheduled',part:'Partly scheduled',done:'Fully scheduled',over:'Over-scheduled',nil:'No time allocated'};
-const PF_ORD=[['','Table order'],['show','Order of the show'],['time','Time allocated'],['size','Roles']];
+const PF_ORD=[['','Order of the show'],['time','Time allocated'],['size','Roles']];
 function partStatus(s,done){const a=unitsOf(s),d=done[s.id]||0;if(d>a+0.01)return 'over';if(a>0&&d<0.01)return 'none';if(d<a-0.01)return 'part';return a>0?'done':'nil'}
 const pfSel=k=>Array.isArray(ui[k])?ui[k]:[];
 /* a Chief of Section starts on their own sections until they choose otherwise */
@@ -2426,6 +2434,31 @@ function suggestPlan(opt){
     const dpp=dayPeople[b.d]=dayPeople[b.d]||{};b.items.forEach(x=>psOf(x,b.len).forEach(id=>{dpp[id]=(dpp[id]||0)+b.len}));
     used[b.d]+=b.c;next[b.d]+=b.len+(cnt[b.d]?0:WARM);cnt[b.d]=(cnt[b.d]||0)+1;
   }
+  /* an event added by hand does not take the whole evening: when time is short, a part nobody of the event needs is worked on at the same time in a second room, if everybody it needs is free */
+  S.plan.events.forEach(m=>{if(m.dblAuto&&!S.plan.events.some(x=>x!==m&&x.dbl===m.dbl)){delete m.dbl;delete m.dblAuto}});
+  if(anyDbl&&order.reduce((a,x)=>a+x.need,0)>free+0.001){
+    S.plan.events.filter(m=>m.type==='rehearsal'&&!m.sug&&!m.auto&&m.mode!=='full'&&m.time&&dates.includes(m.date)&&!m.dbl&&slotDoubles(m)).sort((p,q)=>(p.date+p.time<q.date+q.time?-1:1)).forEach(M=>{
+      const mp=new Set(eventParticipants(M)),mlen=workLen(M);if(mlen<MINLEN)return;
+      const seen=new Set();let pick=-1,pb=null;
+      for(let k=0;k<queue.length;k++){
+        const q=queue[k];if(seen.has(q.s.id))continue;seen.add(q.s.id);
+        if(runD&&(actR(q.s)===0?M.date>runD:M.date<runD))continue;
+        const len=Math.min(lenOf(q.c),Math.floor(mlen/5)*5);if(len<MINLEN)continue;
+        const ev=mk(q,M.date,M.time,len);
+        if([...eventParticipants(ev)].some(id=>mp.has(id)))continue;
+        const r=sc1(ev);if(r.dead||r.bad>0)continue;
+        const sz=pset(q,len).size;if(!pb||sz>pb.sz){pb={sz,ev,len,q};pick=k}
+      }
+      if(pick<0)return;
+      const {ev,len,q}=pb,c=len/L,dbl=uid('d');
+      M.dbl=dbl;M.dblAuto=true;
+      S.plan.events.push({...ev,id:uid('e'),loc:M.loc||venue,from:'',to:'',sec:'',sug:true,src:M.date,dbl});made++;
+      if((q.s.third||[]).length)coreN[q.s.id]=(coreN[q.s.id]||0)+1;
+      (partDates[q.s.id]=partDates[q.s.id]||[]).push(M.date);if(q.t){const td=typeDates[q.s.id]=typeDates[q.s.id]||{};(td[q.t]=td[q.t]||[]).push(M.date)}
+      gotBy[q.s.id]=(gotBy[q.s.id]||0)+c;
+      if(q.c>c+0.001)queue[pick]={...q,c:q.c-c};else queue.splice(pick,1);
+    });
+  }
   while(queue.length){
     /* the next piece is the one that keeps the most people available: fewest unavailable required people (instructors first), then the biggest part */
     let pickK=-1,key=null;
@@ -2516,7 +2549,7 @@ function suggestPlan(opt){
     let cur=items[0].u.sug?start0:toMin(items[0].u.time);
     items.forEach((x,k)=>{
       const sug=x.u.sug,t=sug?cur:toMin(x.u.time),span=sug?x.w+x.wu+x.bk:evLen(x.u);
-      x.m.forEach(m=>{m.time=fmtT(t);m.len=span;if(sug){if(x.wu)m.wuLen=x.wu;else delete m.wuLen;if(x.bk){m.brkLen=x.bk;m.brkAt=x.at}else{delete m.brkLen;delete m.brkAt}}});
+      x.m.forEach(m=>{if(!sug&&m.sug){m.time=fmtT(t);m.len=Math.min(m.len,span);return}m.time=fmtT(t);m.len=span;if(sug){if(x.wu)m.wuLen=x.wu;else delete m.wuLen;if(x.bk){m.brkLen=x.bk;m.brkAt=x.at}else{delete m.brkLen;delete m.brkAt}}});
       cur=t+span;if(k===bi)cur+=BRK;
     });
   });
@@ -2746,7 +2779,7 @@ function tabParts(){
       <td class="c" title="${esc(castTip(s))}"><b>${castN(s)}</b></td>
       <td class="small" dir="auto" style="min-width:230px">${charsCellHTML(s)}</td>
       <td class="stcell">${can?staffCell(s):staffNames(s)}</td></tr>`}).join('');
-  return `<div class="card" data-scope="parts"><div class="row between"><div><h2>Parts</h2><p class="muted small">${mine.length?`You are Chief of Section for <b dir="auto">${esc(mine.map(x=>x.name).join(', '))}</b>. You teach the rehearsals of ${mine.length>1?'these sections':'this section'} yourself unless you choose instructors for a part, which hands that part over. Other parts are read only.`:'You are not assigned to a section yet, so you can only look. Ask a producer to choose you as Chief of Section.'}</p></div>${mine.length?editBar('parts'):''}</div>
+  return `<div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and People</h2><p class="muted small">${mine.length?`You are Chief of Section for <b dir="auto">${esc(mine.map(x=>x.name).join(', '))}</b>. You teach the rehearsals of ${mine.length>1?'these sections':'this section'} yourself unless you choose instructors for a part, which hands that part over. Other parts are read only.`:'You are not assigned to a section yet, so you can only look. Ask a producer to choose you as Chief of Section.'}</p></div>${mine.length?editBar('parts'):''}</div>
     <datalist id="partList">${PART_SUGGEST.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
     ${sc.length?pfBar():''}
     ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>Type</th><th>Part</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="The number of roles listed for the part">Roles</th><th>Characters</th><th>Instructors</th></tr></thead><tbody>${rows}</tbody></table></div>`
@@ -2786,6 +2819,7 @@ function evRowHTML(e,prod,sub){
   const btns=can?`<div class="row"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}">✎ Edit</button>${prod?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}">Delete</button>`):''}</div>`:'';
   return `<div class="${sub?'evsub':'evrow'} ${cf.length?'bad h'+heatLevel(cf.length):''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1">${head}${chips}
       ${sec}
+      ${(()=>{const go=groupOfEvent(e);return go&&go.name?`<div class="evnote" dir="auto"><b>Parts:</b> ${esc(groupPartNames(go).join(', '))}</div>`:''})()}
       ${e.note?`<div class="evnote" dir="auto">${esc(e.note)}</div>`:''}
       ${requiredHTML(e,fo)}
       <div class="small" style="margin-top:6px"><a href="${esc(gcalLink(e))}" target="_blank" rel="noopener">＋ Add to Google Calendar</a></div></div>${btns}</div>`;
@@ -2928,21 +2962,26 @@ function evForm(){
 /* groups of parts, rehearsed together */
 const hrs=u=>{const h=Math.round(u*rehLen()/60*10)/10;return h+(h===1?' hour':' hours')};
 function groupsCard(){
-  if(!isProducer())return '';
+  if(!isProducer()){
+    const g0=groups();if(!g0.length||!canManage())return '';
+    const nm=id=>{const s=scenes().find(x=>x.id===id);return s?(s.title||sceneLabel(s)):''};
+    return `<div class="card" id="groupsCard"><div><h2>Groups of parts</h2><p class="muted small">Parts in a group are rehearsed together and planned as one part. The producers manage the groups.</p></div><div class="grpgrid">${g0.map(g=>`<div class="groupbox grpbox" style="gap:6px"><b dir="auto">${esc(groupName(g))}</b><div class="chips">${g.ids.map(id=>`<span class="chip acc" dir="auto">${esc(nm(id))}</span>`).join('')}</div><span class="small muted">${r2(groupUnits(g))} rehearsals (${hrs(groupUnits(g))}) for the whole group</span></div>`).join('')}</div></div>`;
+  }
   const sc=scenes(),gs=groups(),dr=(ui.grpDraft||[]).filter(id=>sc.some(s=>s.id===id));
   const free=sc.filter(s=>!groupOfPart(s.id)&&!dr.includes(s.id));
   const nm=id=>{const s=sc.find(x=>x.id===id);return s?(s.title||sceneLabel(s)):''};
+  const hr=S.plan.allocBy==='hours',sh=v=>r2(hr?v*rehLen()/60:v),unit=hr?'hours':'rehearsals';
   const gh=gs.map(g=>{
-    const X=groupLongest(g),Y=groupSum(g);
+    const X=groupLongest(g),Y=groupSum(g),m=g.mode||'';
     const chips=g.ids.map(id=>`<span class="chip acc" dir="auto">${esc(nm(id))} · ${r2(unitsById(id))}<button type="button" class="chipx" data-act="grp-rm" data-g="${g.id}" data-id="${id}" aria-label="Remove ${esc(nm(id))} from the group">×</button></span>`).join('');
-    const ask=g.mode?`<span class="chip ok">${g.mode==='longest'?`Squeezed into ${r2(X)} rehearsals (${hrs(X)}), like the longest part`:`Takes the sum of its parts: ${r2(Y)} rehearsals (${hrs(Y)})`}</span> <button type="button" class="btn sm" data-act="grp-mode" data-g="${g.id}" data-m="">Change</button>`
-      :`<div class="note warn small"><b>Do you want to squeeze the group into ${r2(X)} rehearsals (${hrs(X)}) like the longest part in the group?</b><div class="row" style="margin-top:6px"><button type="button" class="btn sm pri" data-act="grp-mode" data-g="${g.id}" data-m="longest">Yes, squeeze it into ${r2(X)}</button><button type="button" class="btn sm" data-act="grp-mode" data-g="${g.id}" data-m="sum">No, the group takes the sum of its parts: ${r2(Y)}</button></div><span class="small muted">Until you decide, the plan uses the sum, and squeezes the group only when there is not enough time.</span></div>`;
-    return `<div class="groupbox" style="gap:8px;border-top:1px solid var(--line);padding-top:10px"><div class="row between"><b dir="auto">${esc(groupName(g))}</b><button type="button" class="btn sm danger" data-act="grp-del" data-g="${g.id}">Ungroup</button></div><div class="chips">${chips}</div>${ask}</div>`}).join('');
-  return `<div class="card" id="groupsCard"><div><h2>Groups of parts</h2><p class="muted small">Parts in a group are rehearsed together: the plan treats them as one part. A group takes the rehearsals of all its parts added up, or only those of its longest part when you squeeze it.</p></div>
-    ${gh||'<p class="small muted">No groups yet.</p>'}
-    <div class="groupbox" style="gap:8px;border-top:1px solid var(--line);padding-top:10px"><b class="small">New group</b>
+    const seg=`<div class="seg2" role="group" aria-label="The time of the group">${[['longest','Like the longest · '+sh(X),`Squeezed into ${r2(X)} rehearsals (${hrs(X)}), like the longest part`],['sum','Sum of the parts · '+sh(Y),`The sum of its parts: ${r2(Y)} rehearsals (${hrs(Y)})`],['own','Set a time','Choose the time of the whole group']].map(([v,t,tip])=>`<button type="button" class="${m===v?'on':''}" data-act="grp-mode" data-g="${g.id}" data-m="${v}" title="${esc(tip)}">${t}</button>`).join('')}</div>`;
+    const own=m==='own'?`<span class="stepper"><button type="button" data-act="grp-own-step" data-g="${g.id}" data-d="-0.25" aria-label="A quarter fewer">−</button><input type="number" min="0" max="99" step="0.25" data-act="grp-own" data-g="${g.id}" value="${sh(groupUnits(g))}" aria-label="Time of the group in ${unit}"><button type="button" data-act="grp-own-step" data-g="${g.id}" data-d="0.25" aria-label="A quarter more">+</button></span> <span class="small muted">${unit} for the whole group</span>`:'';
+    return `<div class="groupbox grpbox" style="gap:8px"><div class="row" style="align-items:center;gap:8px"><input type="text" class="grpname" dir="auto" data-act="grp-name" data-g="${g.id}" value="${esc(g.name||'')}" placeholder="${esc(groupPartNames(g).join(' + ').slice(0,60))}" aria-label="Name of the group" title="Name the group. The name replaces the list of parts on its rehearsals; the parts are listed in the event notes."><button type="button" class="btn sm danger" data-act="grp-del" data-g="${g.id}">Ungroup</button></div><div class="chips">${chips}</div>${seg}${own}${m?'':`<span class="small muted">Not chosen yet: the plan uses the sum, and squeezes the group only when time is short.</span>`}</div>`}).join('');
+  return `<div class="card" id="groupsCard"><div><h2>Groups of parts</h2><p class="muted small">Parts in a group are rehearsed together and planned as one part.</p></div>
+    ${gh?`<div class="grpgrid">${gh}</div>`:'<p class="small muted">No groups yet.</p>'}
+    <div class="groupbox grpbox" style="gap:8px"><b class="small">New group</b>
       ${dr.length?`<div class="chips">${dr.map(id=>`<span class="chip" dir="auto">${esc(nm(id))}<button type="button" class="chipx" data-act="grp-undraft" data-id="${id}" aria-label="Remove">×</button></span>`).join('')}</div>`:''}
-      <div class="row"><select id="grp-add" aria-label="Add a part to the new group" style="max-width:360px"><option value="">Add a part…</option>${free.map(s=>`<option value="${s.id}">${esc(s.title||sceneLabel(s))}</option>`).join('')}</select>
+      <div class="row"><select id="grp-add" aria-label="Add a part to the new group" style="max-width:300px"><option value="">Add a part…</option>${free.map(s=>`<option value="${s.id}">${esc(s.title||sceneLabel(s))}</option>`).join('')}</select>
       <button type="button" class="btn pri sm" data-act="grp-create" ${dr.length>=2?'':'disabled'}>Group these ${dr.length>=2?dr.length:''} parts</button></div></div></div>`;
 }
 /* the allocation cell: the total, or the time per type (vocal, choreo, acting) with the total as their sum */
@@ -3008,6 +3047,10 @@ function tabRehearse(noSum){
 /* ---------- time and limitation helpers ---------- */
 function getMe(){try{return localStorage.getItem('rp-me')||''}catch(e){return ''}}
 function setMe(id){try{localStorage.setItem('rp-me',id)}catch(e){}}
+/* the filters of the tables belong to this browser only: they are kept here, per production, and never go into the shared plan */
+const FLT_K=['planSec','planAct','planSt','planOrd'];
+function loadFlt(){try{const j=JSON.parse(localStorage.getItem('rp-flt-'+ui.prod)||'null');FLT_K.forEach(k=>{if(j&&j[k]!==undefined)ui[k]=j[k]})}catch(e){}}
+function saveFlt(){try{const o={};FLT_K.forEach(k=>{o[k]=ui[k]});localStorage.setItem('rp-flt-'+ui.prod,JSON.stringify(o))}catch(e){}}
 function getProd(){try{return localStorage.getItem('rp-prod')||''}catch(e){return ''}}
 function setProd(id){try{localStorage.setItem('rp-prod',id||'')}catch(e){}}
 const canEditAvail=p=>!!p&&(p.id===ui.me||isProducer());
@@ -3556,7 +3599,7 @@ function orchPartsCard(){
   else if(ui.planOrd==='size')songs.sort((a,b)=>songInst(b.id).length-songInst(a.id).length||oidx.get(a.id)-oidx.get(b.id));
   else if(ui.planOrd==='show')songs.sort((a,b)=>oidx.get(a.id)-oidx.get(b.id));
   const orchBar=(()=>{const acts=planActs(S.plan).filter(Boolean).map(x=>[x,x]),have=new Set(songs0.map(ost)),sts=['none','part','done','nil'].filter(k=>have.has(k)).map(k=>[k,PF_STL[k]]);
-    return `<div class="row pfbar" data-keep>${msel('planAct','Act',acts,oact)}${msel('planSt','Status',sts,ost0)}${ordSel([['','Table order'],['show','Order of the show'],['time','Time allocated'],['size','Instruments']])}</div>`})();
+    return `<div class="row pfbar" data-keep>${msel('planAct','Act',acts,oact)}${msel('planSt','Status',sts,ost0)}${ordSel([['','Order of the show'],['time','Time allocated'],['size','Instruments']])}</div>`})();
   const rows=songs.map((s,i)=>{
     const ins=songInst(s.id),every=ins.length===all.length,pl=orchPlannedOf(s.id),u=songUnits(s.id);
     const st=pl>=Math.ceil(u-1e-9)&&u>0?'<span class="chip ok">Planned</span>':u===0?'<span class="muted">·</span>':`<span class="chip warn">${Math.max(0,Math.ceil(u-1e-9)-pl)} to plan</span>`;
@@ -3700,7 +3743,7 @@ function pubEvents(sp){
   const out=[],item=(e,kind)=>{
     const ids=kind==='orch'?orchEvPeople(e):eventParticipants(e);
     const t=kind==='orch'?orchTitle(e):(e.actrun||(e.type==='rehearsal'&&e.mode!=='full')?contentLabel(e):`${EVT[e.type].short} · ${contentLabel(e)}`);
-    return {id:e.id,date:e.date,time:e.time||'',len:kind==='orch'?orchEvLen(e):evLen(e),title:t,loc:e.loc||'',note:e.note||'',kind:e.uni?'uni':kind,type:e.type||'',who:ids};
+    return {id:e.id,date:e.date,time:e.time||'',len:kind==='orch'?orchEvLen(e):evLen(e),title:t,loc:e.loc||'',note:[e.note||'',(()=>{const go=kind==='orch'?null:groupOfEvent(e);return go&&go.name?'Parts: '+groupPartNames(go).join(', '):''})()].filter(Boolean).join('\n'),kind:e.uni?'uni':kind,type:e.type||'',who:ids};
   };
   S.plan.events.forEach(e=>{if(sp==='cast'||e.uni){const it=item(e,'cast');if(e.uni)it.who=[...new Set([...it.who,...uniOrchPeople(e)])];out.push(it)}});
   if(sp==='orch')S.plan.orch.events.forEach(e=>out.push(item(e,'orch')));
@@ -4027,7 +4070,8 @@ document.addEventListener('click',e=>{
     case 'grp-create':{if(!isProducer())break;const ids=(ui.grpDraft||[]).filter(id=>scenes().some(s=>s.id===id&&!groupOfPart(id)));if(ids.length<2)break;S.plan.groups=S.plan.groups||[];S.plan.groups.push({id:uid('g'),ids,mode:''});ui.grpDraft=[];commit();break}
     case 'grp-del':{if(!isProducer())break;S.plan.groups=(S.plan.groups||[]).filter(g=>g.id!==d.g);commit();break}
     case 'grp-rm':{if(!isProducer())break;const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g)break;g.ids=g.ids.filter(x=>x!==d.id);if(g.ids.length<2)S.plan.groups=S.plan.groups.filter(x=>x!==g);commit();break}
-    case 'grp-mode':{if(!isProducer())break;const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g)break;g.mode=d.m||'';commit();break}
+    case 'grp-mode':{if(!isProducer())break;const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g)break;g.mode=d.m||'';if(g.mode==='own'&&(g.own===undefined||g.own===''))g.own=groupLongest(g);commit();break}
+    case 'grp-own-step':{if(!isProducer())break;const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g)break;g.mode='own';g.own=Math.max(0,Math.min(99,roundQ(groupUnits(g)+(+d.d||0))));commit();break}
     case 'venue-add':{if(!isProducer()||!ui.edit.frame)break;const i=$('#venue-new'),nm=i?i.value.trim():'';if(!nm)break;const c=S.plan.dbl;c.venues=c.venues||[];if(!c.venues.some(v=>v.name.toLowerCase()===nm.toLowerCase())){const v={id:uid('v'),name:nm,double:true};c.venues.push(v);if(!c.venue)c.venue=v.id}render();break}
     case 'venue-del':{if(!isProducer()||!ui.edit.frame)break;const c=S.plan.dbl;c.venues=(c.venues||[]).filter(v=>v.id!==d.id);if(c.venue===d.id)c.venue='';render();break}
     case 'frame-toggle':ui.frameOpen=!frameOpen();render();break
@@ -4124,7 +4168,7 @@ document.addEventListener('click',e=>{
       saveEdit(d.k);render();break}
     case 'edit-cancel':cancelEdit(d.k);render();break;
     case 'goto-open':ui.planSec=[];ui.planAct=[];ui.planSt=['none','part'];ui.planOrd='size';goPage('script');break;
-    case 'pf-clear':ui[d.k]=[];ui.msOpen=d.k;render();break;
+    case 'pf-clear':ui[d.k]=[];ui.msOpen=d.k;saveFlt();render();break;
     case 'freeze-day':{if(!isProducer())break;const fd=S.plan.frozenDays=S.plan.frozenDays||[];const i=fd.indexOf(d.d);if(i>=0)fd.splice(i,1);else fd.push(d.d);commit();break}
     case 'suggest-plan':{if(!isProducer())break;suggestPlanBest(2800).then(g=>{if(!g)render()});break}
     case 'add-scene':{
@@ -4294,8 +4338,8 @@ document.addEventListener('change',e=>{
   if(el.name==='venue-dbl'){if(!isProducer()||!ui.edit.frame)return;const v=S.plan.dbl.venues.find(x=>x.id===el.value);if(v)v.double=el.checked;return}
   if(el.name==='venue-def'){if(!isProducer()||!ui.edit.frame)return;S.plan.dbl.venue=el.value;return}
   if(el.id==='grp-add'){if(el.value){ui.grpDraft=(ui.grpDraft||[]).concat(el.value);render()}return}
-  if(el.dataset&&el.dataset.pf){const k=el.dataset.pf;ui[k]=[...document.querySelectorAll('input[data-pf="'+k+'"]:checked')].map(i=>i.value);ui.msOpen=k;render();return}
-  if(el.id==='planOrd'){ui.planOrd=el.value;render();return}
+  if(el.dataset&&el.dataset.pf){const k=el.dataset.pf;ui[k]=[...document.querySelectorAll('input[data-pf="'+k+'"]:checked')].map(i=>i.value);ui.msOpen=k;saveFlt();render();return}
+  if(el.id==='planOrd'){ui.planOrd=el.value;saveFlt();render();return}
   if(el.id==='f-prod'){ui.prod=el.value;watchPlan();ui.form.pos=[];render();return}
   if(el.id==='st-pid'){ui.staffDraft.pid=el.value;return}
   if(el.id==='rate-reg'||el.id==='rate-runs'){
@@ -4324,6 +4368,9 @@ document.addEventListener('change',e=>{
     const sec=sectionById(el.dataset.id);if(!sec)return;
     if(el.value==='__name')return;
     sec.cof=el.value;if(el.value)sec.cofName='';else sec.cofName='';
+    commit();return}
+  if(a==='grp-own'||a==='grp-name'){if(!isProducer()){render();return}const g=(S.plan.groups||[]).find(x=>x.id===el.dataset.g);if(!g)return;
+    if(a==='grp-name'){g.name=el.value.trim();if(!g.name)delete g.name}else{g.mode='own';const v=String(el.value).trim()===''?0:+el.value;g.own=Math.max(0,Math.min(99,roundQ((S.plan.allocBy==='hours'?v*60/rehLen():v))))}
     commit();return}
   if(a==='limkind'||a==='limallday'||a==='limscope'){
     readLimForm();
