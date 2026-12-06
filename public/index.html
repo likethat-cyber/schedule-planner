@@ -409,7 +409,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 57. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 58. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2472,7 +2472,7 @@ function suggestPlanCore(opt){
   }
   /* an event that has the evening to itself (added by hand, or a part rehearsed alone) is not worked on by one part only when another part needs nobody of it: that part goes into a second room at the same time, if everybody it needs is free */
   S.plan.events.forEach(m=>{if(m.dblAuto&&!S.plan.events.some(x=>x!==m&&x.dbl===m.dbl)){delete m.dbl;delete m.dblAuto}});
-  const parallelInto=M=>{
+  const parallelInto=(M,relaxed)=>{
     const mp=new Set(eventParticipants(M)),mlen=workLen(M);if(mlen<MINLEN)return false;
     const seen=new Set(resolveIds(M));let pick=-1,pb=null;
     for(let k=0;k<queue.length;k++){
@@ -2481,8 +2481,8 @@ function suggestPlanCore(opt){
       const len=Math.min(lenOf(q.c),Math.floor(mlen/5)*5);if(len<MINLEN)continue;
       const ev=mk(q,M.date,M.time,len);
       if([...eventParticipants(ev)].some(id=>mp.has(id)))continue;
-      const r=sc1(ev);if(r.dead||r.bad>0)continue;
-      const sz=pset(q,len).size;if(!pb||sz>pb.sz){pb={sz,ev,len,q};pick=k}
+      const r=sc1(ev);if(r.dead||(!relaxed&&r.bad>0))continue;
+      const sz=pset(q,len).size-(relaxed?r.bad*2:0);if(!pb||sz>pb.sz){pb={sz,ev,len,q};pick=k}
     }
     if(pick<0)return false;
     const {ev,len,q}=pb,c=len/L,dbl=M.dbl||uid('d');
@@ -2574,11 +2574,17 @@ function suggestPlanCore(opt){
   MAXOUT=0.25;memo.clear();
   /* what is still waiting goes beside the parts that were rehearsed alone, wherever nobody of the two is needed in both */
   if(anyDbl&&queue.length){
-    for(let guard=0;queue.length&&guard<400;guard++){
-      const solos=S.plan.events.filter(m=>m.type==='rehearsal'&&m.sug&&!m.dbl&&!m.par&&m.time&&m.mode==='pick'&&dates.includes(m.date)&&!frozenDate(m.date)&&slotDoubles(m)).map(m=>({m,n:eventParticipants(m).length})).sort((p,q)=>p.n-q.n);
-      if(!solos.some(x=>parallelInto(x.m)))break;
+    /* the second room: first with everybody free, then with more and more people missing: a room that stays empty is worse than a part with part of its people */
+    for(const mo of [0.25,0.4,0.55,0.75,0.9]){
+      if(!queue.length)break;
+      MAXOUT=mo;memo.clear();
+      for(let guard=0;queue.length&&guard<400;guard++){
+        const solos=S.plan.events.filter(m=>m.type==='rehearsal'&&m.sug&&!m.dbl&&!m.par&&m.time&&m.mode==='pick'&&dates.includes(m.date)&&!frozenDate(m.date)&&slotDoubles(m)).map(m=>({m,n:eventParticipants(m).length})).sort((p,q)=>p.n-q.n);
+        if(!solos.some(x=>parallelInto(x.m,mo>0.25)))break;
+      }
+      handEvents().forEach(M=>{if(queue.length)parallelInto(M,mo>0.25)});
     }
-    handEvents().forEach(M=>{if(queue.length)parallelInto(M)});
+    MAXOUT=0.25;memo.clear();
   }
   /* every day with rehearsals: the warm up (the start of the first part) and the break are fixed time inside the evening; what is still free goes to the day's rehearsals, and the times are laid out in order */
   dates.forEach(d=>{
