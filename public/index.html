@@ -408,7 +408,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 51. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 52. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -428,6 +428,8 @@ const firstOfMonth=d=>new Date(d.getFullYear(),d.getMonth(),1);
 const r1=n=>Math.round(n*10)/10;
 
 const DEFAULT_POS=['Producer','Director','Musical Instructor','Choreographer','Chief of Section (COS)'];
+/* the assistants of the director: every rehearsal gets one of them */
+const adList=()=>Object.values(S.people).filter(p=>posOf(p).some(x=>/assistant director/i.test(x)));
 const BTS_POS=['Assistant Director','Social Worker'];
 const ART_POS=['Setting','Costumes','Props'];
 const ORCH_POS=['Conductor','Orchestra Producer','Keyboard','Sax','Drums','Flute','Guitar','Bass','Clarinet'];
@@ -1719,8 +1721,9 @@ const dayDoubles=date=>{const c=dblCfg();if(c.days&&!c.days.includes(parseISO(da
 const slotDoubles=e=>{const v=venueByName(e.loc);return v?v.double!==false:dayDoubles(e.date)};
 /* a part's allocation can be counted in rehearsals or in hours. A Chief of Section chooses for their section, a producer for the rest. It is stored in rehearsals. */
 const allocBy=s=>{const x=s&&s.sec?sectionById(s.sec):null;return (x&&x.allocBy)||S.plan.allocBy||'reh'};
-const toShown=(s,u)=>allocBy(s)==='hours'?u*rehLen()/60:u;
-const fromShown=(s,v)=>{v=+v||0;return allocBy(s)==='hours'?Math.max(0,Math.min(99,Math.round(v*60/rehLen()*1000)/1000)):roundQ(v)};
+/* hours are whole minutes: 2 + 2 + 2 hours is 6 hours, whatever the rounding of the stored fractions */
+const toShown=(s,u)=>allocBy(s)==='hours'?Math.round(u*rehLen())/60:u;
+const fromShown=(s,v)=>{v=+v||0;return allocBy(s)==='hours'?Math.max(0,Math.min(99,Math.round(v*60/rehLen()*1e6)/1e6)):roundQ(v)};
 const allocStep=s=>0.25;
 const roundQ=x=>Math.max(0,Math.min(99,Math.round((+x||0)*4)/4));
 function perSceneScheduled(){
@@ -2556,6 +2559,29 @@ function suggestPlan(opt){
       cur=t+span;if(k===bi)cur+=BRK;
     });
   });
+  /* every rehearsal gets a directing assistant who is free then. The same assistant keeps coming to the same part, and the load is kept even between the assistants, relative to the days each of them can come */
+  const ADs=adList();
+  if(ADs.length){
+    const load={},cap={},partAD={},busy={},w0=start0,w1=start0+L;
+    ADs.forEach(p=>{load[p.id]=0;cap[p.id]=Math.max(1,dates.filter(d=>!unavailable([p.id],d,w0,w1,false).length).length)});
+    const key=e=>resolveIds(e).slice().sort().join('|');
+    S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&e.ad&&load[e.ad]!==undefined&&e.time){load[e.ad]+=evLen(e)/L;if(!partAD[key(e)])partAD[key(e)]=e.ad;(busy[e.date]=busy[e.date]||[]).push([toMin(e.time),toMin(e.time)+evLen(e),e.ad])}});
+    const todo=S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full'&&e.sug&&!e.ad&&e.time&&!frozenDate(e.date));
+    /* each part gets a home assistant first, the parts with most rehearsals first, to the assistant with the lightest load for the days they can come */
+    const cntP={};todo.forEach(e=>{const k=key(e);cntP[k]=(cntP[k]||0)+evLen(e)/L});
+    const hl={};ADs.forEach(p=>{hl[p.id]=load[p.id]});
+    Object.keys(cntP).filter(k=>!partAD[k]).sort((x,y)=>cntP[y]-cntP[x]).forEach(k=>{const m=Math.min(...ADs.map(p=>hl[p.id]/cap[p.id])),near=ADs.filter(p=>hl[p.id]/cap[p.id]<=m+1e-9),p=near[Math.floor(rnd()*near.length)];partAD[k]=p.id;hl[p.id]+=cntP[k]});
+    todo.sort((p,q)=>(p.date+p.time<q.date+q.time?-1:1)).forEach(e=>{
+      const a=toMin(e.time),b=a+evLen(e);
+      const cand=ADs.filter(p=>!unavailable([p.id],e.date,a,b,false).length&&!(busy[e.date]||[]).some(x=>x[2]===p.id&&x[0]<b&&x[1]>a));
+      if(!cand.length)return;
+      const ratio=p=>load[p.id]/cap[p.id],min=Math.min(...cand.map(ratio)),k=key(e),pref=cand.find(p=>p.id===partAD[k]);
+      let pick;
+      if(pref&&ratio(pref)<=min+0.2)pick=pref;
+      else{const near=cand.filter(p=>ratio(p)<=min+1e-9);pick=near[Math.floor(rnd()*near.length)]}
+      e.ad=pick.id;load[pick.id]+=evLen(e)/L;(busy[e.date]=busy[e.date]||[]).push([a,b,pick.id]);
+    });
+  }
   order.forEach(x=>{const got=gotBy[x.s.id]||0;if(x.need-got>=(MINLEN-0.01)/L)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
   S.plan.sugg={at:Date.now(),sig:planSig(),made,conflicts,instConflicts:instC,left,need:needAll,days:dates.length};
   S.plan.sugg.score=planScore();
@@ -2814,7 +2840,9 @@ function evBadges(e){
 }
 function evRowHTML(e,prod,sub){
   const cf=eventConflicts(e),can=canEditEvent(e),me_=iAmRequired(e),fo=ui.focusEv===e.id;
-  const ins=e.mgr?' · Instructor: '+esc(e.mgr):(e.mode!=='full'?(()=>{const n=eventInstructors(e).map(x=>x.p.name);return n.length?' · Instructor: '+esc(n.join(', ')):''})():'');
+  const adn=e.ad&&S.people[e.ad]?' · Assistant director: '+esc(S.people[e.ad].name):'';
+  const ins0=e.mgr?' · Instructor: '+esc(e.mgr):(e.mode!=='full'?(()=>{const n=eventInstructors(e).map(x=>x.p.name);return n.length?' · Instructor: '+esc(n.join(', ')):''})():'');
+  const ins=ins0+adn;
   const byPart=e.actrun||(e.type==='rehearsal'&&e.mode!=='full');
   const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}`:`<b>${EVT[e.type].name}</b>`;
   const chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${heatLevel(cf.length)}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${cf.length} of ${eventParticipants(e).length} unavailable</span>`:''}${evBadges(e)}${(!sub||sub==='seq')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
@@ -2893,7 +2921,7 @@ function readEvForm(){
   const full=isProducer();
   const mode=full?((document.querySelector('input[name=evmode]:checked')||{}).value||'full'):(prev?prev.mode:'full');
   const ids=[...document.querySelectorAll('input[name=evids]:checked')].map(i=>i.value);
-  const ev={id:dr.id||'',date:g('ev-date')||dr.date,type:full?g('ev-type'):(prev?prev.type:dr.type),mode,ids:full?(mode==='pick'?ids:[]):(prev?prev.ids:[]),from:'',to:'',sec:full?(mode==='section'?g('ev-sec'):''):(prev?prev.sec:''),time:g('ev-time')||S.plan.rehStart||'19:00',loc:g('ev-loc').trim(),mgr:g('ev-mgr').trim(),work:mode==='full'||mode==='tbd'?'':g('ev-work'),dpart:g('ev-dpart'),dwork:g('ev-dwork'),dloc:g('ev-dloc').trim()};
+  const ev={id:dr.id||'',date:g('ev-date')||dr.date,type:full?g('ev-type'):(prev?prev.type:dr.type),mode,ids:full?(mode==='pick'?ids:[]):(prev?prev.ids:[]),from:'',to:'',sec:full?(mode==='section'?g('ev-sec'):''):(prev?prev.sec:''),time:g('ev-time')||S.plan.rehStart||'19:00',loc:g('ev-loc').trim(),mgr:g('ev-mgr').trim(),ad:g('ev-ad'),work:mode==='full'||mode==='tbd'?'':g('ev-work'),dpart:g('ev-dpart'),dwork:g('ev-dwork'),dloc:g('ev-dloc').trim()};
   {const nt=g('ev-note').trim();if(nt)ev.note=nt}
   if(prev&&prev.dbl)ev.dbl=prev.dbl;
   if(prev&&prev.brkLen){ev.brkAt=prev.brkAt;ev.brkLen=prev.brkLen}
@@ -2943,6 +2971,7 @@ function evForm(){
       <label class="f">Location (optional)<input type="text" id="ev-loc" dir="auto" list="venueList" value="${esc(dr.loc)}"></label><datalist id="venueList">${dblCfg().venues.map(v=>`<option value="${esc(v.name)}">`).join('')}</datalist>
       ${setd?'':`<label class="f">Work on (scenes and songs)<select id="ev-work"><option value="">The whole part, all kinds</option>${WORK_ORDER.map(k=>`<option value="${k}" ${dr.work===k?'selected':''}>${WORK[k].name}</option>`).join('')}</select></label>`}
       <label class="f" style="grid-column:1/-1">Notes (optional)<textarea id="ev-note" dir="auto" rows="3" maxlength="1000" placeholder="Anything people should know about this event">${esc(dr.note||'')}</textarea></label>
+      ${setd||!adList().length||dr.type!=='rehearsal'?'':`<label class="f">Assistant director (optional)<select id="ev-ad"><option value="">None</option>${adList().map(p=>`<option value="${p.id}" ${p.id===dr.ad?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}
       ${setd?'':`<label class="f">Instructor (optional)<select id="ev-mgr" dir="auto"><option value="">Default: the part's instructors, or its Chief of Section</option>${(dr.mgr&&!names.includes(dr.mgr)?[dr.mgr,...names]:names).map(n=>`<option value="${esc(n)}" ${n===dr.mgr?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`}
     </div>
     ${full?`<div class="groupbox"><span class="small muted"><b>Content</b></span>
@@ -3099,6 +3128,7 @@ function eventParticipants(ev){
     s.parts.forEach(r=>{if(ev.core===false&&(s.third||[]).includes(r))return;peopleFor(r).forEach(p=>set.add(p.id));assistantsOf(r,ev.work).forEach(p=>set.add(p.id))});
   });
   eventInstructors(ev).forEach(x=>set.add(x.p.id));
+  if(ev.ad&&S.people[ev.ad])set.add(ev.ad);
   if(ev.uni)uniOrchPeople(ev).forEach(id=>set.add(id));
   return [...set];
 }
