@@ -409,7 +409,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 59. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 60. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2414,6 +2414,8 @@ function suggestPlanCore(opt){
   const mk=(x,d,time,len)=>{const o={date:d,time,len,mode:'pick',ids:x.s.ids?x.s.ids.slice():[x.s.id],type:'rehearsal',mgr:'',work:x.t||''};if((x.s.third||[]).length&&(coreN[x.s.id]||0)%3!==0)o.core=false;return o};
   const pset=(x,len)=>new Set(eventParticipants(mk(x,dates[0],'',len)));
   const lastIdx={},partDates={},gotBy={},typeDates={},dayPeople={};
+  /* what was added by hand is part of the order too (vocal before choreo before acting) */
+  S.plan.events.forEach(m=>{if(m.type==='rehearsal'&&!m.sug&&m.work&&m.mode==='pick')(m.ids||[]).forEach(id=>{const td=typeDates[id]=typeDates[id]||{};(td[m.work]=td[m.work]||[]).push(m.date)})});
   /* acts are worked in order: a later act only when nothing of an earlier one can be placed */
   const actList=planActs(S.plan),amap=actMap(S.plan);let allowEarly=false;
   const actR=s=>{const ids=s.isGroup&&s.ids?s.ids:[s.id];return Math.min(...ids.map(id=>{const i=actList.indexOf(amap[id]);return i<0?0:i}))};
@@ -2450,7 +2452,7 @@ function suggestPlanCore(opt){
         cost+=r.frac*10000;
         const td=typeDates[x.s.id];if(td&&x.t){const rk=WORK_ORDER.indexOf(x.t);WORK_ORDER.forEach((w2,k2)=>{const a=td[w2];if(!a||!a.length)return;if(k2<rk&&Math.max(...a)>d)cost+=300;if(k2>rk&&Math.min(...a)<d)cost+=300})}
         const mine=partDates[x.s.id]||[],gap=mine.length?Math.min(...mine.map(m=>Math.abs(diffDays(m,d)))):99;
-        if(gap===0)cost+=500;else if(gap<3)cost+=50;
+        if(gap===0)cost-=60;else if(gap<3)cost-=20;
         evs.push({ev,r});
       });
       /* people should not come for a short while: under half a rehearsal is a poor use of their evening, so prefer the days where the same people already work */
@@ -2473,7 +2475,8 @@ function suggestPlanCore(opt){
   }
   /* an event that has the evening to itself (added by hand, or a part rehearsed alone) is not worked on by one part only when another part needs nobody of it: that part goes into a second room at the same time, if everybody it needs is free */
   S.plan.events.forEach(m=>{if(m.dblAuto&&!S.plan.events.some(x=>x!==m&&x.dbl===m.dbl)){delete m.dbl;delete m.dblAuto}});
-  const parallelInto=(M,relaxed)=>{
+  const parallelInto=(M,relaxed0)=>{
+    const relaxed=relaxed0&&!!M.sug; /* beside a hand-made event only when everybody is free */
     const mp=new Set(eventParticipants(M)),mlen=workLen(M);if(mlen<MINLEN)return false;
     const seen=new Set(resolveIds(M));let pick=-1,pb=null;
     for(let k=0;k<queue.length;k++){
@@ -2482,6 +2485,7 @@ function suggestPlanCore(opt){
       const len=Math.min(lenOf(q.c),Math.floor(mlen/5)*5);if(len<MINLEN)continue;
       const ev=mk(q,M.date,M.time,len);
       if([...eventParticipants(ev)].some(id=>mp.has(id)))continue;
+      {const td=typeDates[q.s.id];if(td&&q.t){const rk=WORK_ORDER.indexOf(q.t);let bad=false;WORK_ORDER.forEach((w2,k2)=>{const a=td[w2];if(!a||!a.length)return;if(k2<rk&&Math.max(...a)>M.date)bad=true;if(k2>rk&&Math.min(...a)<M.date)bad=true});if(bad)continue}}
       const r=sc1(ev);if(r.dead||(!relaxed&&r.bad>0))continue;
       const sz=pset(q,len).size-(relaxed?r.bad*2:0);if(!pb||sz>pb.sz){pb={sz,ev,len,q};pick=k}
     }
