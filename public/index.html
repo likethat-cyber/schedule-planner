@@ -409,7 +409,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 56. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 57. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1620,7 +1620,7 @@ function resolveIds(ev){
 function contentLabel(ev){const b=contentBase(ev);return ev.work&&WORK[ev.work]&&ev.mode!=='full'&&ev.mode!=='tbd'?b+' · '+WORK[ev.work].name:b}
 function contentBase(ev){
   if(ev.actrun)return (ev.actLabel||'Act 1').toUpperCase()+' Run';
-  if(ev.mode==='full')return 'Full production';
+  if(ev.mode==='full')return ev.auto?'Open rehearsal day':'Full production';
   if(ev.mode==='tbd')return 'TBD';
   if(ev.mode==='section'){const x=sectionById(ev.sec);return x?'Section: '+x.name+' ('+resolveIds(ev).length+')':'—'}
   const go=groupOfEvent(ev);if(go&&go.name)return go.name;
@@ -2423,7 +2423,7 @@ function suggestPlanCore(opt){
   const tiersOf=ev=>{const inst=new Set(eventInstructors(ev).map(y=>y.p.id)),reg=new Set(),sec=new Set();
     resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{if(ev.core===false&&(s.third||[]).includes(r))return;peopleFor(r).forEach(p=>reg.add(p.id));assistantsOf(r,ev.work).forEach(p=>sec.add(p.id))})});
     inst.forEach(i=>{reg.delete(i);sec.delete(i)});reg.forEach(i=>sec.delete(i));return {inst,reg,sec}};
-  const MAXOUT=0.25; /* more than this share of the participants (instructors not counted: they are a must) unavailable: do not plan it */
+  let MAXOUT=0.25; /* more than this share of the participants (instructors not counted: they are a must) unavailable: do not plan it */
   const sc1=ev=>{const cf=new Set(eventConflicts(ev).map(p=>p.id)),t=tiersOf(ev),cnt=a=>[...a].filter(i=>cf.has(i)).length;
     const ib=cnt(t.inst),rb=cnt(t.reg),sb=cnt(t.sec),main=t.inst.size+t.reg.size,n=main+t.sec.size;
     const wden=t.reg.size+0.3*t.sec.size,wfrac=wden?(rb+0.3*sb)/wden:0;
@@ -2557,6 +2557,21 @@ function suggestPlanCore(opt){
   if(runD&&queue.some(q=>actR(q.s)>0)){allowEarly=true;
     for(let k=0;k<queue.length;k++){const A=queue[k];if(actR(A.s)===0)continue;const b=best([A]);if(b){put(b);queue.splice(k,1);k--}}
     splitPass();allowEarly=false}
+  /* something is better than nothing: time that is still free is used for what is still waiting, with a lower attendance, the parts with the best attendance first (the instructors are still a must). The events show who cannot come. */
+  const smallPass=()=>{
+    /* a need shorter than the shortest rehearsal still gets its time: the shortest rehearsal */
+    for(let k=0;k<queue.length;k++){const A=queue[k];if(A.c*L>=MINLEN-0.01)continue;const b=best([{...A,c:MINLEN/L}]);if(b){put(b);queue.splice(k,1);k--}}
+  };
+  for(const mo of [0.4,0.55,0.75,0.9]){
+    if(!queue.length||!dates.some(d=>(1-used[d])*L>=MINLEN-0.01))break;
+    MAXOUT=mo;memo.clear(); /* the memory holds who is dead at the old threshold */
+    for(let k=0;k<queue.length;k++){const b=best([queue[k]]);if(b){put(b);queue.splice(k,1);k--}}
+    splitPass();smallPass();
+    if(runD&&queue.some(q=>actR(q.s)>0)){allowEarly=true;
+      for(let k=0;k<queue.length;k++){const A=queue[k];if(actR(A.s)===0)continue;const b=best([A]);if(b){put(b);queue.splice(k,1);k--}}
+      splitPass();smallPass();allowEarly=false}
+  }
+  MAXOUT=0.25;memo.clear();
   /* what is still waiting goes beside the parts that were rehearsed alone, wherever nobody of the two is needed in both */
   if(anyDbl&&queue.length){
     for(let guard=0;queue.length&&guard<400;guard++){
