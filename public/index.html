@@ -409,7 +409,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 55. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 56. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1574,7 +1574,7 @@ function syncActRun(plan){
 }
 function syncPlanned(plan){
   plan=plan||S.plan;const f=plan.frame;if(!f)return;
-  if(!f.skip)f.skip=[];
+  f.skip=[]; /* a deleted event only makes room: no day is kept out of the plan */
   const want=new Set();
   if(f.days.length)Object.keys(plan.days).forEach(d=>{if(plan.days[d]==='reg'&&f.days.includes(parseISO(d).getDay()))want.add(d)});
   {const rd=actRunDate(plan);if(rd)want.delete(rd)}
@@ -2303,20 +2303,20 @@ function pfList(sc,done){
   return r;
 }
 /* a drop-down with a check box for every value that exists in the table */
-function msel(key,label,opts,sel){
+function msel(key,label,opts,sel,inst){
   if(opts.length<2&&!sel.length)return '';
   const n=sel.length,txt=n?(n===1?((opts.find(o=>o[0]===sel[0])||[0,sel[0]])[1]):n+' chosen'):'All';
-  return `<details class="msel" data-ms="${key}" ${ui.msOpen===key?'open':''}><summary><span class="small muted">${esc(label)}</span> <b dir="auto">${esc(txt)}</b></summary><div class="mselbox">${opts.map(o=>`<label class="pick"><input type="checkbox" data-pf="${key}" value="${esc(o[0])}" ${sel.includes(o[0])?'checked':''}><span dir="auto">${esc(o[1])}</span></label>`).join('')}${n?`<button type="button" class="btn sm" data-act="pf-clear" data-k="${key}">Clear</button>`:''}</div></details>`;
+  return `<details class="msel" data-ms="${key}" data-inst="${inst||0}" ${ui.msOpen===key+'@'+(inst||0)?'open':''}><summary><span class="small muted">${esc(label)}</span> <b dir="auto">${esc(txt)}</b></summary><div class="mselbox">${opts.map(o=>`<label class="pick"><input type="checkbox" data-pf="${key}" value="${esc(o[0])}" ${sel.includes(o[0])?'checked':''}><span dir="auto">${esc(o[1])}</span></label>`).join('')}${n?`<button type="button" class="btn sm" data-act="pf-clear" data-k="${key}" data-inst="${inst||0}">Clear</button>`:''}</div></details>`;
 }
 const ordSel=(opts)=>`<label class="f" style="min-width:170px">Order by<select id="planOrd">${opts.map(o=>`<option value="${esc(o[0])}" ${String(ui.planOrd||'')===String(o[0])?'selected':''}>${esc(o[1])}</option>`).join('')}</select></label>`;
 function pfBar(extra){
   /* one set of filters per screen: a second table on the same screen shares them and only adds its own buttons */
-  if(ui._pf++)return extra?`<div class="row pfbar" data-keep>${extra}</div>`:'';
+  const inst=ui._pf++;
   const prodr=isProducer(),mine=mySections(),sc=scenes(),done=perSceneScheduled(),am=actMap(S.plan);
   const secs=[...(!prodr&&mine.length?[['mine','My sections']]:[]),...sections().filter(x=>sc.some(s=>s.sec===x.id)).map(x=>[x.id,x.name]),...(sc.some(s=>!s.sec)?[['none','No section']]:[])];
   const acts=planActs(S.plan).filter(Boolean).map(x=>[x,x]);
   const have=new Set(sc.map(s=>partStatus(s,done))),sts=['none','part','done','over','nil'].filter(k=>have.has(k)).map(k=>[k,PF_STL[k]]);
-  return `<div class="row pfbar" data-keep>${extra||''}${msel('planSec','Section',secs,pfSecSel())}${msel('planAct','Act',acts,pfSel('planAct'))}${msel('planSt','Status',sts,pfSel('planSt'))}${ordSel(PF_ORD)}</div>`;
+  return `<div class="row pfbar" data-keep>${extra||''}${msel('planSec','Section',secs,pfSecSel(),inst)}${msel('planAct','Act',acts,pfSel('planAct'),inst)}${msel('planSt','Status',sts,pfSel('planSt'),inst)}${ordSel(PF_ORD)}</div>`;
 }
 /* the figures of the plan, worked out from the plan as it is now, so they follow every new suggestion and every change by hand */
 function liveSugg(){
@@ -4158,8 +4158,8 @@ document.addEventListener('click',e=>{
     case 'cancel-event':ui.evDraft=null;render();break;
     case 'ask-del':readLimForm();ui.confirm=d.id;render();break;
     case 'no-confirm':ui.confirm=null;render();break;
-    case 'del-event':if(!isProducer())break;{const x=S.plan.events.find(v=>v.id===d.id);if(x&&x.actrun){S.plan.actRun=S.plan.actRun||{date:'',off:false};S.plan.actRun.off=true}if(x&&x.src&&!x.auto&&!x.sug&&!S.plan.frame.skip.includes(x.src))S.plan.frame.skip.push(x.src)
-      /* only what a person made or moved is kept out of the plan; a placeholder or a suggested event that is deleted leaves its day in the pool, so the day is planned again */
+    case 'del-event':if(!isProducer())break;{const x=S.plan.events.find(v=>v.id===d.id);if(x&&x.actrun){S.plan.actRun=S.plan.actRun||{date:'',off:false};S.plan.actRun.off=true}
+      /* a deleted event only makes room: its day stays in the pool and is planned again. Only the days of events that people added are kept as they are */
       S.plan.events=S.plan.events.filter(v=>v.id!==d.id);ui.confirm=null;
       if(x&&x.auto&&S.plan.sugg)suggestPlan();
       commit();break}
@@ -4226,7 +4226,7 @@ document.addEventListener('click',e=>{
       saveEdit(d.k);render();break}
     case 'edit-cancel':cancelEdit(d.k);render();break;
     case 'goto-open':ui.planSec=[];ui.planAct=[];ui.planSt=['none','part'];ui.planOrd='size';goPage('script');break;
-    case 'pf-clear':ui[d.k]=[];ui.msOpen=d.k;saveFlt();render();break;
+    case 'pf-clear':ui[d.k]=[];ui.msOpen=d.k+'@'+d.inst;saveFlt();render();break;
     case 'freeze-day':{if(!isProducer())break;const fd=S.plan.frozenDays=S.plan.frozenDays||[];const i=fd.indexOf(d.d);if(i>=0)fd.splice(i,1);else fd.push(d.d);commit();break}
     case 'suggest-plan':{if(!isProducer())break;suggestPlanBest(2800).then(g=>{if(!g)render()});break}
     case 'add-scene':{
@@ -4396,7 +4396,7 @@ document.addEventListener('change',e=>{
   if(el.name==='venue-dbl'){if(!isProducer()||!ui.edit.frame)return;const v=S.plan.dbl.venues.find(x=>x.id===el.value);if(v)v.double=el.checked;return}
   if(el.name==='venue-def'){if(!isProducer()||!ui.edit.frame)return;S.plan.dbl.venue=el.value;return}
   if(el.id==='grp-add'){if(el.value){ui.grpDraft=(ui.grpDraft||[]).concat(el.value);render()}return}
-  if(el.dataset&&el.dataset.pf){const k=el.dataset.pf;ui[k]=[...document.querySelectorAll('input[data-pf="'+k+'"]:checked')].map(i=>i.value);ui.msOpen=k;saveFlt();render();return}
+  if(el.dataset&&el.dataset.pf){const k=el.dataset.pf,box=el.closest('.msel');ui[k]=[...box.querySelectorAll('input[data-pf="'+k+'"]:checked')].map(i=>i.value);ui.msOpen=k+'@'+box.dataset.inst;saveFlt();render();return}
   if(el.id==='planOrd'){ui.planOrd=el.value;saveFlt();render();return}
   if(el.id==='f-prod'){ui.prod=el.value;watchPlan();ui.form.pos=[];render();return}
   if(el.id==='st-pid'){ui.staffDraft.pid=el.value;return}
@@ -4598,8 +4598,8 @@ initStore();
 })();
 /* the drop-downs of the filters: one open at a time, closed by a click outside */
 document.addEventListener('toggle',e=>{const d=e.target;if(!d||!d.classList||!d.classList.contains('msel'))return;
-  if(d.open){ui.msOpen=d.dataset.ms;document.querySelectorAll('.msel[open]').forEach(x=>{if(x!==d)x.removeAttribute('open')})}
-  else if(ui.msOpen===d.dataset.ms)ui.msOpen=null},true);
+  if(d.open){ui.msOpen=d.dataset.ms+'@'+d.dataset.inst;document.querySelectorAll('.msel[open]').forEach(x=>{if(x!==d)x.removeAttribute('open')})}
+  else if(ui.msOpen===d.dataset.ms+'@'+d.dataset.inst)ui.msOpen=null},true);
 document.addEventListener('click',e=>{if(ui.msOpen&&!(e.target.closest&&e.target.closest('.msel'))){ui.msOpen=null;document.querySelectorAll('.msel[open]').forEach(x=>x.removeAttribute('open'))}},true);
 </script>
 
