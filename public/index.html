@@ -409,7 +409,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 54. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-06 · 55. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2347,6 +2347,32 @@ function planScore(){
   });
   return Math.round((leftU*1000+miss*100+viol*3+(g.conflicts||0)*2+(g.instConflicts||0)*20)*1000)/1000;
 }
+function assignAssistants(rnd){
+  /* every rehearsal gets a directing assistant who is free then. The same assistant keeps coming to the same part, and the load is kept even between the assistants, relative to the days each of them can come */
+  const ADs=adList();
+  if(ADs.length){
+    const dates=plannedDates(),L=rehLen(),start0=toMin(S.plan.rehStart||'19:00');
+    const load={},cap={},partAD={},busy={},w0=start0,w1=start0+L;
+    ADs.forEach(p=>{load[p.id]=0;cap[p.id]=Math.max(1,dates.filter(d=>!unavailable([p.id],d,w0,w1,false).length).length)});
+    const key=e=>resolveIds(e).slice().sort().join('|');
+    S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&e.ad&&load[e.ad]!==undefined&&e.time){load[e.ad]+=evLen(e)/L;if(!partAD[key(e)])partAD[key(e)]=e.ad;(busy[e.date]=busy[e.date]||[]).push([toMin(e.time),toMin(e.time)+evLen(e),e.ad])}});
+    const todo=S.plan.events.filter(e=>e.type==='rehearsal'&&!e.ad&&e.time&&(!e.sug||!frozenDate(e.date)));
+    /* each part gets a home assistant first, the parts with most rehearsals first, to the assistant with the lightest load for the days they can come */
+    const cntP={};todo.forEach(e=>{const k=key(e);cntP[k]=(cntP[k]||0)+evLen(e)/L});
+    const hl={};ADs.forEach(p=>{hl[p.id]=load[p.id]});
+    Object.keys(cntP).filter(k=>!partAD[k]).sort((x,y)=>cntP[y]-cntP[x]).forEach(k=>{const m=Math.min(...ADs.map(p=>hl[p.id]/cap[p.id])),near=ADs.filter(p=>hl[p.id]/cap[p.id]<=m+1e-9),p=near[Math.floor(rnd()*near.length)];partAD[k]=p.id;hl[p.id]+=cntP[k]});
+    todo.sort((p,q)=>(p.date+p.time<q.date+q.time?-1:1)).forEach(e=>{
+      const a=toMin(e.time),b=a+evLen(e);
+      const cand=ADs.filter(p=>!unavailable([p.id],e.date,a,b,false).length&&!(busy[e.date]||[]).some(x=>x[2]===p.id&&x[0]<b&&x[1]>a));
+      if(!cand.length)return;
+      const ratio=p=>load[p.id]/cap[p.id],min=Math.min(...cand.map(ratio)),k=key(e),pref=cand.find(p=>p.id===partAD[k]);
+      let pick;
+      if(pref&&ratio(pref)<=min+0.2)pick=pref;
+      else{const near=cand.filter(p=>ratio(p)<=min+1e-9);pick=near[Math.floor(rnd()*near.length)]}
+      e.ad=pick.id;load[pick.id]+=evLen(e)/L;(busy[e.date]=busy[e.date]||[]).push([a,b,pick.id]);
+    });
+  }
+}
 /* the directing assistants are added after the plan is made: while the plan is made they are not counted anywhere */
 let PLANNING=false;
 function suggestPlan(opt){PLANNING=true;try{return suggestPlanCore(opt)}finally{PLANNING=false}}
@@ -2573,29 +2599,7 @@ function suggestPlanCore(opt){
     });
   });
   S.plan.events.forEach(e=>{delete e.par});
-  /* every rehearsal gets a directing assistant who is free then. The same assistant keeps coming to the same part, and the load is kept even between the assistants, relative to the days each of them can come */
-  const ADs=adList();
-  if(ADs.length){
-    const load={},cap={},partAD={},busy={},w0=start0,w1=start0+L;
-    ADs.forEach(p=>{load[p.id]=0;cap[p.id]=Math.max(1,dates.filter(d=>!unavailable([p.id],d,w0,w1,false).length).length)});
-    const key=e=>resolveIds(e).slice().sort().join('|');
-    S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&e.ad&&load[e.ad]!==undefined&&e.time){load[e.ad]+=evLen(e)/L;if(!partAD[key(e)])partAD[key(e)]=e.ad;(busy[e.date]=busy[e.date]||[]).push([toMin(e.time),toMin(e.time)+evLen(e),e.ad])}});
-    const todo=S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full'&&e.sug&&!e.ad&&e.time&&!frozenDate(e.date));
-    /* each part gets a home assistant first, the parts with most rehearsals first, to the assistant with the lightest load for the days they can come */
-    const cntP={};todo.forEach(e=>{const k=key(e);cntP[k]=(cntP[k]||0)+evLen(e)/L});
-    const hl={};ADs.forEach(p=>{hl[p.id]=load[p.id]});
-    Object.keys(cntP).filter(k=>!partAD[k]).sort((x,y)=>cntP[y]-cntP[x]).forEach(k=>{const m=Math.min(...ADs.map(p=>hl[p.id]/cap[p.id])),near=ADs.filter(p=>hl[p.id]/cap[p.id]<=m+1e-9),p=near[Math.floor(rnd()*near.length)];partAD[k]=p.id;hl[p.id]+=cntP[k]});
-    todo.sort((p,q)=>(p.date+p.time<q.date+q.time?-1:1)).forEach(e=>{
-      const a=toMin(e.time),b=a+evLen(e);
-      const cand=ADs.filter(p=>!unavailable([p.id],e.date,a,b,false).length&&!(busy[e.date]||[]).some(x=>x[2]===p.id&&x[0]<b&&x[1]>a));
-      if(!cand.length)return;
-      const ratio=p=>load[p.id]/cap[p.id],min=Math.min(...cand.map(ratio)),k=key(e),pref=cand.find(p=>p.id===partAD[k]);
-      let pick;
-      if(pref&&ratio(pref)<=min+0.2)pick=pref;
-      else{const near=cand.filter(p=>ratio(p)<=min+1e-9);pick=near[Math.floor(rnd()*near.length)]}
-      e.ad=pick.id;load[pick.id]+=evLen(e)/L;(busy[e.date]=busy[e.date]||[]).push([a,b,pick.id]);
-    });
-  }
+  assignAssistants(rnd);
   order.forEach(x=>{const got=gotBy[x.s.id]||0;if(x.need-got>=(MINLEN-0.01)/L)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
   S.plan.sugg={at:Date.now(),sig:planSig(),made,conflicts,instConflicts:instC,left,need:needAll,days:dates.length};
   S.plan.sugg.score=planScore();
@@ -2991,7 +2995,7 @@ function evForm(){
       <label class="f">Location (optional)<input type="text" id="ev-loc" dir="auto" list="venueList" value="${esc(dr.loc)}"></label><datalist id="venueList">${dblCfg().venues.map(v=>`<option value="${esc(v.name)}">`).join('')}</datalist>
       ${setd?'':`<label class="f">Work on (scenes and songs)<select id="ev-work"><option value="">The whole part, all kinds</option>${WORK_ORDER.map(k=>`<option value="${k}" ${dr.work===k?'selected':''}>${WORK[k].name}</option>`).join('')}</select></label>`}
       <label class="f" style="grid-column:1/-1">Notes (optional)<textarea id="ev-note" dir="auto" rows="3" maxlength="1000" placeholder="Anything people should know about this event">${esc(dr.note||'')}</textarea></label>
-      ${setd||!adList().length||dr.type!=='rehearsal'?'':`<label class="f">Assistant director (optional)<select id="ev-ad"><option value="">None</option>${adList().map(p=>`<option value="${p.id}" ${p.id===dr.ad?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}
+      ${setd||!adList().length||dr.type!=='rehearsal'?'':`<label class="f">Assistant director<select id="ev-ad"><option value="">Automatic: the planner picks one who is free</option><option value="none" ${dr.ad==='none'?'selected':''}>None</option>${adList().map(p=>`<option value="${p.id}" ${p.id===dr.ad?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}
       ${setd?'':`<label class="f">Instructor (optional)<select id="ev-mgr" dir="auto"><option value="">Default: the part's instructors, or its Chief of Section</option>${(dr.mgr&&!names.includes(dr.mgr)?[dr.mgr,...names]:names).map(n=>`<option value="${esc(n)}" ${n===dr.mgr?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`}
     </div>
     ${full?`<div class="groupbox"><span class="small muted"><b>Content</b></span>
@@ -4509,7 +4513,7 @@ document.addEventListener('submit',e=>{
     const i=S.plan.events.findIndex(x=>x.id===ev.id);
     if(i>=0&&S.plan.events[i].src)ev.src=S.plan.events[i].src;
     if(i>=0)S.plan.events[i]=ev;else S.plan.events.push(ev);
-    ui.evDraft=null;ui.sel=ev.date;commit();
+    ui.evDraft=null;ui.sel=ev.date;try{assignAssistants(Math.random)}catch(x){}commit();
   }
 });
 
