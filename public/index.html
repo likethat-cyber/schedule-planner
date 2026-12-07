@@ -412,7 +412,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 65. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 66. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2433,7 +2433,13 @@ function suggestPlanCore(opt){
   const missedBy={};
   S.plan.events.forEach(m=>{if(m.type==='rehearsal'&&m.time&&(!m.sug||frozenDate(m.date)))eventConflicts(m).forEach(p=>resolveIds(m).forEach(id=>{const o=missedBy[id]=missedBy[id]||{};o[p.id]=(o[p.id]||0)+1}))});
   const repeats=(x,r)=>{const mb=missedBy[x.s.id];if(!mb||!r.cf)return 0;let n=0;r.cf.forEach(id=>{if(mb[id]>0)n++});return n};
-  const noteMissed=(x,r)=>{if(!r.cf||!r.cf.size)return;const o=missedBy[x.s.id]=missedBy[x.s.id]||{};r.cf.forEach(id=>{o[id]=(o[id]||0)+1})};
+  /* and who was there: everybody of a part with several rehearsals must make it to at least one of them */
+  const attBy={};
+  S.plan.events.forEach(m=>{if(m.type==='rehearsal'&&m.time&&(!m.sug||frozenDate(m.date))){const cf=new Set(eventConflicts(m).map(p=>p.id));eventParticipants(m).forEach(id=>{if(!cf.has(id))resolveIds(m).forEach(sid=>{const o=attBy[sid]=attBy[sid]||{};o[id]=(o[id]||0)+1})})}});
+  /* only when the person still has a free day with room for this piece: otherwise nothing can be done for them */
+  const canEver=(id,c)=>dates.some(d=>1-used[d]>=(c||0)-0.001&&!unavailable([id],d,start0,start0+L,false).length);
+  const needsAtt=(x,r)=>{const mb=missedBy[x.s.id];if(!mb||!r.cf)return false;const ab=attBy[x.s.id]||{};for(const id of r.cf)if(mb[id]>0&&!(ab[id]>0)&&canEver(id,x.c))return true;return false};
+  const noteMissed=(x,r)=>{const o=missedBy[x.s.id]=missedBy[x.s.id]||{},a=attBy[x.s.id]=attBy[x.s.id]||{};(r.cf||[]).forEach(id=>{o[id]=(o[id]||0)+1});(r.ps||[]).forEach(id=>{if(!r.cf||!r.cf.has(id))a[id]=(a[id]||0)+1})};
   const actR=s=>{const ids=s.isGroup&&s.ids?s.ids:[s.id];return Math.min(...ids.map(id=>{const i=actList.indexOf(amap[id]);return i<0?0:i}))};
   const psMemo=new Map();
   const psOf=(x,len)=>{const k=x.s.id+'|'+x.t+'|'+len;let v=psMemo.get(k);if(!v){v=pset(x,len);psMemo.set(k,v)}return v};
@@ -2447,7 +2453,7 @@ function suggestPlanCore(opt){
     const ib=cnt(t.inst),rb=cnt(t.reg),sb=cnt(t.sec),main=t.inst.size+t.reg.size,n=main+t.sec.size;
     const wden=t.reg.size+0.3*t.sec.size,wfrac=wden?(rb+0.3*sb)/wden:0;
     const dead=ib>0||(wden&&wfrac>MAXOUT)||(n>0&&cf.size>=n);
-    return {ib,bad:ib+rb+sb,n,frac:wfrac,dead,cf}};
+    return {ib,bad:ib+rb+sb,n,frac:wfrac,dead,cf,ps:eventParticipants(ev)}};
   /* the best day for one piece, or for two pieces worked on together at the same time */
   const memo=new Map(),sizeMemo=new Map();
   const sizeOf=s=>{if(!sizeMemo.has(s.id))sizeMemo.set(s.id,size(s));return sizeMemo.get(s.id)};
@@ -2468,7 +2474,7 @@ function suggestPlanCore(opt){
         if(r.dead)dead=true;
         cost+=r.frac*10000;
         const td=typeDates[x.s.id];if(td&&x.t){const rk=WORK_ORDER.indexOf(x.t);WORK_ORDER.forEach((w2,k2)=>{const a=td[w2];if(!a||!a.length)return;if((k2<rk&&maxD(a)>d)||(k2>rk&&minD(a)<=d)){if(orderStrict)dead=true;else cost+=300}})}
-        cost+=2000*repeats(x,r);
+        cost+=2000*repeats(x,r);if(needsAtt(x,r))dead=true; /* somebody who missed a rehearsal of this part must be at the next one */
         const mine=partDates[x.s.id]||[],gap=mine.length?Math.min(...mine.map(m=>Math.abs(diffDays(m,d)))):99;
         if(gap===0)cost-=60;else if(gap<3)cost-=20;
         evs.push({ev,r});
@@ -2505,7 +2511,7 @@ function suggestPlanCore(opt){
       if([...eventParticipants(ev)].some(id=>mp.has(id)))continue;
       {const td=typeDates[q.s.id];if(td&&q.t){const rk=WORK_ORDER.indexOf(q.t);let bad=false;WORK_ORDER.forEach((w2,k2)=>{const a=td[w2];if(!a||!a.length)return;if(k2<rk&&maxD(a)>M.date)bad=true;if(k2>rk&&minD(a)<M.date)bad=true});if(bad)continue}}
       if(blocked(q))continue;
-      const r=sc1(ev);if(r.dead||(!relaxed&&r.bad>0))continue;
+      const r=sc1(ev);if(r.dead||(!relaxed&&r.bad>0)||needsAtt(q,r))continue;
       const sz=pset(q,len).size;/* the smallest share of missing people first, then the bigger part */
       const fk=r.frac+0.25*repeats(q,r);
       if(!pb||fk<pb.f-1e-9||(Math.abs(fk-pb.f)<=1e-9&&sz>pb.sz)){pb={sz,f:fk,ev,len,q,r};pick=k}
