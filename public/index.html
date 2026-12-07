@@ -409,7 +409,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 61. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 62. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -4191,7 +4191,7 @@ document.addEventListener('click',e=>{
     case 'grp-del':{{const g0=(S.plan.groups||[]).find(g=>g.id===d.g);if(!g0||!canGroupIds(g0.ids))break}S.plan.groups=(S.plan.groups||[]).filter(g=>g.id!==d.g);commit();break}
     case 'grp-rm':{const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g||!canGroupIds(g.ids))break;g.ids=g.ids.filter(x=>x!==d.id);if(g.ids.length<2)S.plan.groups=S.plan.groups.filter(x=>x!==g);commit();break}
     case 'grp-mode':{const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g||!canGroupIds(g.ids))break;g.mode=d.m||'';if(g.mode==='own'&&(g.own===undefined||g.own===''))g.own=groupLongest(g);commit();break}
-    case 'grp-own-step':{const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g||!canGroupIds(g.ids))break;g.mode='own';g.own=Math.max(0,Math.min(99,roundQ(groupUnits(g)+(+d.d||0))));commit();break}
+    case 'grp-own-step':{const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g||!canGroupIds(g.ids))break;g.mode='own';{const hr=S.plan.allocBy==='hours',st=(+d.d||0)*(hr?60/rehLen():1);g.own=Math.max(0,Math.min(99,Math.round((groupUnits(g)+st)*1e6)/1e6))}commit();break}
     case 'venue-add':{if(!isProducer()||!ui.edit.frame)break;const i=$('#venue-new'),nm=i?i.value.trim():'';if(!nm)break;const c=S.plan.dbl;c.venues=c.venues||[];if(!c.venues.some(v=>v.name.toLowerCase()===nm.toLowerCase())){const v={id:uid('v'),name:nm,double:true};c.venues.push(v);if(!c.venue)c.venue=v.id}render();break}
     case 'venue-del':{if(!isProducer()||!ui.edit.frame)break;const c=S.plan.dbl;c.venues=(c.venues||[]).filter(v=>v.id!==d.id);if(c.venue===d.id)c.venue='';render();break}
     case 'frame-toggle':ui.frameOpen=!frameOpen();render();break
@@ -4490,7 +4490,7 @@ document.addEventListener('change',e=>{
     sec.cof=el.value;if(el.value)sec.cofName='';else sec.cofName='';
     commit();return}
   if(a==='grp-own'||a==='grp-name'){const g=(S.plan.groups||[]).find(x=>x.id===el.dataset.g);if(!g||!canGroupIds(g.ids)){render();return}
-    if(a==='grp-name'){g.name=el.value.trim();if(!g.name)delete g.name}else{g.mode='own';const v=String(el.value).trim()===''?0:+el.value;g.own=Math.max(0,Math.min(99,roundQ((S.plan.allocBy==='hours'?v*60/rehLen():v))))}
+    if(a==='grp-name'){g.name=el.value.trim();if(!g.name)delete g.name}else{g.mode='own';const v=String(el.value).trim()===''?0:+el.value;g.own=Math.max(0,Math.min(99,Math.round((S.plan.allocBy==='hours'?v*60/rehLen():roundQ(v))*1e6)/1e6))}
     commit();return}
   if(a==='limkind'||a==='limallday'||a==='limscope'){
     readLimForm();
