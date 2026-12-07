@@ -412,7 +412,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 67. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 68. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1507,7 +1507,7 @@ async function connectCloud(){
 async function initStore(){
   const timer=setTimeout(()=>{ui.status='Still connecting to the shared store…';setSync()},10000);
   try{db=window.claude&&window.claude.use?await window.claude.use('db'):null}catch(e){db=null}
-  if(!db){const c=await connectCloud();if(c){db=c;await uploadLocal(c);c.onState=(st)=>{ui.status=st==='live'?'Shared · live':'Offline: retrying…';setSync()}}}
+  if(!db){const c=await connectCloud();if(c){db=c;ui.cloud=true;await uploadLocal(c);c.onState=(st)=>{ui.status=st==='live'?'Shared · live':'Offline: retrying…';setSync()}}}
   if(!db){
     clearTimeout(timer);lsLoad();ui.status=ui.cloudMsg||'Saved in this browser only';
     if(ui.prod&&!S.prods[ui.prod])ui.prod='';
@@ -2115,7 +2115,7 @@ function viewPeople(){
     ${list.length?`<div class="people">${list.map(p=>`<div class="person"><b dir="auto">${esc(p.name)}</b>
       <div class="chips">${posOf(p).map(x=>`<span class="chip ${isProd(x)?'acc':''}" dir="auto">${esc(x)}</span>`).join('')}</div>
       <div class="contact">${esc(p.phone)}<br>${esc(p.email)}</div>
-      <div class="small muted">${(p.limits||[]).length} schedule limitation${(p.limits||[]).length===1?'':'s'}</div>
+      <div class="small muted">${(p.limits||[]).length} schedule limitation${(p.limits||[]).length===1?'':'s'}</div>${calChipHTML(p)?`<div class="chips">${calChipHTML(p)}</div>`:''}
       <div class="row"><button class="btn sm" data-act="view-avail" data-id="${p.id}">Availability</button>
       ${canEditPerson(p)?`<button class="btn pri sm" data-act="edit-person" data-id="${p.id}">✎ Edit</button>
       ${isProducer()&&p.id!==ui.me?(ui.confirm===p.id?`<button class="btn sm danger" data-act="del-person" data-id="${p.id}">Confirm remove</button><button class="btn sm" data-act="no-confirm">Keep</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${p.id}">Remove</button>`):''}`:''}</div></div>`).join('')}</div>`
@@ -2756,12 +2756,57 @@ function downloadICS(mine){
   }catch(err){ui.calMsg='This view blocked the download. Use the Add to Google Calendar link on each event, or open the planner in its own browser tab.'}
   return r;
 }
+/* ---------- ככהלנדר: a calendar link for each person, served from the published schedule, so their calendar follows the plan ---------- */
+const CAL_NAME='ככהלנדר';
+const calTz=()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Jerusalem'}catch(e){return 'Asia/Jerusalem'}};
+const newCalToken=()=>{const a=new Uint8Array(18);crypto.getRandomValues(a);return btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const calUrl=p=>p&&p.cal&&ui.prod?`${location.origin}/api/cal/${encodeURIComponent(ui.prod)}/${p.cal}.ics`:'';
+const webcal=u=>u.replace(/^https?:/,'webcal:');
+/* a new link replaces the old one: the old link then gives an empty calendar */
+async function makeCalLink(){
+  const p=me();if(!p)return;
+  const q=clone(p);q.cal=newCalToken();
+  ui.calMsg=await savePerson(q)?(p.cal?'A new link is ready. The old one no longer shows any events: subscribe again with this one.':''):'Could not save the link. Try again.';
+  render();
+}
+async function copyCalLink(){
+  const u=calUrl(me());if(!u)return;
+  try{await navigator.clipboard.writeText(u);ui.calMsg='The link is copied.'}catch(e){ui.calMsg='Copy did not work here. Select the link and copy it: '+u}
+  render();
+}
+/* when each member's link was last read by their calendar app: producers see who subscribed */
+function loadCalStatus(){
+  if(!ui.cloud||!ui.prod||ui.calStat&&ui.calStat.prod===ui.prod&&Date.now()-ui.calStat.t<60000)return;
+  const prod=ui.prod;ui.calStat={prod,t:Date.now(),s:(ui.calStat&&ui.calStat.prod===prod)?ui.calStat.s:{}};
+  fetch('/api/cal-status/'+encodeURIComponent(prod),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(b=>{if(b&&b.status&&ui.prod===prod){ui.calStat={prod,t:Date.now(),s:b.status};refresh()}}).catch(()=>{});
+}
+function calChipHTML(p){
+  if(!ui.cloud||!isProducer())return '';
+  loadCalStatus();
+  const t=ui.calStat&&ui.calStat.s[p.id];
+  if(!p.cal||!t)return `<span class="chip" title="${esc(p.cal?'Has a link, but no calendar app has read it yet':'Has not made a calendar link yet')}">${CAL_NAME}: not subscribed</span>`;
+  const h=(Date.now()-t)/36e5,ago=h<1?'within the hour':h<48?Math.round(h)+'h ago':Math.round(h/24)+' days ago';
+  return `<span class="chip ok" title="Their calendar app last read the link ${esc(ago)}">${CAL_NAME} ✓ ${esc(ago)}</span>`;
+}
+function calLinkHTML(){
+  const p=me();if(!p)return '';
+  if(!ui.cloud)return `<p class="small muted">${CAL_NAME} links work on the shared website only.</p>`;
+  const u=calUrl(p);
+  if(!u)return `<div class="row"><button class="btn pri" data-act="cal-token">Get my ${CAL_NAME} link</button></div>
+    <p class="small muted">One link with your events of the published schedule. Add it once to Google, Apple or Outlook calendar, and changes appear there by themselves.</p>`;
+  return `<div class="row"><a class="btn pri" href="${esc('https://calendar.google.com/calendar/r?cid='+encodeURIComponent(webcal(u)))}" target="_blank" rel="noopener">Add to Google Calendar</a>
+      <a class="btn" href="${esc(webcal(u))}">Apple / Outlook</a><button class="btn" data-act="cal-copy">Copy link</button><button class="btn sm" data-act="cal-renew" title="The old link stops showing events">Make a new link</button></div>
+    <input type="text" readonly value="${esc(u)}" aria-label="My ${CAL_NAME} link" style="width:100%;font-size:12px" onfocus="this.select()">
+    <p class="small muted">Shows the events you are required for, as last published. Updates arrive by themselves: Google Calendar can take up to a day, Apple and Outlook about an hour. On a phone, add it once at calendar.google.com on a computer, and it then appears in the Google Calendar app. Anyone with this link can see your schedule; if it was shared by mistake, make a new link.</p>`;
+}
 function gcalCard(){
   const mine=calEvents(true).length,all=calEvents(false).length;
-  return `<div class="card"><div><h2>Add to Google Calendar</h2><p class="muted small">Download a calendar file and import it into Google Calendar, or add events one at a time with the link on each event in the day panel.</p></div>
-    <div class="row"><button class="btn pri" data-act="export-ics" data-m="1" ${mine?'':'disabled'}>Only my events (${mine})</button><button class="btn" data-act="export-ics" data-m="0" ${all?'':'disabled'}>The whole plan (${all})</button></div>
+  return `<div class="card"><div><h2 dir="auto">${CAL_NAME}</h2><p class="muted small">Your rehearsals in your own calendar, kept up to date.</p></div>
+    ${calLinkHTML()}
     ${ui.calMsg?`<div class="note small" role="status">${esc(ui.calMsg)}</div>`:''}
-    <p class="small muted">My events are the ones marked ★, where you are required. In Google Calendar: Settings, Import &amp; export, Import, choose the file and the calendar. Times are used as they are shown here.</p></div>`;
+    <details><summary class="small">Download a copy instead (does not update)</summary>
+    <div class="row" style="margin-top:8px"><button class="btn" data-act="export-ics" data-m="1" ${mine?'':'disabled'}>Only my events (${mine})</button><button class="btn" data-act="export-ics" data-m="0" ${all?'':'disabled'}>The whole plan (${all})</button></div>
+    <p class="small muted">My events are the ones marked ★, where you are required. In Google Calendar: Settings, Import &amp; export, Import, choose the file and the calendar. Times are used as they are shown here.</p></details></div>`;
 }
 /* the first rehearsal on the calendar that names a part */
 function firstEventOf(id){
@@ -3941,7 +3986,7 @@ function publish(sp){
   if(sp==='cast'?!isProducer():!orchProducer())return;
   const m=me();S.plan.pub=S.plan.pub||{};
   if(sp==='orch'){S.plan.orch.events.forEach(e=>{delete e.sug});S.plan.orch.sugg=null;released.add('orch')}
-  S.plan.pub[sp]={at:new Date().toISOString(),by:m?m.name:'',events:pubEvents(sp)};
+  S.plan.pub[sp]={at:new Date().toISOString(),by:m?m.name:'',tz:calTz(),events:pubEvents(sp)};
   released.add('pub');ui.savedMsg='';commit();
 }
 function myGroup(){const m=me();if(!m||isProducer())return 'cast';const l=myPosL(),orchPos=x=>ORCH_POS.includes(x)||instList().some(i=>i.toLowerCase()===x.toLowerCase()),castish=posOf(m).some(x=>!orchPos(x));return (l.includes('conductor')||l.includes('orchestra producer')||isMusician(m))&&!castish?'orch':'cast'}
@@ -3977,11 +4022,11 @@ function tabCalendar(){
   return `<div class="card"><div class="row between"><div><h2>Calendar</h2><p class="muted small">The latest published schedule of the production. Choose which schedules to show.</p></div>
     <div class="row">${isProducer()?`<button class="btn pri" data-act="o-publish" data-sp="cast">Publish cast schedule</button>`:''}${orchProducer()?`<button class="btn pri" data-act="o-publish" data-sp="orch">Publish orchestra schedule</button>`:''}</div></div>
     <div class="row" style="gap:16px;flex-wrap:wrap">${lay('cast','Cast')}${lay('orch','Orchestra')}${lay('uni','Unified events')}${lay('lim',mg?'Limitations of members':'My limitations')}</div>
-    <p class="small muted">Cast: ${orchPubLine('cast')} · Orchestra: ${orchPubLine('orch')}</p>
+    <p class="small muted">Cast: ${orchPubLine('cast')} · Orchestra: ${orchPubLine('orch')}${(isProducer()||orchProducer())&&ui.cloud?` · Publishing also updates everybody's ${CAL_NAME} (their own calendar app) within a day.`:''}</p>
     ${nothing?`<div class="note warn">Nothing is published yet. ${isProducer()||orchProducer()?'Press Publish when the plan is ready, so that everybody sees it here.':'The producers publish the schedule here when it is ready.'}</div>`:''}</div>
     <div class="grid2">    <div class="card" id="pubList"><div class="row between"><h2>${sel?esc(fmtDate(sel,{weekday:'long',day:'numeric',month:'long'})):'Coming up'}</h2>${sel?`<button class="btn sm" data-act="o-pall">Show all coming up</button>`:''}</div>
       ${rows||`<div class="empty"><b>No events</b><span class="muted small">${sel?'Nothing is published for this day.':'No published events are coming up in the chosen schedules.'}</span></div>`}</div>
-    <div class="card" id="pubCal"><div data-keep>${calendarHTML('pub',pubCfg())}</div><div class="legend small muted">${periodLegend()}${Object.keys(EVT).map(k=>`<span class="chip t-${k}">${EVT[k].name}</span>`).join('')}<span class="chip t-orch">Orchestra</span><span class="chip t-uni">⊕ Unified</span>${L.lim?`<span>Limitations: ${heatKey()}</span>`:''}<span>★ you are needed</span></div></div></div>`;
+    <div class="card" id="pubCal"><div data-keep>${calendarHTML('pub',pubCfg())}</div><div class="legend small muted">${periodLegend()}${Object.keys(EVT).map(k=>`<span class="chip t-${k}">${EVT[k].name}</span>`).join('')}<span class="chip t-orch">Orchestra</span><span class="chip t-uni">⊕ Unified</span>${L.lim?`<span>Limitations: ${heatKey()}</span>`:''}<span>★ you are needed</span></div></div></div>${gcalCard()}`;
 }
 
 /* ---------------- actions ---------------- */
@@ -4254,6 +4299,8 @@ document.addEventListener('click',e=>{
       else if(isProducer()){ui.sel=d.d;ui.confirm=null;ui.evDraft=newEventDraft(d.d,`${pad(h)}:00`);render()}
       break}
     case 'export-ics':downloadICS(d.m==='1');render();break;
+    case 'cal-token':case 'cal-renew':makeCalLink();break;
+    case 'cal-copy':copyCalLink();break;
     case 'grp-undraft':ui.grpDraft=(ui.grpDraft||[]).filter(x=>x!==d.id);render();break
     case 'grp-create':{const ids=(ui.grpDraft||[]).filter(id=>scenes().some(s=>s.id===id&&!groupOfPart(id)));if(ids.length<2||!canGroupIds(ids))break;S.plan.groups=S.plan.groups||[];S.plan.groups.push({id:uid('g'),ids,mode:''});ui.grpDraft=[];commit();break}
     case 'grp-del':{{const g0=(S.plan.groups||[]).find(g=>g.id===d.g);if(!g0||!canGroupIds(g0.ids))break}S.plan.groups=(S.plan.groups||[]).filter(g=>g.id!==d.g);commit();break}
