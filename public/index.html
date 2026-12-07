@@ -412,7 +412,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 64. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 65. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2347,7 +2347,9 @@ function planScore(){
     for(let i=0;i<a.length;i++)for(let j=i+1;j<a.length;j++){const x=a[i],y=a[j];if(x.work&&y.work&&x.work!==y.work){const dx=WORK_ORDER.indexOf(x.work),dy=WORK_ORDER.indexOf(y.work);if((dx<dy&&x.date>y.date)||(dx>dy&&x.date<y.date))viol++}}
     const days={};a.forEach(e=>{days[e.date]=(days[e.date]||0)+1});viol+=Object.values(days).filter(n=>n>1).length*0.5;
   });
-  return Math.round((leftU*1000+miss*100+viol*3+(g.conflicts||0)*2+(g.instConflicts||0)*20)*1000)/1000;
+  /* somebody who misses several rehearsals of the same part */
+  let rep=0;Object.values(byPart).forEach(a=>{const c={};a.forEach(ev=>eventConflicts(ev).forEach(p=>{c[p.id]=(c[p.id]||0)+1}));Object.values(c).forEach(n=>{if(n>1)rep+=n-1})});
+  return Math.round((leftU*1000+miss*100+viol*3+rep*4+(g.conflicts||0)*2+(g.instConflicts||0)*20)*1000)/1000;
 }
 function assignAssistants(rnd){
   /* every rehearsal gets a directing assistant who is free then. The same assistant keeps coming to the same part, and the load is kept even between the assistants, relative to the days each of them can come */
@@ -2422,6 +2424,16 @@ function suggestPlanCore(opt){
   S.plan.events.forEach(m=>{if(m.type==='rehearsal'&&!m.sug&&m.work&&m.mode==='pick')(m.ids||[]).forEach(id=>{const td=typeDates[id]=typeDates[id]||{};(td[m.work]=td[m.work]||[]).push(m.date)})});
   /* acts are worked in order: a later act only when nothing of an earlier one can be placed */
   const actList=planActs(S.plan),amap=actMap(S.plan);let allowEarly=false;
+  /* the order of work in a part is vocal, choreo, acting: a piece waits while an earlier kind of work of its part still waits, and is never put before one that is placed. Only what cannot be placed any other way is allowed to break it (last pass). */
+  const maxD=a=>a.reduce((x,y)=>x>y?x:y),minD=a=>a.reduce((x,y)=>x<y?x:y); /* the dates are text: Math.max would give NaN */
+  let orderStrict=true;
+  const wIdx=t=>t?WORK_ORDER.indexOf(t):-1;
+  const blocked=q=>orderStrict&&q.t&&queue.some(p=>p.s.id===q.s.id&&p.t&&wIdx(p.t)<wIdx(q.t));
+  /* who missed which part's rehearsals so far: somebody who missed one rehearsal of a part must be there for another one, supporting roles included */
+  const missedBy={};
+  S.plan.events.forEach(m=>{if(m.type==='rehearsal'&&m.time&&(!m.sug||frozenDate(m.date)))eventConflicts(m).forEach(p=>resolveIds(m).forEach(id=>{const o=missedBy[id]=missedBy[id]||{};o[p.id]=(o[p.id]||0)+1}))});
+  const repeats=(x,r)=>{const mb=missedBy[x.s.id];if(!mb||!r.cf)return 0;let n=0;r.cf.forEach(id=>{if(mb[id]>0)n++});return n};
+  const noteMissed=(x,r)=>{if(!r.cf||!r.cf.size)return;const o=missedBy[x.s.id]=missedBy[x.s.id]||{};r.cf.forEach(id=>{o[id]=(o[id]||0)+1})};
   const actR=s=>{const ids=s.isGroup&&s.ids?s.ids:[s.id];return Math.min(...ids.map(id=>{const i=actList.indexOf(amap[id]);return i<0?0:i}))};
   const psMemo=new Map();
   const psOf=(x,len)=>{const k=x.s.id+'|'+x.t+'|'+len;let v=psMemo.get(k);if(!v){v=pset(x,len);psMemo.set(k,v)}return v};
@@ -2435,12 +2447,13 @@ function suggestPlanCore(opt){
     const ib=cnt(t.inst),rb=cnt(t.reg),sb=cnt(t.sec),main=t.inst.size+t.reg.size,n=main+t.sec.size;
     const wden=t.reg.size+0.3*t.sec.size,wfrac=wden?(rb+0.3*sb)/wden:0;
     const dead=ib>0||(wden&&wfrac>MAXOUT)||(n>0&&cf.size>=n);
-    return {ib,bad:ib+rb+sb,n,frac:wfrac,dead}};
+    return {ib,bad:ib+rb+sb,n,frac:wfrac,dead,cf}};
   /* the best day for one piece, or for two pieces worked on together at the same time */
   const memo=new Map(),sizeMemo=new Map();
   const sizeOf=s=>{if(!sizeMemo.has(s.id))sizeMemo.set(s.id,size(s));return sizeMemo.get(s.id)};
   const rOf=(x,d,t,len,ev)=>{const k=x.s.id+'|'+x.t+'|'+d+'|'+t+'|'+len;let r=memo.get(k);if(!r){r=sc1(ev);memo.set(k,r)}return r};
   function best(items){
+    if(items.some(blocked))return null;
     const c=Math.max(items[0].c,MINLEN/L),len=lenOf(c);let bst=null;
     dates.forEach((d,i)=>{
       if(1-used[d]<c-0.001)return;
@@ -2454,7 +2467,8 @@ function suggestPlanCore(opt){
         /* a rehearsal where everybody it needs is unavailable is never planned */
         if(r.dead)dead=true;
         cost+=r.frac*10000;
-        const td=typeDates[x.s.id];if(td&&x.t){const rk=WORK_ORDER.indexOf(x.t);WORK_ORDER.forEach((w2,k2)=>{const a=td[w2];if(!a||!a.length)return;if(k2<rk&&Math.max(...a)>d)cost+=300;if(k2>rk&&Math.min(...a)<d)cost+=300})}
+        const td=typeDates[x.s.id];if(td&&x.t){const rk=WORK_ORDER.indexOf(x.t);WORK_ORDER.forEach((w2,k2)=>{const a=td[w2];if(!a||!a.length)return;if((k2<rk&&maxD(a)>d)||(k2>rk&&minD(a)<=d)){if(orderStrict)dead=true;else cost+=300}})}
+        cost+=2000*repeats(x,r);
         const mine=partDates[x.s.id]||[],gap=mine.length?Math.min(...mine.map(m=>Math.abs(diffDays(m,d)))):99;
         if(gap===0)cost-=60;else if(gap<3)cost-=20;
         evs.push({ev,r});
@@ -2472,7 +2486,7 @@ function suggestPlanCore(opt){
     b.evs.forEach(({ev,r},k)=>{
       const e={...ev,id:uid('e'),loc:venue,from:'',to:'',sec:'',sug:true,src:b.d};if(dbl)e.dbl=dbl;
       S.plan.events.push(e);made++;if(r.bad)conflicts++;if(r.ib)instC++;
-      const x=b.items[k];if((x.s.third||[]).length)coreN[x.s.id]=(coreN[x.s.id]||0)+1;(partDates[x.s.id]=partDates[x.s.id]||[]).push(b.d);if(x.t){const td=typeDates[x.s.id]=typeDates[x.s.id]||{};(td[x.t]=td[x.t]||[]).push(b.d)}lastIdx[x.s.id]=Math.max(lastIdx[x.s.id]||0,b.i);gotBy[x.s.id]=(gotBy[x.s.id]||0)+b.c;
+      const x=b.items[k];noteMissed(x,r);if((x.s.third||[]).length)coreN[x.s.id]=(coreN[x.s.id]||0)+1;(partDates[x.s.id]=partDates[x.s.id]||[]).push(b.d);if(x.t){const td=typeDates[x.s.id]=typeDates[x.s.id]||{};(td[x.t]=td[x.t]||[]).push(b.d)}lastIdx[x.s.id]=Math.max(lastIdx[x.s.id]||0,b.i);gotBy[x.s.id]=(gotBy[x.s.id]||0)+b.c;
     });
     const dpp=dayPeople[b.d]=dayPeople[b.d]||{};b.items.forEach(x=>psOf(x,b.len).forEach(id=>{dpp[id]=(dpp[id]||0)+b.len}));
     used[b.d]+=b.c;next[b.d]+=b.len+(cnt[b.d]?0:WARM);cnt[b.d]=(cnt[b.d]||0)+1;
@@ -2489,13 +2503,15 @@ function suggestPlanCore(opt){
       const len=Math.min(lenOf(q.c),Math.floor(mlen/5)*5);if(len<MINLEN)continue;
       const ev=mk(q,M.date,M.time,len);
       if([...eventParticipants(ev)].some(id=>mp.has(id)))continue;
-      {const td=typeDates[q.s.id];if(td&&q.t){const rk=WORK_ORDER.indexOf(q.t);let bad=false;WORK_ORDER.forEach((w2,k2)=>{const a=td[w2];if(!a||!a.length)return;if(k2<rk&&Math.max(...a)>M.date)bad=true;if(k2>rk&&Math.min(...a)<M.date)bad=true});if(bad)continue}}
+      {const td=typeDates[q.s.id];if(td&&q.t){const rk=WORK_ORDER.indexOf(q.t);let bad=false;WORK_ORDER.forEach((w2,k2)=>{const a=td[w2];if(!a||!a.length)return;if(k2<rk&&maxD(a)>M.date)bad=true;if(k2>rk&&minD(a)<M.date)bad=true});if(bad)continue}}
+      if(blocked(q))continue;
       const r=sc1(ev);if(r.dead||(!relaxed&&r.bad>0))continue;
       const sz=pset(q,len).size;/* the smallest share of missing people first, then the bigger part */
-      if(!pb||r.frac<pb.f-1e-9||(Math.abs(r.frac-pb.f)<=1e-9&&sz>pb.sz)){pb={sz,f:r.frac,ev,len,q};pick=k}
+      const fk=r.frac+0.25*repeats(q,r);
+      if(!pb||fk<pb.f-1e-9||(Math.abs(fk-pb.f)<=1e-9&&sz>pb.sz)){pb={sz,f:fk,ev,len,q,r};pick=k}
     }
     if(pick<0)return false;
-    const {ev,len,q}=pb,c=len/L,dbl=M.dbl||uid('d');
+    const {ev,len,q}=pb,c=len/L,dbl=M.dbl||uid('d');noteMissed(q,pb.r);
     if(!M.dbl){M.dbl=dbl;if(!M.sug)M.dblAuto=true}
     S.plan.events.push({...ev,id:uid('e'),loc:M.loc||venue,from:'',to:'',sec:'',sug:true,src:M.date,dbl,par:true});made++;
     if((q.s.third||[]).length)coreN[q.s.id]=(coreN[q.s.id]||0)+1;
@@ -2604,6 +2620,8 @@ function suggestPlanCore(opt){
       for(let k=0;k<queue.length;k++){const A=queue[k];if(actR(A.s)===0)continue;const b=best([A]);if(b){put(b);queue.splice(k,1);k--}}
       splitPass();smallPass();allowEarly=false}
   }
+  /* what could not be placed in order, in any way, is better placed out of order than not at all */
+  if(queue.length&&dates.some(d=>(1-used[d])*L>=MINLEN-0.01)){orderStrict=false;MAXOUT=0.9;memo.clear();lowFirst();splitPass();smallPass();orderStrict=true}
   MAXOUT=0.25;memo.clear();
   /* what is still waiting goes beside the parts that were rehearsed alone, wherever nobody of the two is needed in both */
   if(anyDbl&&queue.length){
