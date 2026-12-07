@@ -409,7 +409,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 62. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 63. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1706,6 +1706,7 @@ const groupOfPart=id=>groups().find(g=>g.ids.includes(id));
 const unitsById=id=>{const s=scenes().find(x=>x.id===id);return s?unitsOf(s):0};
 const groupSum=g=>g.ids.reduce((a,i)=>a+unitsById(i),0);
 const groupLongest=g=>Math.max(0,...g.ids.map(unitsById));
+const groupHours=g=>allocBy(scenes().find(s=>s.id===(g.ids||[])[0]))==='hours';
 const groupUnits=(g,squeeze)=>g.mode==='own'?(g.own===undefined||g.own===''?groupLongest(g):Math.max(0,+g.own||0)):g.mode==='longest'||(squeeze&&g.mode!=='sum')?groupLongest(g):groupSum(g);
 /* the group an event works on: all of its parts, nothing else */
 const groupOfEvent=ev=>{if(!ev||ev.mode==='full'||ev.mode==='tbd'||ev.mode==='section')return null;const ids=resolveIds(ev);if(ids.length<2)return null;return groups().find(g=>g.ids.length===ids.length&&g.ids.every(i=>ids.includes(i)))||null};
@@ -2261,7 +2262,7 @@ function tabCast(){
 /* attendance hierarchy: the instructor is a must, the roles are required, and the roles marked here are needed for only a third of the part's time */
 function thirdHTML(s){
   const th=s.third||[],roles=s.parts||[],ed=!!(ui.edit&&ui.edit.parts)&&isProducer();
-  const tip='A supporting role is needed for the main part of the work, not for all of it: they come to about a third of this part’s rehearsals and can attend another event the rest of the time.';
+  const tip='A supporting role joins the main cast for part of the work. The rehearsal can go on without them, so their absence counts less, but they are kept free: they are never needed in two rooms at once.';
   if(!roles.length)return '';
   if(!ed)return th.length?`<div class="small muted" dir="auto" title="${esc(tip)}">Supporting: ${esc(th.join(', '))}</div>`:'';
   return `<div class="small" style="margin-top:4px"><span class="muted">Importance · click to mark a role as supporting:</span> ${roles.map((r,k)=>`<button type="button" class="chip ${th.includes(r)?'':'ok'}" style="cursor:pointer" title="${esc(th.includes(r)?'Supporting role. '+tip:'Required role: needed in all of the part’s rehearsals. Click to mark as supporting.')}" data-act="third-toggle" data-id="${esc(s.id)}" data-r="${k}" aria-pressed="${th.includes(r)}" dir="auto">${esc(r)} · ${th.includes(r)?'supporting':'required'}</button>`).join(' ')}</div>`;
@@ -2411,7 +2412,7 @@ function suggestPlanCore(opt){
   const lenOf=c=>Math.max(MINLEN,Math.round(c*L/5)*5);
   const coreN={};
   /* a role needed for a third of the time is in one rehearsal of every three of its part */
-  const mk=(x,d,time,len)=>{const o={date:d,time,len,mode:'pick',ids:x.s.ids?x.s.ids.slice():[x.s.id],type:'rehearsal',mgr:'',work:x.t||''};if((x.s.third||[]).length&&(coreN[x.s.id]||0)%3!==0)o.core=false;return o};
+  const mk=(x,d,time,len)=>{const o={date:d,time,len,mode:'pick',ids:x.s.ids?x.s.ids.slice():[x.s.id],type:'rehearsal',mgr:'',work:x.t||''};return o};
   const pset=(x,len)=>new Set(eventParticipants(mk(x,dates[0],'',len)));
   const lastIdx={},partDates={},gotBy={},typeDates={},dayPeople={};
   /* what was added by hand is part of the order too (vocal before choreo before acting) */
@@ -2424,13 +2425,13 @@ function suggestPlanCore(opt){
   const left=[];let made=0,conflicts=0,instC=0;
   /* who a rehearsal needs, by priority: instructors are a must; regular characters next; character assistants are secondary */
   const tiersOf=ev=>{const inst=new Set(eventInstructors(ev).map(y=>y.p.id)),reg=new Set(),sec=new Set();
-    resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{if(ev.core===false&&(s.third||[]).includes(r))return;peopleFor(r).forEach(p=>reg.add(p.id));assistantsOf(r,ev.work).forEach(p=>sec.add(p.id))})});
+    resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{/* a supporting role joins part of the work: its absence counts less, but the person is still reserved */peopleFor(r).forEach(p=>((s.third||[]).includes(r)?sec:reg).add(p.id));assistantsOf(r,ev.work).forEach(p=>sec.add(p.id))})});
     inst.forEach(i=>{reg.delete(i);sec.delete(i)});reg.forEach(i=>sec.delete(i));return {inst,reg,sec}};
   let MAXOUT=0.25; /* more than this share of the participants (instructors not counted: they are a must) unavailable: do not plan it */
   const sc1=ev=>{const cf=new Set(eventConflicts(ev).map(p=>p.id)),t=tiersOf(ev),cnt=a=>[...a].filter(i=>cf.has(i)).length;
     const ib=cnt(t.inst),rb=cnt(t.reg),sb=cnt(t.sec),main=t.inst.size+t.reg.size,n=main+t.sec.size;
     const wden=t.reg.size+0.3*t.sec.size,wfrac=wden?(rb+0.3*sb)/wden:0;
-    const dead=ib>0||((t.reg.size+t.sec.size)&&(rb+sb)/(t.reg.size+t.sec.size)>MAXOUT)||(n>0&&cf.size>=n);
+    const dead=ib>0||(wden&&wfrac>MAXOUT)||(n>0&&cf.size>=n);
     return {ib,bad:ib+rb+sb,n,frac:wfrac,dead}};
   /* the best day for one piece, or for two pieces worked on together at the same time */
   const memo=new Map(),sizeMemo=new Map();
@@ -3088,8 +3089,8 @@ function groupsCard(){
   const sc=scenes(),gs=groups(),dr=(ui.grpDraft||[]).filter(id=>sc.some(s=>s.id===id));
   const free=sc.filter(s=>!groupOfPart(s.id)&&!dr.includes(s.id)&&canGroupIds([s.id]));
   const nm=id=>{const s=sc.find(x=>x.id===id);return s?(s.title||sceneLabel(s)):''};
-  const hr=S.plan.allocBy==='hours',sh=v=>r2(hr?v*rehLen()/60:v),unit=hr?'hours':'rehearsals';
   const gh=gs.map(g=>{
+    const hr=groupHours(g),sh=v=>r2(hr?v*rehLen()/60:v),unit=hr?'hours':'rehearsals';
     const X=groupLongest(g),Y=groupSum(g),m=g.mode||'';
     const chips=g.ids.map(id=>`<span class="chip acc" dir="auto">${esc(nm(id))} · ${r2(unitsById(id))}<button type="button" class="chipx" data-act="grp-rm" data-g="${g.id}" data-id="${id}" aria-label="Remove ${esc(nm(id))} from the group">×</button></span>`).join('');
     const seg=`<div class="seg2" role="group" aria-label="The time of the group">${[['longest','Like the longest · '+sh(X),`Squeezed into ${r2(X)} rehearsals (${hrs(X)}), like the longest part`],['sum','Sum of the parts · '+sh(Y),`The sum of its parts: ${r2(Y)} rehearsals (${hrs(Y)})`],['own','Set a time','Choose the time of the whole group']].map(([v,t,tip])=>`<button type="button" class="${m===v?'on':''}" data-act="grp-mode" data-g="${g.id}" data-m="${v}" title="${esc(tip)}">${t}</button>`).join('')}</div>`;
@@ -4191,7 +4192,7 @@ document.addEventListener('click',e=>{
     case 'grp-del':{{const g0=(S.plan.groups||[]).find(g=>g.id===d.g);if(!g0||!canGroupIds(g0.ids))break}S.plan.groups=(S.plan.groups||[]).filter(g=>g.id!==d.g);commit();break}
     case 'grp-rm':{const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g||!canGroupIds(g.ids))break;g.ids=g.ids.filter(x=>x!==d.id);if(g.ids.length<2)S.plan.groups=S.plan.groups.filter(x=>x!==g);commit();break}
     case 'grp-mode':{const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g||!canGroupIds(g.ids))break;g.mode=d.m||'';if(g.mode==='own'&&(g.own===undefined||g.own===''))g.own=groupLongest(g);commit();break}
-    case 'grp-own-step':{const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g||!canGroupIds(g.ids))break;g.mode='own';{const hr=S.plan.allocBy==='hours',st=(+d.d||0)*(hr?60/rehLen():1);g.own=Math.max(0,Math.min(99,Math.round((groupUnits(g)+st)*1e6)/1e6))}commit();break}
+    case 'grp-own-step':{const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g||!canGroupIds(g.ids))break;g.mode='own';{const hr=groupHours(g),st=(+d.d||0)*(hr?60/rehLen():1);g.own=Math.max(0,Math.min(99,Math.round((groupUnits(g)+st)*1e6)/1e6))}commit();break}
     case 'venue-add':{if(!isProducer()||!ui.edit.frame)break;const i=$('#venue-new'),nm=i?i.value.trim():'';if(!nm)break;const c=S.plan.dbl;c.venues=c.venues||[];if(!c.venues.some(v=>v.name.toLowerCase()===nm.toLowerCase())){const v={id:uid('v'),name:nm,double:true};c.venues.push(v);if(!c.venue)c.venue=v.id}render();break}
     case 'venue-del':{if(!isProducer()||!ui.edit.frame)break;const c=S.plan.dbl;c.venues=(c.venues||[]).filter(v=>v.id!==d.id);if(c.venue===d.id)c.venue='';render();break}
     case 'frame-toggle':ui.frameOpen=!frameOpen();render();break
@@ -4490,7 +4491,7 @@ document.addEventListener('change',e=>{
     sec.cof=el.value;if(el.value)sec.cofName='';else sec.cofName='';
     commit();return}
   if(a==='grp-own'||a==='grp-name'){const g=(S.plan.groups||[]).find(x=>x.id===el.dataset.g);if(!g||!canGroupIds(g.ids)){render();return}
-    if(a==='grp-name'){g.name=el.value.trim();if(!g.name)delete g.name}else{g.mode='own';const v=String(el.value).trim()===''?0:+el.value;g.own=Math.max(0,Math.min(99,Math.round((S.plan.allocBy==='hours'?v*60/rehLen():roundQ(v))*1e6)/1e6))}
+    if(a==='grp-name'){g.name=el.value.trim();if(!g.name)delete g.name}else{g.mode='own';const v=String(el.value).trim()===''?0:+el.value;g.own=Math.max(0,Math.min(99,Math.round((groupHours(g)?v*60/rehLen():roundQ(v))*1e6)/1e6))}
     commit();return}
   if(a==='limkind'||a==='limallday'||a==='limscope'){
     readLimForm();
