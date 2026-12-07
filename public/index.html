@@ -412,7 +412,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 66. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 67. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2927,6 +2927,7 @@ function requiredOf(e){
     (s.parts||[]).forEach(r=>{if(e.core===false&&(s.third||[]).includes(r))return; /* supporting roles are not needed in this rehearsal */const ps=peopleFor(r);if(!ps.length){if(!out.roles.includes(r))out.roles.push(r)}else ps.forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:r})}});assistantsOf(r,e.work).forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:'Assistant · '+r})}})});
   });
   eventInstructors(e).forEach(x=>{if(!seen.has(x.p.id)){seen.add(x.p.id);out.people.push({p:x.p,role:x.role,staff:true})}});
+  (e.people||[]).forEach(id=>{const p=S.people[id];if(p&&!seen.has(id)){seen.add(id);out.people.push({p,role:'Chosen'})}});
   const off=new Set(eventConflicts(e).map(p=>p.id));
   out.people.forEach(x=>{x.off=off.has(x.p.id)});
   return out;
@@ -3038,6 +3039,7 @@ function readEvForm(){
   const ids=[...document.querySelectorAll('input[name=evids]:checked')].map(i=>i.value);
   const ev={id:dr.id||'',date:g('ev-date')||dr.date,type:full?g('ev-type'):(prev?prev.type:dr.type),mode,ids:full?(mode==='pick'?ids:[]):(prev?prev.ids:[]),from:'',to:'',sec:full?(mode==='section'?g('ev-sec'):''):(prev?prev.sec:''),time:g('ev-time')||S.plan.rehStart||'19:00',loc:g('ev-loc').trim(),mgr:g('ev-mgr').trim(),ad:g('ev-ad'),work:mode==='full'||mode==='tbd'?'':g('ev-work'),dpart:g('ev-dpart'),dwork:g('ev-dwork'),dloc:g('ev-dloc').trim()};
   {const nt=g('ev-note').trim();if(nt)ev.note=nt}
+  if(mode==='tbd'){const pp=(dr.people||[]).filter(id=>S.people[id]);if(pp.length)ev.people=[...new Set(pp)]}else if(!full&&prev&&prev.people)ev.people=prev.people.slice();
   if(prev&&prev.dbl)ev.dbl=prev.dbl;
   if(prev&&prev.brkLen){ev.brkAt=prev.brkAt;ev.brkLen=prev.brkLen}
   if(prev&&prev.wuLen)ev.wuLen=prev.wuLen;
@@ -3049,6 +3051,25 @@ function readEvForm(){
   if(full&&mode==='range'){ev.from=g('ev-from');ev.to=g('ev-to')}
   else if(!full&&prev){ev.from=prev.from||'';ev.to=prev.to||''}
   return ev;
+}
+/* a TBD rehearsal: who is required is chosen here, from the participants of parts or one by one */
+const partPeople=id=>eventParticipants({mode:'pick',ids:[id],work:'',type:'rehearsal',date:''});
+function tbdPeopleHTML(dr){
+  const ids=[...new Set((dr.people||[]).filter(id=>S.people[id]))];
+  if(!ids.length)return '<span class="small muted">No one chosen yet.</span>';
+  return ids.map(id=>`<span class="chip acc" dir="auto">${esc(S.people[id].name)}<button type="button" class="chipx" data-act="tbd-rm" data-id="${esc(id)}" aria-label="Remove ${esc(S.people[id].name)}">×</button></span>`).join('')+`<span class="small muted">${ids.length} ${ids.length===1?'person':'people'}</span>`;
+}
+function tbdBoxHTML(dr,sc){
+  const ppl=members().slice().sort((a,b)=>a.name.localeCompare(b.name)),have=new Set(dr.people||[]);
+  return `<div class="groupbox" id="evTbd" ${dr.mode==='tbd'?'':'hidden'} style="gap:8px"><span class="small muted"><b>Required participants</b> · choose who this rehearsal needs. Each person is listed once and can be removed.</span>
+    ${sc.length?`<details class="tbdpick"><summary class="btn sm">The same participants as in…</summary><div class="checks" id="evTbdParts">${sc.map(s=>`<label><input type="checkbox" name="tbdparts" value="${s.id}"><span dir="auto">${esc(sceneLabel(s))}</span></label>`).join('')}</div><div class="row"><button type="button" class="btn pri sm" data-act="tbd-add-parts">Add their participants</button></div></details>`:''}
+    <label class="f">Or add one person<select data-act="tbd-person" id="ev-tbd-person"><option value="">Add a person…</option>${ppl.filter(p=>!have.has(p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+    <div class="chips" id="evPeople">${tbdPeopleHTML(dr)}</div></div>`;
+}
+function tbdRefresh(){
+  const dr=ui.evDraft;if(!dr)return;const el=$('#evPeople');if(el)el.innerHTML=tbdPeopleHTML(dr);
+  const sel=$('#ev-tbd-person');if(sel){const have=new Set(dr.people||[]);sel.innerHTML='<option value="">Add a person…</option>'+members().slice().sort((a,b)=>a.name.localeCompare(b.name)).filter(p=>!have.has(p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}
+  updateConf();
 }
 function updateConf(){const el=$('#evConf');if(!el||!ui.evDraft||!$('#evForm'))return;try{el.innerHTML=confHTML(readEvForm())}catch(e){}}
 function newEventDraft(date,time){
@@ -3094,6 +3115,7 @@ function evForm(){
       ${sc.length?'':'<p class="small muted">Upload the script to choose individual scenes and songs.</p>'}
       <div class="formgrid" id="evSec" ${dr.mode==='section'?'':'hidden'}><label class="f">Section<select id="ev-sec"><option value="">Choose…</option>${sections().map(x=>`<option value="${x.id}" ${dr.sec===x.id?'selected':''}>${esc(x.name)} (${sectionScenes(x.id).length})</option>`).join('')}</select></label></div>
       <div class="checks" id="evPick" ${dr.mode==='pick'?'':'hidden'}>${sc.map(s=>`<label><input type="checkbox" name="evids" value="${s.id}" ${dr.ids.includes(s.id)?'checked':''}><span dir="auto">${esc(sceneLabel(s))}</span></label>`).join('')}</div>
+      ${tbdBoxHTML(dr,sc)}
       <div class="formgrid" id="evRange" ${dr.mode==='range'?'':'hidden'}>
         <label class="f">From<select id="ev-from">${sc.map(s=>`<option value="${s.id}" ${s.id===dr.from?'selected':''}>${esc(sceneLabel(s))}</option>`).join('')}</select></label>
         <label class="f">To<select id="ev-to">${sc.map(s=>`<option value="${s.id}" ${s.id===dr.to?'selected':''}>${esc(sceneLabel(s))}</option>`).join('')}</select></label></div>
@@ -3243,6 +3265,7 @@ function eventParticipants(ev){
     s.parts.forEach(r=>{if(ev.core===false&&(s.third||[]).includes(r))return;peopleFor(r).forEach(p=>set.add(p.id));assistantsOf(r,ev.work).forEach(p=>set.add(p.id))});
   });
   eventInstructors(ev).forEach(x=>set.add(x.p.id));
+  (ev.people||[]).forEach(id=>{if(S.people[id])set.add(id)}); /* a TBD event: the people chosen for it */
   if(ev.ad&&S.people[ev.ad]&&!(typeof PLANNING!=='undefined'&&PLANNING))set.add(ev.ad);
   if(ev.uni)uniOrchPeople(ev).forEach(id=>set.add(id));
   return [...set];
@@ -4263,6 +4286,8 @@ document.addEventListener('click',e=>{
       const ev=S.plan.events.find(x=>x.id===d.id);if(!ev||!canEditEvent(ev))break;
       ui.sel=ev.date;ui.evDraft=clone(ev);ui.evDraft.ids=ui.evDraft.ids||[];{const sib=evSibling(ev);if(sib&&sib.mode==='pick'&&sib.ids.length===1){ui.evDraft.dpart=sib.ids[0];ui.evDraft.dwork=sib.work||'';ui.evDraft.dloc=sib.loc||''}}ui.confirm=null;render();break}
     case 'cancel-event':ui.evDraft=null;render();break;
+    case 'tbd-add-parts':{const dr=ui.evDraft;if(!dr)break;const ids=[...document.querySelectorAll('input[name=tbdparts]:checked')].map(i=>i.value);const set=new Set(dr.people||[]);ids.forEach(id=>partPeople(id).forEach(p=>set.add(p)));dr.people=[...set];document.querySelectorAll('input[name=tbdparts]').forEach(i=>{i.checked=false});const dt=document.querySelector('details.tbdpick');if(dt)dt.open=false;tbdRefresh();break}
+    case 'tbd-rm':{const dr=ui.evDraft;if(!dr)break;dr.people=(dr.people||[]).filter(x=>x!==d.id);tbdRefresh();break}
     case 'ask-del':readLimForm();ui.confirm=d.id;render();break;
     case 'no-confirm':ui.confirm=null;render();break;
     case 'del-event':if(!isProducer())break;{const x=S.plan.events.find(v=>v.id===d.id);if(x&&x.actrun){S.plan.actRun=S.plan.actRun||{date:'',off:false};S.plan.actRun.off=true}
@@ -4548,8 +4573,9 @@ document.addEventListener('change',e=>{
     if(f==='parts')syncChars();
     commit();
   }else if(a==='tokset'){const sc0=scenes().find(x=>x.id===el.dataset.id);if(!sc0||!canAlloc(sc0)||!ui.edit.alloc){render();return}if(el.dataset.t){setAllocT(sc0,el.dataset.t,String(el.value).trim()===''?0:fromShown(sc0,el.value))}else if(String(el.value).trim()===''){delete S.plan.alloc[el.dataset.id];if(S.plan.allocT)delete S.plan.allocT[el.dataset.id]}else S.plan.alloc[el.dataset.id]=fromShown(sc0,el.value);commit()}
+  else if(a==='tbd-person'){const dr=ui.evDraft;if(dr&&el.value&&S.people[el.value]){dr.people=[...new Set([...(dr.people||[]),el.value])];tbdRefresh()}}
   else if(a==='evmode'){
-    ui.evDraft.mode=el.value;$('#evPick').hidden=el.value!=='pick';$('#evRange').hidden=el.value!=='range';$('#evSec').hidden=el.value!=='section';
+    ui.evDraft.mode=el.value;{const t=$('#evTbd');if(t)t.hidden=el.value!=='tbd'}$('#evPick').hidden=el.value!=='pick';$('#evRange').hidden=el.value!=='range';$('#evSec').hidden=el.value!=='section';
   }
   if(el.closest&&el.closest('#evForm'))updateConf();
 });
