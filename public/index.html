@@ -403,6 +403,7 @@ tr.has-plus{position:relative}
 .gc-pill .hn2{opacity:.65;font-weight:400;margin-left:2px}
 .rdates{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.rdates .chip.lnk{cursor:pointer;border:0;font:inherit;font-size:12px;padding:2px 8px}.rdates .chip.lnk:hover{filter:brightness(.95)}
 details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{font-weight:500}
+.chip.rwnone{opacity:.6;text-decoration:line-through}
 </style>
 <div class="wrap">
   <header class="top">
@@ -413,7 +414,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-08 · 68. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-08 · 69. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1861,6 +1862,15 @@ function positionOptions(){
   return out;
 }
 /* people who help a main actor of a character; they are needed except in vocal rehearsals */
+/* how a role takes part in one kind of work: 'req' (needed), 'sup' (supporting) or 'none' (not in it). Per-type marks live in s.rw[role][work]; otherwise the part-wide supporting mark decides. With no kind of work named, the strongest of the three counts. */
+const RW_RANK={req:2,sup:1,none:0};
+function roleStat(s,r,work){
+  const base=(s.third||[]).includes(r)?'sup':'req',ov=s.rw&&s.rw[r];
+  if(!ov)return base;
+  if(work&&WORK[work])return ov[work]||base;
+  return Object.keys(WORK).map(k=>ov[k]||base).sort((a,b)=>RW_RANK[b]-RW_RANK[a])[0];
+}
+const hasSupport=s=>!!((s.third||[]).length||(s.rw&&Object.keys(s.rw).length));
 function assistantsOf(role,work){
   if(work==='vocal')return [];
   return members().filter(p=>p.assist&&ui.prod&&(p.assist[ui.prod]||[]).some(c=>String(c).toLowerCase()===role.toLowerCase())&&posOf(p).some(isAssistPos));
@@ -2268,8 +2278,14 @@ function thirdHTML(s){
   const th=s.third||[],roles=s.parts||[],ed=!!(ui.edit&&ui.edit.parts)&&isProducer();
   const tip='A supporting role joins the main cast for part of the work. The rehearsal can go on without them, so their absence counts less, but they are kept free: they are never needed in two rooms at once.';
   if(!roles.length)return '';
-  if(!ed)return th.length?`<div class="small muted" dir="auto" title="${esc(tip)}">Supporting: ${esc(th.join(', '))}</div>`:'';
-  return `<div class="small" style="margin-top:4px"><span class="muted">Importance · click to mark a role as supporting:</span> ${roles.map((r,k)=>`<button type="button" class="chip ${th.includes(r)?'':'ok'}" style="cursor:pointer" title="${esc(th.includes(r)?'Supporting role. '+tip:'Required role: needed in all of the part’s rehearsals. Click to mark as supporting.')}" data-act="third-toggle" data-id="${esc(s.id)}" data-r="${k}" aria-pressed="${th.includes(r)}" dir="auto">${esc(r)} · ${th.includes(r)?'supporting':'required'}</button>`).join(' ')}</div>`;
+  const W=Object.keys(WORK),L={req:'required',sup:'supporting',none:'not in it'};
+  if(!ed){
+    const bits=roles.map(r=>{const ov=s.rw&&s.rw[r];if(!ov&&!th.includes(r))return '';const per=W.map(k=>roleStat(s,r,k));
+      if(per.every(x=>x===per[0]))return per[0]==='req'?'':`${r}${per[0]==='sup'?'':' (not needed)'}`;
+      return `${r} (${W.map((k,i)=>per[i]==='req'?'':`${WORK[k].name.toLowerCase()}: ${per[i]==='sup'?'supporting':'not needed'}`).filter(Boolean).join(', ')})`}).filter(Boolean);
+    return bits.length?`<div class="small muted" dir="auto" title="${esc(tip)}">Supporting or limited: ${esc(bits.join(' · '))}</div>`:'';
+  }
+  return `<div class="small" style="margin-top:4px"><span class="muted">Importance · click a role for all kinds of work, or a kind of work for that role alone:</span>${roles.map((r,k)=>{const all=th.includes(r);return `<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:3px"><button type="button" class="chip ${all?'':'ok'}" style="cursor:pointer" title="${esc(all?'Supporting in everything. '+tip:'Required role: needed in all of the part’s rehearsals. Click to mark as supporting in everything.')}" data-act="third-toggle" data-id="${esc(s.id)}" data-r="${k}" aria-pressed="${all}" dir="auto">${esc(r)} · ${all?'supporting':'required'}</button>${W.map(w=>{const st=roleStat(s,r,w);return `<button type="button" class="chip ${st==='req'?'ok':st==='none'?'rwnone':''}" style="cursor:pointer" title="${esc(WORK[w].name+': '+L[st]+'. Click to change: required, supporting, not in it.')}" data-act="rw-cycle" data-id="${esc(s.id)}" data-r="${k}" data-w="${w}">${esc(WORK[w].name)} · ${L[st]}</button>`}).join('')}</div>`}).join('')}</div>`;
 }
 function unschedFlag(s){
   const sg=liveSugg();if(!sg||!sg.left.some(l=>l.id===s.id))return '';
@@ -2447,7 +2463,7 @@ function suggestPlanCore(opt){
   const left=[];let made=0,conflicts=0,instC=0;
   /* who a rehearsal needs, by priority: instructors are a must; regular characters next; character assistants are secondary */
   const tiersOf=ev=>{const inst=new Set(eventInstructors(ev).map(y=>y.p.id)),reg=new Set(),sec=new Set();
-    resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{/* a supporting role joins part of the work: its absence counts less, but the person is still reserved */peopleFor(r).forEach(p=>((s.third||[]).includes(r)?sec:reg).add(p.id));assistantsOf(r,ev.work).forEach(p=>sec.add(p.id))})});
+    resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{const st=roleStat(s,r,ev.work);if(st==='none')return;/* a supporting role joins part of the work: its absence counts less, but the person is still reserved */peopleFor(r).forEach(p=>(st==='sup'?sec:reg).add(p.id));assistantsOf(r,ev.work).forEach(p=>sec.add(p.id))})});
     inst.forEach(i=>{reg.delete(i);sec.delete(i)});reg.forEach(i=>sec.delete(i));return {inst,reg,sec}};
   let MAXOUT=0.25; /* more than this share of the participants (instructors not counted: they are a must) unavailable: do not plan it */
   const sc1=ev=>{const cf=new Set(eventConflicts(ev).map(p=>p.id)),t=tiersOf(ev),cnt=a=>[...a].filter(i=>cf.has(i)).length;
@@ -2493,7 +2509,7 @@ function suggestPlanCore(opt){
     b.evs.forEach(({ev,r},k)=>{
       const e={...ev,id:uid('e'),loc:venue,from:'',to:'',sec:'',sug:true,src:b.d};if(dbl)e.dbl=dbl;
       S.plan.events.push(e);made++;if(r.bad)conflicts++;if(r.ib)instC++;
-      const x=b.items[k];noteMissed(x,r);if((x.s.third||[]).length)coreN[x.s.id]=(coreN[x.s.id]||0)+1;(partDates[x.s.id]=partDates[x.s.id]||[]).push(b.d);if(x.t){const td=typeDates[x.s.id]=typeDates[x.s.id]||{};(td[x.t]=td[x.t]||[]).push(b.d)}lastIdx[x.s.id]=Math.max(lastIdx[x.s.id]||0,b.i);gotBy[x.s.id]=(gotBy[x.s.id]||0)+b.c;
+      const x=b.items[k];noteMissed(x,r);if(hasSupport(x.s))coreN[x.s.id]=(coreN[x.s.id]||0)+1;(partDates[x.s.id]=partDates[x.s.id]||[]).push(b.d);if(x.t){const td=typeDates[x.s.id]=typeDates[x.s.id]||{};(td[x.t]=td[x.t]||[]).push(b.d)}lastIdx[x.s.id]=Math.max(lastIdx[x.s.id]||0,b.i);gotBy[x.s.id]=(gotBy[x.s.id]||0)+b.c;
     });
     const dpp=dayPeople[b.d]=dayPeople[b.d]||{};b.items.forEach(x=>psOf(x,b.len).forEach(id=>{dpp[id]=(dpp[id]||0)+b.len}));
     used[b.d]+=b.c;next[b.d]+=b.len+(cnt[b.d]?0:WARM);cnt[b.d]=(cnt[b.d]||0)+1;
@@ -2521,7 +2537,7 @@ function suggestPlanCore(opt){
     const {ev,len,q}=pb,c=len/L,dbl=M.dbl||uid('d');noteMissed(q,pb.r);
     if(!M.dbl){M.dbl=dbl;if(!M.sug)M.dblAuto=true}
     S.plan.events.push({...ev,id:uid('e'),loc:M.loc||venue,from:'',to:'',sec:'',sug:true,src:M.date,dbl,par:true});made++;
-    if((q.s.third||[]).length)coreN[q.s.id]=(coreN[q.s.id]||0)+1;
+    if(hasSupport(q.s))coreN[q.s.id]=(coreN[q.s.id]||0)+1;
     (partDates[q.s.id]=partDates[q.s.id]||[]).push(M.date);if(q.t){const td=typeDates[q.s.id]=typeDates[q.s.id]||{};(td[q.t]=td[q.t]||[]).push(M.date)}
     gotBy[q.s.id]=(gotBy[q.s.id]||0)+c;
     if(q.c>c+0.001)queue[pick]={...q,c:q.c-c};else queue.splice(pick,1);
@@ -2925,7 +2941,7 @@ function requiredOf(e){
   const out={people:[],roles:[]},seen=new Set();
   resolveIds(e).forEach(id=>{
     const s=scenes().find(x=>x.id===id);if(!s)return;
-    (s.parts||[]).forEach(r=>{if(e.core===false&&(s.third||[]).includes(r))return; /* supporting roles are not needed in this rehearsal */const ps=peopleFor(r);if(!ps.length){if(!out.roles.includes(r))out.roles.push(r)}else ps.forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:r})}});assistantsOf(r,e.work).forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:'Assistant · '+r})}})});
+    (s.parts||[]).forEach(r=>{const st=roleStat(s,r,e.work);if(st==='none'||(e.core===false&&st==='sup'))return; /* supporting roles are not needed in this rehearsal */const ps=peopleFor(r);if(!ps.length){if(!out.roles.includes(r))out.roles.push(r)}else ps.forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:r})}});assistantsOf(r,e.work).forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:'Assistant · '+r})}})});
   });
   eventInstructors(e).forEach(x=>{if(!seen.has(x.p.id)){seen.add(x.p.id);out.people.push({p:x.p,role:x.role,staff:true})}});
   (e.people||[]).forEach(id=>{const p=S.people[id];if(p&&!seen.has(id)){seen.add(id);out.people.push({p,role:'Chosen'})}});
@@ -3278,7 +3294,7 @@ function eventParticipants(ev){
   const set=new Set();
   resolveIds(ev).forEach(id=>{
     const s=scenes().find(x=>x.id===id);if(!s)return;
-    s.parts.forEach(r=>{if(ev.core===false&&(s.third||[]).includes(r))return;peopleFor(r).forEach(p=>set.add(p.id));assistantsOf(r,ev.work).forEach(p=>set.add(p.id))});
+    s.parts.forEach(r=>{const st=roleStat(s,r,ev.work);if(st==='none'||(ev.core===false&&st==='sup'))return;peopleFor(r).forEach(p=>set.add(p.id));assistantsOf(r,ev.work).forEach(p=>set.add(p.id))});
   });
   eventInstructors(ev).forEach(x=>set.add(x.p.id));
   (ev.exclude||[]).forEach(id=>set.delete(id)); /* taken off the required list for this event */
@@ -3360,7 +3376,7 @@ function evTierMap(ev){
   const m={},add=(ids,t)=>ids.forEach(i=>{if(!(i in m))m[i]=t});
   add(eventInstructors(ev).map(x=>x.p.id),'inst');
   const reg=[],sup=[],asst=[];
-  resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{const th=(s.third||[]).includes(r);peopleFor(r).forEach(p=>(th?sup:reg).push(p.id));/* the assistant of a supporting character is a supporting participant too */assistantsOf(r,ev.work).forEach(p=>(th?sup:asst).push(p.id))})});
+  resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{const st=roleStat(s,r,ev.work);if(st==='none')return;const th=st==='sup';peopleFor(r).forEach(p=>(th?sup:reg).push(p.id));/* the assistant of a supporting character is a supporting participant too */assistantsOf(r,ev.work).forEach(p=>(th?sup:asst).push(p.id))})});
   add(reg,'core');add(sup,'sup');add(asst,'asst');
   return m;
 }
@@ -4412,7 +4428,10 @@ document.addEventListener('click',e=>{
       if(d.t){const cur=+((S.plan.allocT||{})[d.id]||{})[d.t]||0;setAllocT(sc0,d.t,fromShown(sc0,toShown(sc0,cur)+(+d.d)))}
       else S.plan.alloc[d.id]=fromShown(sc0,toShown(sc0,unitsOf(sc0))+(+d.d));commit();break}
     case 'third-toggle':{const s0=scenes().find(x=>x.id===d.id);if(!s0||!ui.edit.parts)break;const r=(s0.parts||[])[+d.r];if(!r)break;
-      s0.third=s0.third||[];const i=s0.third.indexOf(r);if(i<0)s0.third.push(r);else s0.third.splice(i,1);if(!s0.third.length)delete s0.third;commit();render();break}
+      s0.third=s0.third||[];const i=s0.third.indexOf(r);if(i<0)s0.third.push(r);else s0.third.splice(i,1);if(!s0.third.length)delete s0.third;if(s0.rw){delete s0.rw[r];if(!Object.keys(s0.rw).length)delete s0.rw}commit();render();break}
+    case 'rw-cycle':{const s0=scenes().find(x=>x.id===d.id);if(!s0||!ui.edit.parts||!WORK[d.w])break;const r=(s0.parts||[])[+d.r];if(!r)break;
+      const cur=roleStat(s0,r,d.w),nx={req:'sup',sup:'none',none:'req'}[cur],base=(s0.third||[]).includes(r)?'sup':'req';
+      s0.rw=s0.rw||{};const ov=s0.rw[r]=s0.rw[r]||{};if(nx===base)delete ov[d.w];else ov[d.w]=nx;if(!Object.keys(ov).length)delete s0.rw[r];if(!Object.keys(s0.rw).length)delete s0.rw;commit();render();break}
     case 'alloc-type-toggle':{const sc0=scenes().find(x=>x.id===d.id);if(!sc0||!canAlloc(sc0)||!ui.edit.alloc)break;
       const T=S.plan.allocT=S.plan.allocT||{};
       if(T[d.id])delete T[d.id];
