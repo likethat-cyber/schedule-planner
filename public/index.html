@@ -414,7 +414,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-08 · 72. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-08 · 73. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2298,7 +2298,7 @@ function unavailList(d){
   return members().map(p=>({p,ls:limitsOn(p,d)})).filter(x=>x.ls.length).sort((a,b)=>a.p.name.localeCompare(b.p.name));
 }
 const periodTools=()=>Object.entries(PERIODS).map(([k,p])=>`<button class="tool ${k}" data-act="tool" data-t="${k}" aria-pressed="${ui.tool===k}">${p.name}</button>`).join('')+`<button class="tool" data-act="tool" data-t="erase" aria-pressed="${ui.tool==='erase'}">Erase</button>`;
-const calLegend=()=>`<div class="legend">${Object.values(PERIODS).map(p=>`<span><i class="sw ${p.cls}"></i>${p.name}</span>`).join('')}${Object.keys(EVT).map(k=>`<span class="chip t-${k}">${EVT[k].name}</span>`).join('')}<span class="chip t-uni">\u2295 Unified</span><span>Required people unavailable: <i class="heatkey h1">1</i><i class="heatkey h2">2</i><i class="heatkey h3">3</i><i class="heatkey h4">4–5</i><i class="heatkey h5">6+</i></span><span><span class="mekey"></span> ★ you are required</span></div>`;
+const calLegend=()=>`<div class="legend">${Object.values(PERIODS).map(p=>`<span><i class="sw ${p.cls}"></i>${p.name}</span>`).join('')}${Object.keys(EVT).map(k=>`<span class="chip t-${k}">${EVT[k].name}</span>`).join('')}<span class="chip t-uni">\u2295 Unified</span><span>Required people unavailable: ${heatKey()}</span><span><span class="mekey"></span> ★ you are required</span></div>`;
 
 /* ---- the dates of the regular rehearsals the producers chose, and a fingerprint of everything a suggestion is built from ---- */
 function plannedDates(){
@@ -2492,7 +2492,7 @@ function suggestPlanCore(opt){
         const ev=mk(x,d,t,len),r=rOf(x,d,t,len,ev);
         /* a rehearsal where everybody it needs is unavailable is never planned */
         if(r.dead)dead=true;
-        cost+=r.frac*10000;
+        cost+=r.frac*10000-(r.n-r.cf.size)*2; /* the same share missing: more people there is better */
         const td=typeDates[x.s.id];if(td&&x.t){const rk=WORK_ORDER.indexOf(x.t);WORK_ORDER.forEach((w2,k2)=>{const a=td[w2];if(!a||!a.length)return;if((k2<rk&&maxD(a)>d)||(k2>rk&&minD(a)<=d)){if(orderStrict)dead=true;else cost+=300}})}
         cost+=2000*repeats(x,r);if(needsAtt(x,r))dead=true; /* somebody who missed a rehearsal of this part must be at the next one */
         const mine=partDates[x.s.id]||[],gap=mine.length?Math.min(...mine.map(m=>Math.abs(diffDays(m,d)))):99;
@@ -2832,7 +2832,7 @@ function rehTableHTML(){
       <td class="nowrap">${esc(fmtDate(D.date,{weekday:'short',day:'numeric',month:'short'}))}</td>
       <td class="rehplan">${plan}</td>
       <td class="small" dir="auto" style="min-width:150px"><b>${need.size}</b>${need.size?' · '+esc([...need.values()].join(', ')):''}</td>
-      <td class="small" dir="auto" style="min-width:150px">${miss.size?`<span class="chip bad h${hl}" title="Share of the people needed (instructors not counted; supporting roles and assistants count less)">${hp>0?pctTxt(hp)+' missing':'instructor missing'}</span> ${mv.sort((a,b)=>isLight(a.tier)-isLight(b.tier)).map(x=>`<span class="${isLight(x.tier)?'m-light':'m-core'}">${esc(x.name)}${isLight(x.tier)?' <i>(supporting)</i>':''}</span>`+(x.t.length?` <span class="muted">(${x.t.join(', ')})</span>`:'')).join(', ')}`:''}</td></tr>`}).join('');
+      <td class="small" dir="auto" style="min-width:150px">${miss.size?`<span class="chip bad h${hl}" title="Share of the people needed (instructors not counted; supporting roles and assistants count less)">${heatMode()==='count'?(hardN+lightN)+' missing':hp>0?pctTxt(hp)+' missing':'instructor missing'}</span> ${mv.sort((a,b)=>isLight(a.tier)-isLight(b.tier)).map(x=>`<span class="${isLight(x.tier)?'m-light':'m-core'}">${esc(x.name)}${isLight(x.tier)?' <i>(supporting)</i>':''}</span>`+(x.t.length?` <span class="muted">(${x.t.join(', ')})</span>`:'')).join(', ')}`:''}</td></tr>`}).join('');
   return `<div class="groupbox" style="gap:8px"><div><b>Rehearsals, in order</b> <span class="small muted">· click a rehearsal or a part of it to open it on the calendar</span></div>
     <div class="tblwrap scroll" style="max-height:520px"><table class="tbl reh-sched"><thead><tr><th title="Rehearsal number">#</th><th>Date</th><th>Rehearsal plan</th><th title="The people the rehearsal needs: cast of the parts and their instructors">Required</th><th title="Required people who are not available at that time">Missing</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
@@ -2972,7 +2972,7 @@ function evRowHTML(e,prod,sub){
   const ins=ins0+adn;
   const byPart=e.actrun||(e.type==='rehearsal'&&e.mode!=='full');
   const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}`:`<b>${EVT[e.type].name}</b>`;
-  const ms0=missOf(e),hz=evHeat(e),chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${hz}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${pctTxt(evPct(e))} missing · ${cf.length} of ${eventParticipants(e).length} unavailable</span>`:''}${evBadges(e)}${(!sub||sub==='seq')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
+  const ms0=missOf(e),hz=evHeat(e),chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${hz}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${heatMode()==='count'?'':pctTxt(evPct(e))+' missing · '}${cf.length} of ${eventParticipants(e).length} unavailable</span>`:''}${evBadges(e)}${(!sub||sub==='seq')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
   const sec=`${sub||byPart?`<div class="small muted" dir="auto">${[byPart&&!sub?(e.actrun?'Run':'Rehearsal'):'',e.loc?esc(e.loc):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${ins}</div>`}`;
   const btns=can?`<div class="row"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}">✎ Edit</button>${prod?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}">Delete</button>`):''}</div>`:'';
   return `<div class="${sub?'evsub':'evrow'} ${cf.length?'bad h'+hz:''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1">${head}${chips}
@@ -3393,7 +3393,10 @@ function evPct(ev){const tm=evTierMap(ev);let tot=0,mis=0;eventParticipants(ev).
 /* the heat map speaks in percent: five steps of red */
 const heatP=f=>f<=0?0:f<=0.10?1:f<=0.20?2:f<=0.35?3:f<=0.50?4:5;
 const pctTxt=f=>Math.round(f*100)+'%';
-const evHeat=ev=>{const c=eventConflicts(ev);return c.length?Math.max(1,heatP(evPct(ev))):0};
+/* the heat map counts in percent (the default) or in people; the choice is kept in this browser */
+const heatMode=()=>{if(!ui.heatMode){let v='pct';try{if(localStorage.getItem('heatMode')==='count')v='count'}catch(e){}ui.heatMode=v}return ui.heatMode};
+const heatCountW=l=>l.reduce((a,x)=>a+(x.t==='inst'?1:tierW(x.t)),0);
+const evHeat=ev=>{const c=eventConflicts(ev);if(!c.length)return 0;return heatMode()==='count'?heatLevel(Math.max(1,Math.round(heatCountW(missOf(ev))))):Math.max(1,heatP(evPct(ev)))};
 const missW=l=>l.reduce((a,x)=>a+tierW(x.t),0);
 const missLine=(ev,rl)=>{const ms=missOf(ev);if(!ms.length)return '';
   const nm=x=>{const role=rl&&rl.get(x.p.id);return x.t==='inst'?`<b class="m-core">${esc(x.p.name)}</b> <span class="small muted">(instructor)</span>`:x.t==='sup'?`<span class="m-light" title="A supporting role: the rehearsal can go on without them, so this counts less">${esc(x.p.name)}${role?' · '+esc(role):''} <i>(supporting)</i></span>`:x.t==='asst'?`<span class="m-light" title="An assistant: counts less">${esc(x.p.name)}${role?' · '+esc(role):''} <i>(assistant)</i></span>`:x.t==='asst2'?`<span class="m-light" title="An assistant of a supporting character: counts the least">${esc(x.p.name)}${role?' · '+esc(role):''} <i>(assistant of a supporting role)</i></span>`:`<span class="m-core">${esc(x.p.name)}${role?' · '+esc(role):''}</span>`};
@@ -3401,7 +3404,7 @@ const missLine=(ev,rl)=>{const ms=missOf(ev);if(!ms.length)return '';
 function pill(it){
   if(it.bar)return `<span class="gc-lim h${it.n||0}" title="${esc(it.tip||it.title)}"></span>`;
   const tag=it.act?'button':'span',a=it.act?` data-act="${it.act}" data-id="${esc(it.id)}" type="button"`:'';
-  return `<${tag} class="gc-pill ${it.allDay?'fill':'dot'} ${it.cls||''} ${it.mine?'mine':''}"${a} title="${esc((it.mine?'You are required. ':'')+(it.tip||it.title))}">${it.mine?'★ ':''}${it.allDay?'':`<b>${fmtT(it.s)}</b> `}${esc(it.title)}${it.pct?` <b class="hn" title="Share of the people this needs who cannot come (instructors not counted; supporting roles and assistants count less)">✕${it.pct}%</b>`:it.n?` <b class="hn">✕${it.n}</b>`:''}</${tag}>`;
+  return `<${tag} class="gc-pill ${it.allDay?'fill':'dot'} ${it.cls||''} ${it.mine?'mine':''}"${a} title="${esc((it.mine?'You are required. ':'')+(it.tip||it.title))}">${it.mine?'★ ':''}${it.allDay?'':`<b>${fmtT(it.s)}</b> `}${esc(it.title)}${heatMode()==='pct'&&it.pct?` <b class="hn" title="Share of the people this needs who cannot come (instructors not counted; supporting roles and assistants count less)">✕${it.pct}%</b>`:it.n?` <b class="hn">✕${it.n}</b>`:''}${heatMode()==='count'&&it.n2?` <span class="hn2" title="Supporting roles and assistants who cannot come: they count less">+${it.n2}</span>`:''}</${tag}>`;
 }
 function monthGrid(c,cfg,curISO,compact){
   const cur=parseISO(curISO||ui.cal[c].cur),first=new Date(cur.getFullYear(),cur.getMonth(),1),last=new Date(cur.getFullYear(),cur.getMonth()+1,0);
@@ -3464,7 +3467,7 @@ function prodCfg(){
       evs.forEach(e=>{
         if(seen.has(e.id))return;
         const g=e.dbl?evs.filter(x=>x.dbl===e.dbl):[e];g.forEach(x=>seen.add(x.id));
-        const mm=new Map();g.forEach(x=>missOf(x).forEach(y=>{const o=mm.get(y.p.id);if(!o||(isLight(o.t)&&!isLight(y.t)))mm.set(y.p.id,y)}));const ml=[...mm.values()],hardN=ml.filter(x=>!isLight(x.t)).length,lightN=ml.length-hardN,names=ml.map(x=>x.p.name+(x.t==='sup'?' (supporting)':x.t==='asst'?' (assistant)':x.t==='asst2'?' (assistant of a supporting role)':'')),n=hardN,n2=lightN,pcts=g.map(evPct),pc=Math.max(0,...pcts),lvl=ml.length?Math.max(1,heatP(pc)):0;
+        const mm=new Map();g.forEach(x=>missOf(x).forEach(y=>{const o=mm.get(y.p.id);if(!o||(isLight(o.t)&&!isLight(y.t)))mm.set(y.p.id,y)}));const ml=[...mm.values()],hardN=ml.filter(x=>!isLight(x.t)).length,lightN=ml.length-hardN,names=ml.map(x=>x.p.name+(x.t==='sup'?' (supporting)':x.t==='asst'?' (assistant)':x.t==='asst2'?' (assistant of a supporting role)':'')),n=hardN,n2=lightN,pcts=g.map(evPct),pc=Math.max(0,...pcts),lvl=Math.max(0,...g.map(evHeat));
         const lab=g.map(contentLabel).join(' ‖ ');
         out.push({id:e.id,mine:g.some(iAmRequired),title:(e.uni?'\u2295 ':'')+(e.actrun||(e.type==='rehearsal'&&e.mode!=='full')?lab:`${EVT[e.type].short} · ${lab}`),allDay:!e.time,s:e.time?toMin(e.time):0,e:e.time?toMin(e.time)+Math.max(...g.map(evLen)):0,
           n,n2,pct:ml.length?Math.round(pc*100):0,cls:'t-'+(e.uni?'uni':e.type)+(lvl?' c'+lvl:''),act:eventsMode()&&!periodsMode()&&canEditEvent(e)?'edit-event':null,
@@ -3621,7 +3624,7 @@ function orchEvPeople(ev){
 /* the orchestra part of a unified event that lives in the cast list */
 function uniOrchPeople(ev){return orchEvPeople({songs:resolveIds(ev),inst:ev.inst})}
 const orchPct=ev=>{const n=orchEvPeople(ev).length;return n?orchConflicts(ev).length/n:0};
-const orchHeat=ev=>orchConflicts(ev).length?Math.max(1,heatP(orchPct(ev))):0;
+const orchHeat=ev=>{const n=orchConflicts(ev).length;return n?(heatMode()==='count'?heatLevel(n):Math.max(1,heatP(orchPct(ev)))):0};
 function orchConflicts(ev){const t=ev.time?toMin(ev.time):0;return unavailable(orchEvPeople(ev),ev.date,t,ev.time?t+orchEvLen(ev):1440,!ev.time)}
 function orchTitle(e){
   const names=(e.songs||[]).map(id=>{const s=scenes().find(x=>x.id===id);return s?songName(s):''}).filter(Boolean);
@@ -3724,7 +3727,7 @@ function suggestOrch(){
 
 /* ---------------- the cost of moving a rehearsal ---------------- */
 const periodLegend=()=>Object.values(PERIODS).map(p=>`<span><i class="sw ${p.cls}"></i>${p.name}</span>`).join('');
-const heatKey=()=>'<i class="heatkey h1">≤10%</i><i class="heatkey h2">≤20%</i><i class="heatkey h3">≤35%</i><i class="heatkey h4">≤50%</i><i class="heatkey h5">&gt;50%</i>';
+const heatKey=()=>(heatMode()==='pct'?'<i class="heatkey h1">≤10%</i><i class="heatkey h2">≤20%</i><i class="heatkey h3">≤35%</i><i class="heatkey h4">≤50%</i><i class="heatkey h5">&gt;50%</i>':'<i class="heatkey h1">1</i><i class="heatkey h2">2</i><i class="heatkey h3">3</i><i class="heatkey h4">4–5</i><i class="heatkey h5">6+</i>')+` <button type="button" class="btn sm" data-keep data-act="heat-mode" title="Colour the calendar by the share of people missing, or by how many are missing">${heatMode()==='pct'?'by %':'by number'} ⇄</button>`;
 const fmtD=d=>fmtDate(d,{weekday:'short',day:'numeric',month:'short'});
 function absentOn(ids,date,time,len){const t=time?toMin(time):0;return unavailable(ids,date,t,time?t+len:1440,!time)}
 /* ev: the event as drafted; space 'cast' | 'orch'. Compares its date with the original date and with nearby days. */
@@ -4008,7 +4011,7 @@ function pubCfg(){
   return {
     dayClass:d=>[((L.orch&&!L.cast)?orchPer(d):S.plan.days[d])?'p-'+((L.orch&&!L.cast)?orchPer(d):S.plan.days[d]):'',pubOn(d).some(e=>e.who.includes(ui.me))?'needs-me':'',ui.psel===d?'sel':''].join(' '),
     items:d=>{const out=pubOn(d).map(e=>{const t=e.time?toMin(e.time):0;return {id:e.id,mine:e.who.includes(ui.me),title:(e.kind==='uni'?'⊕ ':e.kind==='orch'?'Orch · ':'')+e.title,allDay:!e.time,s:t,e:e.time?t+e.len:0,n:0,cls:tagC(e),act:null,tip:`${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'} · ${e.title}${e.loc?' · '+e.loc:''}`}});
-      if(L.lim){const ps=limitCount(d);if(ps.length){const mg=canManage()||orchManage();out.push({id:'lim'+d,bar:true,mine:false,title:mg?`${Math.round(ps.length/Math.max(1,members().length)*100)}% unavailable`:'You are unavailable',allDay:true,s:0,e:0,n:mg?Math.max(1,heatP(ps.length/Math.max(1,members().length))):1,cls:'lim',act:null,tip:mg?`${Math.round(ps.length/Math.max(1,members().length)*100)}% unavailable (${ps.length} of ${members().length}): `+ps.map(p=>p.name).join(', '):'Your limitation'})}}
+      if(L.lim){const ps=limitCount(d);if(ps.length){const mg=canManage()||orchManage();out.push({id:'lim'+d,bar:true,mine:false,title:mg?(heatMode()==='count'?`${ps.length} unavailable`:`${Math.round(ps.length/Math.max(1,members().length)*100)}% unavailable`):'You are unavailable',allDay:true,s:0,e:0,n:mg?(heatMode()==='count'?heatLevel(ps.length):Math.max(1,heatP(ps.length/Math.max(1,members().length)))):1,cls:'lim',act:null,tip:mg?`${Math.round(ps.length/Math.max(1,members().length)*100)}% unavailable (${ps.length} of ${members().length}): `+ps.map(p=>p.name).join(', '):'Your limitation'})}}
       return out}
   };
 }
@@ -4284,6 +4287,7 @@ document.addEventListener('click',e=>{
       else if(st.view==='month'||st.view==='quarter'){const x=parseISO(st.cur);st.cur=iso(new Date(x.getFullYear(),x.getMonth()+n*(st.view==='quarter'?3:1),1))}
       else st.cur=addDays(st.cur,7*n);
       readLimForm();render();break}
+    case 'heat-mode':{ui.heatMode=heatMode()==='pct'?'count':'pct';try{localStorage.setItem('heatMode',ui.heatMode)}catch(x){}render();break}
     case 'cal-view':readLimForm();ui.cal[d.c].view=d.v;render();break;
     case 'day':
       if(ui.suppressClick){ui.suppressClick=false;break}
