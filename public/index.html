@@ -414,7 +414,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-08 · 71. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-08 · 72. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2466,12 +2466,13 @@ function suggestPlanCore(opt){
     resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{const st=roleStat(s,r,ev.work);if(st==='none')return;/* a supporting role joins part of the work: its absence counts less, but the person is still reserved */peopleFor(r).forEach(p=>(st==='sup'?sec:reg).add(p.id));assistantsOf(r,ev.work).forEach(p=>(st==='sup'?as2:as1).add(p.id))})});
     inst.forEach(i=>{reg.delete(i);sec.delete(i);as1.delete(i);as2.delete(i)});reg.forEach(i=>{sec.delete(i);as1.delete(i);as2.delete(i)});sec.forEach(i=>{as1.delete(i);as2.delete(i)});as1.forEach(i=>as2.delete(i));return {inst,reg,sec,as1,as2}};
   const CAP_OUT=0.35; /* a rehearsal needs 65% of its people (weighted: supporting roles count less): never plan one below that */
+  const attCap=ev=>ev.work==='choreo'?0.25:CAP_OUT; /* a choreo rehearsal needs 75% of its people */
   let MAXOUT=0.25; /* more than this share of the participants (instructors not counted: they are a must) unavailable: do not plan it. Never above CAP_OUT */
   const sc1=ev=>{const cf=new Set(eventConflicts(ev).map(p=>p.id)),t=tiersOf(ev),cnt=a=>[...a].filter(i=>cf.has(i)).length;
     const ib=cnt(t.inst),rb=cnt(t.reg),sb=cnt(t.sec)+cnt(t.as1)+cnt(t.as2),main=t.inst.size+t.reg.size,n=main+t.sec.size+t.as1.size+t.as2.size;
     /* the share of the people (the instructor is not one of them) who cannot come, supporting roles and assistants weighing less */
     const wden=t.reg.size+0.3*t.sec.size+0.5*t.as1.size+0.15*t.as2.size,wfrac=wden?(rb+0.3*cnt(t.sec)+0.5*cnt(t.as1)+0.15*cnt(t.as2))/wden:0;
-    const dead=ib>0||(wden&&wfrac>MAXOUT)||(n>0&&cf.size>=n);
+    const dead=ib>0||(wden&&wfrac>Math.min(MAXOUT,attCap(ev)))||(n>0&&cf.size>=n);
     return {ib,bad:ib+rb+sb,n,frac:wfrac,dead,cf,ps:eventParticipants(ev)}};
   /* the best day for one piece, or for two pieces worked on together at the same time */
   const memo=new Map(),sizeMemo=new Map();
