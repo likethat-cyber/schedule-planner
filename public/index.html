@@ -402,6 +402,7 @@ tr.has-plus{position:relative}
 .missline{margin-top:2px}.m-core{color:var(--bad)}.m-light{color:var(--muted);opacity:.85}.m-light i{font-style:italic}
 .gc-pill .hn2{opacity:.65;font-weight:400;margin-left:2px}
 .rdates{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.rdates .chip.lnk{cursor:pointer;border:0;font:inherit;font-size:12px;padding:2px 8px}.rdates .chip.lnk:hover{filter:brightness(.95)}
+details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{font-weight:500}
 </style>
 <div class="wrap">
   <header class="top">
@@ -412,7 +413,7 @@ tr.has-plus{position:relative}
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-07 · 67. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-08 · 68. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2830,7 +2831,7 @@ function planCard(){
     ${prod?`<div class="sumbar"><div class="stat"><small>Rehearsals needed</small><strong>${r2(need)}</strong><span class="small muted">${r2(m.alloc)} allocated${noDef?` + ${r2(m.def)} default for ${noDef} parts`:''}</span></div>
       <div class="stat ${need>days.length*(rehLen()-brkMin())/rehLen()?'bad':''}"><small>Rehearsal days</small><strong>${days.length}</strong><span class="small muted">${rehLen()} min each</span></div>
       <div class="stat"><small>Parts</small><strong>${sc.length}</strong></div>
-      ${(()=>{const dn=perSceneScheduled(),open=sc.filter(s=>['none','part'].includes(partStatus(s,dn))),left=open.reduce((a,s)=>a+Math.max(0,unitsOf(s)-(dn[s.id]||0)),0);return `<button type="button" class="stat btnlike ${open.length?'warn':''}" data-act="goto-open" title="Open the parts that still need rehearsals placed by hand, the biggest first"><small>Left to allocate manually</small><strong>${r2(left)}</strong><span class="small muted">${open.length} ${open.length===1?'part':'parts'} · open the list</span></button>`})()}</div>
+      ${(()=>{const dn=perSceneScheduled(),open=sc.filter(s=>['none','part'].includes(partStatus(s,dn))),left=open.reduce((a,s)=>a+Math.max(0,unitsOf(s)-(dn[s.id]||0)),0);return `<button type="button" class="stat btnlike ${open.length?'warn':''}" data-act="goto-open" title="Open the parts that still need rehearsals placed by hand, the biggest first"><small>Left to allocate manually</small><strong>${r2(left)} <span style="font-size:13px;font-weight:400">${r2(left)===1?'rehearsal':'rehearsals'}</span></strong><span class="small muted">${hrs(left)} · ${open.length} ${open.length===1?'part':'parts'} · open the list</span></button>`})()}</div>
     ${need>days.length*(rehLen()-brkMin())/rehLen()&&days.length?`<div class="note warn">There are more rehearsals than days. The biggest parts are placed first and the rest are listed as left out.</div>`:''}
     ${stale?`<div class="note warn">Availability, roles, allocations or rehearsals added by hand changed since the last suggestion. Click Suggest a plan to update it.</div>`:''}
     <div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:8px">Keep every event up to and including <input type="date" id="plan-freeze" value="${esc(S.plan.freezeTo||'')}"></label><span class="small muted">${(S.plan.frozenDays||[]).length?`${(S.plan.frozenDays||[]).length} more ${(S.plan.frozenDays||[]).length===1?'day is':'days are'} frozen one by one. `:''}Frozen days stay exactly as they are in the next plan; freeze a single day from its panel on the calendar.</span></div>
@@ -2928,6 +2929,7 @@ function requiredOf(e){
   });
   eventInstructors(e).forEach(x=>{if(!seen.has(x.p.id)){seen.add(x.p.id);out.people.push({p:x.p,role:x.role,staff:true})}});
   (e.people||[]).forEach(id=>{const p=S.people[id];if(p&&!seen.has(id)){seen.add(id);out.people.push({p,role:'Chosen'})}});
+  if((e.exclude||[]).length){const ex=new Set(e.exclude);out.people=out.people.filter(x=>!ex.has(x.p.id))}
   const off=new Set(eventConflicts(e).map(p=>p.id));
   out.people.forEach(x=>{x.off=off.has(x.p.id)});
   return out;
@@ -3039,7 +3041,8 @@ function readEvForm(){
   const ids=[...document.querySelectorAll('input[name=evids]:checked')].map(i=>i.value);
   const ev={id:dr.id||'',date:g('ev-date')||dr.date,type:full?g('ev-type'):(prev?prev.type:dr.type),mode,ids:full?(mode==='pick'?ids:[]):(prev?prev.ids:[]),from:'',to:'',sec:full?(mode==='section'?g('ev-sec'):''):(prev?prev.sec:''),time:g('ev-time')||S.plan.rehStart||'19:00',loc:g('ev-loc').trim(),mgr:g('ev-mgr').trim(),ad:g('ev-ad'),work:mode==='full'||mode==='tbd'?'':g('ev-work'),dpart:g('ev-dpart'),dwork:g('ev-dwork'),dloc:g('ev-dloc').trim()};
   {const nt=g('ev-note').trim();if(nt)ev.note=nt}
-  if(mode==='tbd'){const pp=(dr.people||[]).filter(id=>S.people[id]);if(pp.length)ev.people=[...new Set(pp)]}else if(!full&&prev&&prev.people)ev.people=prev.people.slice();
+  if(full){const pp=[...new Set((dr.people||[]).filter(id=>S.people[id]))];if(pp.length)ev.people=pp;if(mode!=='tbd'){const ex=[...new Set((dr.exclude||[]).filter(id=>S.people[id]))];if(ex.length)ev.exclude=ex}}
+  else{if(prev&&prev.people)ev.people=prev.people.slice();if(prev&&prev.exclude)ev.exclude=prev.exclude.slice()}
   if(prev&&prev.dbl)ev.dbl=prev.dbl;
   if(prev&&prev.brkLen){ev.brkAt=prev.brkAt;ev.brkLen=prev.brkLen}
   if(prev&&prev.wuLen)ev.wuLen=prev.wuLen;
@@ -3056,22 +3059,35 @@ function readEvForm(){
 const partPeople=id=>eventParticipants({mode:'pick',ids:[id],work:'',type:'rehearsal',date:''});
 function tbdPeopleHTML(dr){
   const ids=[...new Set((dr.people||[]).filter(id=>S.people[id]))];
-  if(!ids.length)return '<span class="small muted">No one chosen yet.</span>';
+  if(!ids.length)return dr.mode==='tbd'?'<span class="small muted">No one chosen yet.</span>':'';
   return ids.map(id=>`<span class="chip acc" dir="auto">${esc(S.people[id].name)}<button type="button" class="chipx" data-act="tbd-rm" data-id="${esc(id)}" aria-label="Remove ${esc(S.people[id].name)}">×</button></span>`).join('')+`<span class="small muted">${ids.length} ${ids.length===1?'person':'people'}</span>`;
 }
 function tbdBoxHTML(dr,sc){
-  const ppl=members().slice().sort((a,b)=>a.name.localeCompare(b.name)),have=new Set(dr.people||[]);
-  return `<div class="groupbox" id="evTbd" ${dr.mode==='tbd'?'':'hidden'} style="gap:8px"><span class="small muted"><b>Required participants</b> · choose who this rehearsal needs. Each person is listed once and can be removed.</span>
+  const have=new Set(dr.people||[]),tbd=dr.mode==='tbd',exn=(dr.exclude||[]).filter(id=>S.people[id]).length;
+  const n=new Set((dr.people||[]).filter(id=>S.people[id])).size;
+  return `<details class="evmp groupbox" id="evTbd" ${tbd||n||exn?'open':''}><summary><b>Participants</b> <span class="small muted" id="evMpSum">${tbdSummary(dr)}</span></summary>
+    <div class="evmpbody" style="display:flex;flex-direction:column;gap:8px;margin-top:8px"><span class="small muted" id="evMpHelp">${tbd?'Choose who this rehearsal needs. Each person is listed once and can be removed.':'The cast and instructors of the content are required already. Add more people here, or take someone off.'}</span>
     ${sc.length?`<details class="tbdpick"><summary class="btn sm">The same participants as in…</summary><div class="checks" id="evTbdParts">${sc.map(s=>`<label><input type="checkbox" name="tbdparts" value="${s.id}"><span dir="auto">${esc(sceneLabel(s))}</span></label>`).join('')}</div><div class="row"><button type="button" class="btn pri sm" data-act="tbd-add-parts">Add their participants</button></div></details>`:''}
-    <label class="f">Or add one person<select data-act="tbd-person" id="ev-tbd-person"><option value="">Add a person…</option>${ppl.filter(p=>!have.has(p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
-    <div class="chips" id="evPeople">${tbdPeopleHTML(dr)}</div></div>`;
+    <label class="f">Or add one person<select data-act="tbd-person" id="ev-tbd-person"><option value="">Add a person…</option>${members().slice().sort((a,b)=>a.name.localeCompare(b.name)).filter(p=>!have.has(p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+    <div class="chips" id="evPeople">${tbdPeopleHTML(dr)}</div>
+    <div id="evExclBox" ${tbd?'hidden':''}><label class="f">Not needed in this rehearsal<select data-act="ev-excl-person" id="ev-excl-person"><option value="">Take someone off the required list…</option>${exclOptionsHTML(dr)}</select></label><div class="chips" id="evExcl">${exclHTML(dr)}</div></div></div></details>`;
 }
+function exclOptionsHTML(ev){let base=[];try{base=eventParticipants({...ev,people:[],exclude:[]})}catch(x){}const ex=new Set(ev.exclude||[]);return base.filter(id=>S.people[id]&&!ex.has(id)).map(id=>S.people[id]).sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}
+function tbdExclOptions(){const dr=ui.evDraft,xs=$('#ev-excl-person');if(!dr||!xs||dr.mode==='tbd'||xs.value)return;try{const cur=readEvForm();xs.innerHTML='<option value="">Take someone off the required list…</option>'+exclOptionsHTML({...cur,exclude:dr.exclude||[]})}catch(x){}}
+function tbdSummary(dr){const n=new Set((dr.people||[]).filter(id=>S.people[id])).size,x=(dr.exclude||[]).filter(id=>S.people[id]).length;const a=[];if(n)a.push(n+(dr.mode==='tbd'?' chosen':' added'));if(x&&dr.mode!=='tbd')a.push(x+' taken off');return a.length?'· '+a.join(', '):'· adjust who is required (optional)'}
+function exclHTML(dr){const ids=[...new Set((dr.exclude||[]).filter(id=>S.people[id]))];return ids.map(id=>`<span class="chip" dir="auto" style="text-decoration:line-through">${esc(S.people[id].name)}<button type="button" class="chipx" data-act="excl-rm" data-id="${esc(id)}" aria-label="Put ${esc(S.people[id].name)} back">↺</button></span>`).join('')}
 function tbdRefresh(){
-  const dr=ui.evDraft;if(!dr)return;const el=$('#evPeople');if(el)el.innerHTML=tbdPeopleHTML(dr);
+  const dr=ui.evDraft;if(!dr)return;const tbd=dr.mode==='tbd';
+  const el=$('#evPeople');if(el)el.innerHTML=tbdPeopleHTML(dr);
   const sel=$('#ev-tbd-person');if(sel){const have=new Set(dr.people||[]);sel.innerHTML='<option value="">Add a person…</option>'+members().slice().sort((a,b)=>a.name.localeCompare(b.name)).filter(p=>!have.has(p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}
+  const xb=$('#evExclBox');if(xb)xb.hidden=tbd;
+  tbdExclOptions();
+  const xe=$('#evExcl');if(xe)xe.innerHTML=exclHTML(dr);
+  const h=$('#evMpHelp');if(h)h.textContent=tbd?'Choose who this rehearsal needs. Each person is listed once and can be removed.':'The cast and instructors of the content are required already. Add more people here, or take someone off.';
+  const su=$('#evMpSum');if(su)su.textContent=tbdSummary(dr);
   updateConf();
 }
-function updateConf(){const el=$('#evConf');if(!el||!ui.evDraft||!$('#evForm'))return;try{el.innerHTML=confHTML(readEvForm())}catch(e){}}
+function updateConf(){const el=$('#evConf');if(!el||!ui.evDraft||!$('#evForm'))return;try{el.innerHTML=confHTML(readEvForm())}catch(e){}tbdExclOptions()}
 function newEventDraft(date,time){
   const p=S.plan.days[date],t=p?PERIODS[p].allow[0]:'rehearsal',sc=scenes();
   return {date,type:t,mode:t==='rehearsal'?'pick':'full',ids:[],from:sc[0]&&sc[0].id,to:sc[0]&&sc[0].id,sec:'',time:time||S.plan.rehStart||'19:00',loc:'',mgr:'',work:'',len:''};
@@ -3082,12 +3098,12 @@ function doubleBoxHTML(dr,sc){
   const sib=evSibling(dr),locked=!!sib&&!(sib.mode==='pick'&&sib.ids.length===1);
   const dp=dr.dpart||'',dw=dr.dwork||'',dl=dr.dloc||'';
   const v=venueByName(dr.loc),why=v&&v.double===false?`<div class="note warn small">${esc(v.name)} fits one rehearsal at a time. Give the second part another room below.</div>`:'';
-  if(locked)return `<div class="groupbox"><span class="small muted"><b>Double</b> · rehearsed together with <b dir="auto">${esc(contentLabel(sib))}</b>. That part has several parts in it: edit it from its own event.</span></div>`;
-  return `<div class="groupbox" id="evDbl"><span class="small muted"><b>Double</b> · a second part rehearsed at the same time, in another room</span>
-    <div class="formgrid"><label class="f">Second part<select id="ev-dpart"><option value="">None: this rehearsal is on its own</option>${sc.map(s=>`<option value="${s.id}" ${dp===s.id?'selected':''}>${esc(sceneLabel(s))}</option>`).join('')}</select></label>
+  if(locked)return `<div class="groupbox"><span class="small muted"><b>Simultaneous rehearsal</b> · rehearsed together with <b dir="auto">${esc(contentLabel(sib))}</b>. That part has several parts in it: edit it from its own event.</span></div>`;
+  return `<details class="evmp groupbox" id="evDbl" ${dp||sib?'open':''}><summary><b>Simultaneous rehearsal</b> <span class="small muted">${dp?'· a second part in another room':'· a second part at the same time, in another room (optional)'}</span></summary>
+    <div class="formgrid" style="margin-top:8px"><label class="f">Second part<select id="ev-dpart"><option value="">None: this rehearsal is on its own</option>${sc.map(s=>`<option value="${s.id}" ${dp===s.id?'selected':''}>${esc(sceneLabel(s))}</option>`).join('')}</select></label>
     <label class="f">Work on<select id="ev-dwork"><option value="">The whole part, all kinds</option>${WORK_ORDER.map(k=>`<option value="${k}" ${dw===k?'selected':''}>${WORK[k].name}</option>`).join('')}</select></label>
     <label class="f">Second room (optional)<input type="text" id="ev-dloc" dir="auto" list="venueList" value="${esc(dl)}" placeholder="Another room or venue"></label></div>${why}
-    <p class="small muted">The two parts need a time, and no one can be needed in both. Choosing None removes the second part from this slot.</p></div>`;
+    <p class="small muted">The two parts need a time, and no one can be needed in both. Choosing None removes the second part from this slot.</p></details>`;
 }
 const endTimeOf=(t,m)=>fmtT((toMin(t)+m)%1440);
 function evForm(){
@@ -3265,6 +3281,7 @@ function eventParticipants(ev){
     s.parts.forEach(r=>{if(ev.core===false&&(s.third||[]).includes(r))return;peopleFor(r).forEach(p=>set.add(p.id));assistantsOf(r,ev.work).forEach(p=>set.add(p.id))});
   });
   eventInstructors(ev).forEach(x=>set.add(x.p.id));
+  (ev.exclude||[]).forEach(id=>set.delete(id)); /* taken off the required list for this event */
   (ev.people||[]).forEach(id=>{if(S.people[id])set.add(id)}); /* a TBD event: the people chosen for it */
   if(ev.ad&&S.people[ev.ad]&&!(typeof PLANNING!=='undefined'&&PLANNING))set.add(ev.ad);
   if(ev.uni)uniOrchPeople(ev).forEach(id=>set.add(id));
@@ -3343,7 +3360,7 @@ function evTierMap(ev){
   const m={},add=(ids,t)=>ids.forEach(i=>{if(!(i in m))m[i]=t});
   add(eventInstructors(ev).map(x=>x.p.id),'inst');
   const reg=[],sup=[],asst=[];
-  resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{peopleFor(r).forEach(p=>((s.third||[]).includes(r)?sup:reg).push(p.id));assistantsOf(r,ev.work).forEach(p=>asst.push(p.id))})});
+  resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{const th=(s.third||[]).includes(r);peopleFor(r).forEach(p=>(th?sup:reg).push(p.id));/* the assistant of a supporting character is a supporting participant too */assistantsOf(r,ev.work).forEach(p=>(th?sup:asst).push(p.id))})});
   add(reg,'core');add(sup,'sup');add(asst,'asst');
   return m;
 }
@@ -4287,6 +4304,7 @@ document.addEventListener('click',e=>{
       ui.sel=ev.date;ui.evDraft=clone(ev);ui.evDraft.ids=ui.evDraft.ids||[];{const sib=evSibling(ev);if(sib&&sib.mode==='pick'&&sib.ids.length===1){ui.evDraft.dpart=sib.ids[0];ui.evDraft.dwork=sib.work||'';ui.evDraft.dloc=sib.loc||''}}ui.confirm=null;render();break}
     case 'cancel-event':ui.evDraft=null;render();break;
     case 'tbd-add-parts':{const dr=ui.evDraft;if(!dr)break;const ids=[...document.querySelectorAll('input[name=tbdparts]:checked')].map(i=>i.value);const set=new Set(dr.people||[]);ids.forEach(id=>partPeople(id).forEach(p=>set.add(p)));dr.people=[...set];document.querySelectorAll('input[name=tbdparts]').forEach(i=>{i.checked=false});const dt=document.querySelector('details.tbdpick');if(dt)dt.open=false;tbdRefresh();break}
+    case 'excl-rm':{const dr=ui.evDraft;if(!dr)break;dr.exclude=(dr.exclude||[]).filter(x=>x!==d.id);tbdRefresh();break}
     case 'tbd-rm':{const dr=ui.evDraft;if(!dr)break;dr.people=(dr.people||[]).filter(x=>x!==d.id);tbdRefresh();break}
     case 'ask-del':readLimForm();ui.confirm=d.id;render();break;
     case 'no-confirm':ui.confirm=null;render();break;
@@ -4573,9 +4591,10 @@ document.addEventListener('change',e=>{
     if(f==='parts')syncChars();
     commit();
   }else if(a==='tokset'){const sc0=scenes().find(x=>x.id===el.dataset.id);if(!sc0||!canAlloc(sc0)||!ui.edit.alloc){render();return}if(el.dataset.t){setAllocT(sc0,el.dataset.t,String(el.value).trim()===''?0:fromShown(sc0,el.value))}else if(String(el.value).trim()===''){delete S.plan.alloc[el.dataset.id];if(S.plan.allocT)delete S.plan.allocT[el.dataset.id]}else S.plan.alloc[el.dataset.id]=fromShown(sc0,el.value);commit()}
+  else if(a==='ev-excl-person'){const dr=ui.evDraft;if(dr&&el.value&&S.people[el.value]){dr.exclude=[...new Set([...(dr.exclude||[]),el.value])];el.value='';tbdRefresh()}}
   else if(a==='tbd-person'){const dr=ui.evDraft;if(dr&&el.value&&S.people[el.value]){dr.people=[...new Set([...(dr.people||[]),el.value])];tbdRefresh()}}
   else if(a==='evmode'){
-    ui.evDraft.mode=el.value;{const t=$('#evTbd');if(t)t.hidden=el.value!=='tbd'}$('#evPick').hidden=el.value!=='pick';$('#evRange').hidden=el.value!=='range';$('#evSec').hidden=el.value!=='section';
+    ui.evDraft.mode=el.value;{const t=$('#evTbd');if(t&&el.value==='tbd')t.open=true;tbdRefresh()}$('#evPick').hidden=el.value!=='pick';$('#evRange').hidden=el.value!=='range';$('#evSec').hidden=el.value!=='section';
   }
   if(el.closest&&el.closest('#evForm'))updateConf();
 });
