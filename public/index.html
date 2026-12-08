@@ -414,7 +414,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-08 · 69. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-08 · 70. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2465,7 +2465,8 @@ function suggestPlanCore(opt){
   const tiersOf=ev=>{const inst=new Set(eventInstructors(ev).map(y=>y.p.id)),reg=new Set(),sec=new Set();
     resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{const st=roleStat(s,r,ev.work);if(st==='none')return;/* a supporting role joins part of the work: its absence counts less, but the person is still reserved */peopleFor(r).forEach(p=>(st==='sup'?sec:reg).add(p.id));assistantsOf(r,ev.work).forEach(p=>sec.add(p.id))})});
     inst.forEach(i=>{reg.delete(i);sec.delete(i)});reg.forEach(i=>sec.delete(i));return {inst,reg,sec}};
-  let MAXOUT=0.25; /* more than this share of the participants (instructors not counted: they are a must) unavailable: do not plan it */
+  const CAP_OUT=0.35; /* a rehearsal needs 65% of its people (weighted: supporting roles count less): never plan one below that */
+  let MAXOUT=0.25; /* more than this share of the participants (instructors not counted: they are a must) unavailable: do not plan it. Never above CAP_OUT */
   const sc1=ev=>{const cf=new Set(eventConflicts(ev).map(p=>p.id)),t=tiersOf(ev),cnt=a=>[...a].filter(i=>cf.has(i)).length;
     const ib=cnt(t.inst),rb=cnt(t.reg),sb=cnt(t.sec),main=t.inst.size+t.reg.size,n=main+t.sec.size;
     const wden=t.reg.size+0.3*t.sec.size,wfrac=wden?(rb+0.3*sb)/wden:0;
@@ -2634,7 +2635,7 @@ function suggestPlanCore(opt){
     /* a need shorter than the shortest rehearsal still gets its time: the shortest rehearsal */
     for(let k=0;k<queue.length;k++){const A=queue[k];if(A.c*L>=MINLEN-0.01)continue;const b=best([{...A,c:MINLEN/L}]);if(b){put(b);queue.splice(k,1);k--}}
   };
-  for(const mo of [0.4,0.55,0.75,0.9]){
+  for(const mo of [0.3,CAP_OUT]){
     if(!queue.length||!dates.some(d=>(1-used[d])*L>=MINLEN-0.01))break;
     MAXOUT=mo;memo.clear(); /* the memory holds who is dead at the old threshold */
     lowFirst();
@@ -2644,12 +2645,12 @@ function suggestPlanCore(opt){
       splitPass();smallPass();allowEarly=false}
   }
   /* what could not be placed in order, in any way, is better placed out of order than not at all */
-  if(queue.length&&dates.some(d=>(1-used[d])*L>=MINLEN-0.01)){orderStrict=false;MAXOUT=0.9;memo.clear();lowFirst();splitPass();smallPass();orderStrict=true}
+  if(queue.length&&dates.some(d=>(1-used[d])*L>=MINLEN-0.01)){orderStrict=false;MAXOUT=CAP_OUT;memo.clear();lowFirst();splitPass();smallPass();orderStrict=true}
   MAXOUT=0.25;memo.clear();
   /* what is still waiting goes beside the parts that were rehearsed alone, wherever nobody of the two is needed in both */
   if(anyDbl&&queue.length){
     /* the second room: first with everybody free, then with more and more people missing: a room that stays empty is worse than a part with part of its people */
-    for(const mo of [0.25,0.4,0.55,0.75,0.9]){
+    for(const mo of [0.25,0.3,CAP_OUT]){
       if(!queue.length)break;
       MAXOUT=mo;memo.clear();
       for(let guard=0;queue.length&&guard<400;guard++){
