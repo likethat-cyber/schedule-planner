@@ -1,0 +1,60 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Rehearsal Planner: a shared scheduling tool for a musical production (producers, directors, instructors, chiefs of section, cast, orchestra). The UI is in English, but productions, scripts and names are often Hebrew, so parsing and display must handle RTL text and both languages.
+
+It is a Cloudflare Worker with static assets. There is no build step, no package.json, no dependencies to install, no linter and no tests.
+
+- `public/index.html`: the whole app in one file (about 4,700 lines): CSS, markup and one inline `<script>`. pdf.js and mammoth are loaded from cdnjs.
+- `src/worker.js`: serves `/api/*` through a single Durable Object (`Store`, SQLite-backed, one instance named `main`). Every other path goes to the static assets.
+- `wrangler.jsonc`: binds it together. `name` must match the Worker's name in the Cloudflare dashboard. Adding a Durable Object class needs a new migration tag.
+
+## Commands
+
+- Run locally: `npx wrangler dev`, which serves the page and the `/api` store together.
+- Deploy: `npx wrangler deploy`. Cloudflare's Git integration also runs this on every push to `main`, so pushing to `main` is deploying.
+- Without wrangler, opening `public/index.html` directly still works: the page falls back to `localStorage` ("Saved in this browser only").
+
+## Build stamp and commits
+
+Every change to the app bumps the build stamp in `public/index.html` (`id="buildStamp"`, e.g. `Build 2026-12-07 · 67`): increment the number and set today's date. The commit message starts with the same number, `Build N: ` followed by a plain-language description of the behaviour change (see `git log`).
+
+## Storage API (`src/worker.js`)
+
+One table `docs(col, id, data, rev, updated)` with three collections: `people`, `productions`, `plan` (one plan document per production, keyed by the production id).
+
+- `GET /api/sync?since=T&plan=ID[&force=1]`: every person and production changed since `T`, plus that one plan. The page polls this every few seconds while visible.
+- `GET /api/doc/:col/:id`: one document.
+- `PUT /api/doc/:col/:id` with `{data, base}`: optimistic concurrency. `base` omitted = overwrite; `base: 0` = create only; `base: rev` = update only if still at that rev. On a mismatch it returns 409 with the current `data` and `rev`, and the page merges and retries.
+- `GET /api/cal/:prod/:token.ics`: **ככהלנדר**, a person's calendar subscription feed. `token` is `people/<id>.cal`, made in the page's ככהלנדר card. It holds the person's events from the *published* schedule (`plan.pub.cast` / `.orch`, filtered by each event's `who`), never the draft. An unknown or old token, a non-member, or nothing published returns an empty calendar (200), never an error, because calendar apps keep their last copy when a fetch fails and stale events would never disappear. Each fetch is logged in the `feeds` table.
+- `GET /api/cal-status/:prod`: `{status: {personId: lastFetchMs}}` for current tokens; producers see it as chips on the People page.
+- Non-GET requests from another origin are rejected; documents are capped at 1.5 MB.
+
+## Architecture of `public/index.html`
+
+The script is divided by banner comments like `/* ---------- calendar and capacity maths ---------- */`; grep for `/\* -{5,}` to get an outline. Comments describe behaviour in plain domain language; keep that style.
+
+State and rendering:
+- `S = {people, prods, plan}` is the data; `ui` holds all view state (current view and tab, drafts, edit modes, calendar cursors).
+- Rendering is whole-view re-render from strings: `render()` → `renderNow()` sets `#view.innerHTML = currentView()`, then restores scroll positions and calls `freeze()`. Views are functions returning HTML (`viewLogin`, `viewSignup`, `viewPick`, `viewPeople`, `viewProducer`, `viewAvail`, `tabScript`, `tabSections`, `tabCast`, `planCard`, ...). Always pass user text through `esc()`.
+- Events are delegated on `document`: clicks go through one big `switch` on `data-act` (section "click handling"; orchestra actions are prefixed `o-` and handled by `orchAct`), and field changes through the `change`/`input` handlers in "form and field changes".
+- `commit()` = save the plan and re-render; `refresh(remote)` skips re-rendering while the user is typing or has a draft open, so remote updates don't clobber input.
+- Edit mode: cards are read-only until their Edit button is pressed (`startEdit`/`saveEdit`/`cancelEdit`, snapshots in `ui.snap`). Leaving a page with unsaved edits goes through `leaveDialog`.
+
+Storage on the page:
+- `initStore()` tries, in order: `window.claude.use('db')` (when hosted as a Claude artifact), then `cloudDb()` (the Worker's `/api`, wrapped to look like the same `collection().onSnapshot` / `doc().set` interface), then `localStorage`. The comment above `cloudDb()` still mentions "Pages Function + D1"; it is actually the Durable Object.
+- Concurrent edits are reconciled with a three-way merge (`merge3` / `mergeVal`) against the last version seen from the store, so the user's own changes win only where they changed something.
+- `normPlan()` fills defaults into old plan documents; when you add a field to `emptyPlan()`, make sure old plans load through `normPlan` without it.
+
+Domain pipeline (roughly the order a production is set up):
+1. Script import: `readScriptFile` (PDF via pdf.js with visual-Hebrew fixing, .docx via mammoth, legacy .doc, text in UTF-8/UTF-16/Windows-1255) → `parseScript`, which finds scenes, songs and characters in English or Hebrew stage-play and screenplay layouts. Alternatively a parts list or character matrix from .xlsx/.csv (`readXlsx` is a hand-written unzip and XML reader, no library) → `parsePartsSheets` / `parseMatrix`.
+2. Parts ("scenes" in code: songs, scenes, videos) are grouped into sections, each with a Chief of Section (`cofPerson`). Characters are matched across spellings by a normalised key.
+3. People sign up with positions (roles, characters, instructors, assistants) and enter availability limitations (the "avail" view).
+4. Timeframe: periods (`reg`, `runs`, `perf`) painted on the calendar, regular rehearsal weekdays, and the ACT 1 Run.
+5. The planner `suggestPlan()` / `suggestPlanCore()` places each part's rehearsals into planned days. It is a seeded greedy placement with randomized retries, scored by `planScore()`. Hard rules include the work-type order vocal → choreo → acting within a part, a person never in two rooms at once (doubles), every member of a part attending at least one of its rehearsals, frozen days kept as they are, and groups of parts rehearsed together. Allocation is per part and per work type (`workSplit`, `allocT`), in rehearsals or hours.
+6. Separate orchestra planner (`suggestOrch`), the cost of moving a rehearsal, publishing, and `.ics` export for Google Calendar (`buildICS`).
+
+Roles and permissions are derived from positions: `isProducer()`, Chief of Section (may edit only their own sections), instructors (may edit events they teach, `canUsePlan`). The menu in `menu()` depends on role.
