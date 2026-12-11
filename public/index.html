@@ -415,7 +415,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-10 · 75. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-11 · 76. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -965,24 +965,29 @@ const sectionChiefs=(sheets,skip)=>{
   });
   return out;
 };
-function parseMatrix(sheets){
-  for(const sh of sheets){
+function parseMatrix(sheets,o){
+  for(let si=0;si<sheets.length;si++){
+    const sh=sheets[si];
+    if(o&&o.sheet!=null&&si!==o.sheet)continue;
     const rows=sh.rows,cnt={};
     rows.forEach(r=>r.forEach((c,i)=>{if(c!==undefined&&typesOf(c).length)cnt[i]=(cnt[i]||0)+1}));
     const tcs=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
-    if(!tcs.length||cnt[tcs[0]]<3)continue;
-    const tc=+tcs[0];
+    if(!o&&(!tcs.length||cnt[tcs[0]]<3))continue;
+    const tc=o&&o.type!=null?o.type:+tcs[0]; /* o: the columns the person chose */
     /* the header row: the row with the most names to the right of the type column */
     let hr=-1,best=0;
     for(let i=0;i<Math.min(rows.length,8);i++){const n=(rows[i]||[]).filter((c,j)=>j>tc&&c!==undefined&&String(c).trim()&&markOf(c)===null).length;if(n>best){best=n;hr=i}}
-    if(hr<0||best<3)continue;
+    if(o&&o.hdr!=null)hr=o.hdr;
+    if(!o&&(hr<0||best<3))continue;
+    if(hr<0)hr=0;
     const hd=i=>String(rows[hr][i]==null?'':rows[hr][i]).replace(/\s+/g,' ').trim(),hl=i=>hd(i).toLowerCase();
     const width=Math.max(...rows.map(r=>r.length));
     const body=rows.map((r,i)=>({r:r||[],i})).filter(x=>x.i>hr);
     const textCount=c=>body.filter(x=>String(x.r[c]==null?'':x.r[c]).trim()).length;
     let nameCol=-1;
-    for(let i=0;i<tc;i++)if(/name|title|שם|part|שיר/.test(hl(i))&&!/hebrew|עברית/.test(hl(i))){nameCol=i;break}
-    if(nameCol<0){let b=0;for(let i=0;i<tc;i++){const n=body.filter(x=>{const v=String(x.r[i]||'').trim();return v&&!/^\d+$/.test(v)&&!/^(?:תמונה|scene|picture)/i.test(v)}).length;if(n>b){b=n;nameCol=i}}}
+    if(o&&o.name!=null)nameCol=o.name;
+    else for(let i=0;i<tc;i++)if(/name|title|שם|part|שיר/.test(hl(i))&&!/hebrew|עברית/.test(hl(i))){nameCol=i;break}
+    if(nameCol<0&&!o){let b=0;for(let i=0;i<tc;i++){const n=body.filter(x=>{const v=String(x.r[i]||'').trim();return v&&!/^\d+$/.test(v)&&!/^(?:תמונה|scene|picture)/i.test(v)}).length;if(n>b){b=n;nameCol=i}}}
     if(nameCol<0)continue;
     let heCol=-1,secCol=-1,listCol=-1;
     for(let i=0;i<width;i++){
@@ -990,6 +995,7 @@ function parseMatrix(sheets){
       if(secCol<0&&/^(?:מקטע|section)$/.test(hl(i)))secCol=i;
       if(listCol<0&&i>tc&&/משתתפ|participants/.test(hl(i))&&!/סה"?כ|סהכ|סך|total|count/.test(hl(i)))listCol=i;
     }
+    if(o&&o.list!=null)listCol=o.list;
     const numCol=(()=>{for(let i=0;i<tc;i++)if(i!==nameCol&&body.filter(x=>/^\d+$/.test(String(x.r[i]||'').trim())).length>=3)return i;return -1})();
     const picCol=(()=>{for(let i=0;i<tc;i++)if(i!==nameCol&&i!==numCol&&body.filter(x=>/^(?:תמונה|scene|picture)\b/i.test(String(x.r[i]||'').trim())).length>=2)return i;return -1})();
     const isActRow=r=>/^(?:act|מערכה)\b/i.test(String(r[nameCol]||'').trim())&&!typesOf(r[tc]).length&&!r.some((c,i)=>i>tc&&c!==undefined&&String(c).trim());
@@ -997,16 +1003,17 @@ function parseMatrix(sheets){
     /* the character columns: they hold marks, and end at the first column that holds anything else */
     const STOP=/סה"?כ|סהכ|סך|total|count|sum|משתתפ|participants|hebrew|עברית|section|מקטע|note|הערה/i;
     const chars=[];
-    for(let c=tc+1;c<width;c++){
+    if(o&&o.from!=null){for(let c=o.from;c<=Math.min(o.to==null?width-1:o.to,width-1);c++){const h=hd(c)||('Column '+colLetter(c));if(c!==nameCol&&c!==tc)chars.push({col:c,name:h})}}
+    else for(let c=tc+1;c<width;c++){
       const h=hd(c);if(!h)continue;
       if(STOP.test(h)&&chars.length)break;
       const vals=partRows.map(x=>x.r[c]).filter(v=>v!==undefined&&String(v).trim());
       if(vals.length&&vals.filter(v=>markOf(v)===null).length>vals.length*0.3)break;
       chars.push({col:c,name:h});
     }
-    if(chars.length<2)continue;
+    if(chars.length<(o?1:2))continue;
     const marked=chars.filter(ch=>partRows.some(x=>['V','E','voice','?'].includes(markOf(x.r[ch.col]))));
-    if(marked.length<2)continue;
+    if(marked.length<(o?1:2))continue;
     /* read the parts */
     const parts=[];let act='',pic='';
     body.forEach(({r})=>{
@@ -1027,7 +1034,7 @@ function parseMatrix(sheets){
       if(listCol>=0)s.heList=String(r[listCol]||'').split(/[,،;]/).map(x=>x.replace(/\s+/g,' ').trim().replace(/\s+(?=\d)/,'')).filter(x=>x&&!HE_GROUP.has(x));
       parts.push(s);
     });
-    if(parts.length<3)continue;
+    if(parts.length<(o?1:3))continue;
     /* the Hebrew name of each character: the one whose list of parts fits the character's own best */
     const inRows=n=>new Set(parts.map((s,i)=>s.parts.includes(n)||s.ens.includes(n)||s.maybe.includes(n)?i:-1).filter(i=>i>=0));
     const cRows={};chars.forEach(ch=>{cRows[ch.name]=inRows(ch.name)});
@@ -1059,16 +1066,18 @@ function parseMatrix(sheets){
     const groups={};
     parts.forEach(s=>s.parts.forEach(n=>{groups[n]=(groups[n]||0)+1}));
     const cands=characters.map(c=>({name:c.name,scenes:groups[c.name]||0,lines:groups[c.name]||0,strong:true}));
-    return {title:'',scenes:parts,cands,groups:{},pages:0,sections:secs,missing:[],extraSections:[],matrix:true,characters,
+    return {title:'',scenes:parts,cands,groups:{},pages:0,sections:secs,missing:[],extraSections:[],matrix:true,characters,cols:{mode:'matrix',sheet:si,hdr:hr,name:nameCol,type:tc,from:chars[0].col,to:chars[chars.length-1].col,list:listCol},
       stats:{chars:characters.length,he:characters.filter(c=>c.he).length,ens:parts.filter(s=>s.ens.length).length,maybe:parts.filter(s=>s.maybe.length).length,noType:parts.filter(s=>!s.types.length).length,noSec:parts.filter(s=>!s.sec).length}};
   }
   return null;
 }
-function parsePartsSheets(sheets){
-  const mx=parseMatrix(sheets);if(mx)return mx;
+function parsePartsSheets(sheets,o){
+  if(o&&o.mode==='matrix'){const m=parseMatrix(sheets,o);if(!m)throw new Error('No parts were found with those columns. Check the part name column and the columns of the characters.');return m}
+  const mx=o?null:parseMatrix(sheets);if(mx)return mx;
   const hdr=(rows,n)=>rows.slice(0,n);
   /* the sheet of parts: one column is mostly "Song" / "Scene" */
   let pick=null;
+  if(o&&o.sheet!=null&&sheets[o.sheet])pick={sh:sheets[o.sheet],typeCol:o.type==null?-1:o.type};
   sheets.forEach(sh=>{
     if(pick)return;
     const cnt={};sh.rows.forEach(r=>r.forEach((c,i)=>{if(typeOf(c))cnt[i]=(cnt[i]||0)+1}));
@@ -1076,16 +1085,20 @@ function parsePartsSheets(sheets){
     if(best!==undefined&&cnt[best]>=3)pick={sh,typeCol:+best};
   });
   if(!pick)throw new Error('No list of parts was found. The sheet needs a column with “Song” / “Scene” (שיר / סצנה), the name of each part and its participants.');
-  const rows=pick.sh.rows,tc=pick.typeCol;
+  const rows=pick.sh.rows,tc=pick.typeCol,si0=sheets.indexOf(pick.sh);
   const head=hdr(rows,6).flatMap(r=>r.map((c,i)=>({c:String(c||'').toLowerCase().replace(/[-–:]+\s*$/,'').trim(),i}))).filter(x=>x.c);
   const findHead=(re,from)=>{const h=head.filter(x=>re.test(x.c)&&(from===undefined||x.i>from));return h.length?h[0].i:-1};
   let nameCol=findHead(/song|scene|name|title|שם|שיר|קטע|סצנ/,tc);if(nameCol<0)nameCol=tc+1;
   let partsCol=findHead(/משתתפ|participants|cast|characters|דמויות|שחקנים/);if(partsCol<0)partsCol=nameCol+1;
+  if(o&&o.name!=null)nameCol=o.name;
+  if(o&&o.list!=null)partsCol=o.list;
   const secCol=findHead(/^(?:מקטע|section)$/);
   const numCol=tc>0&&rows.filter(r=>/^\d+(?:\.\d+)*\.?$/.test(String(r[tc-1]||'').trim())).length>=3?tc-1:-1;
   const scenes=[],hdrOnly=new Set();
-  rows.forEach(r=>{
-    const ty=typeOf(r[tc]);if(!ty)return;
+  rows.forEach((r,ri)=>{
+    let ty=tc>=0?typeOf(r[tc]):'';
+    if(o){if(ri<=(o.hdr==null?0:o.hdr))return;if(!ty&&/^(?:act|מערכה)\b/i.test(String(r[nameCol]||'').trim()))return;ty=ty||'part'}
+    if(!ty)return;
     const title=String(r[nameCol]||'').replace(/\s+/g,' ').trim();if(!title)return;
     scenes.push({kind:ty,num:numCol>=0?String(r[numCol]||'').trim().replace(/\.0$/,''):'',title,raw:splitCharacters(r[partsCol]),secName:secCol>=0?String(r[secCol]||'').replace(/\s+/g,' ').trim():''});
   });
@@ -1147,7 +1160,7 @@ function parsePartsSheets(sheets){
   Object.keys(groups).forEach(k=>{canon[k]=Object.entries(groups[k].names).sort((a,b)=>b[1]-a[1]||a[0].length-b[0].length)[0][0]});
   scenes.forEach(s=>{const seen=new Set();s.parts=[];s.raw.forEach(n=>{const k=charKey(n),c=canon[k];if(!seen.has(k)){seen.add(k);s.parts.push(c)}});delete s.raw});
   const cands=Object.keys(groups).map(k=>({name:canon[k],scenes:groups[k].scenes,lines:groups[k].scenes,strong:true})).sort((a,b)=>b.scenes-a.scenes||a.name.localeCompare(b.name));
-  return {title:'',scenes,cands,groups:{},pages:0,sections:secs.map(s=>({name:s.name,cofName:s.cofName})),missing,extraSections:extra};
+  return {title:'',scenes,cands,groups:{},pages:0,sections:secs.map(s=>({name:s.name,cofName:s.cofName})),missing,extraSections:extra,cols:{mode:'list',sheet:si0,hdr:o&&o.hdr!=null?o.hdr:0,name:nameCol,type:tc,list:partsCol}};
 }
 
 /* ---------- reading script files ---------- */
@@ -1668,6 +1681,10 @@ function charsCellHTML(s,names){
 }
 const rehLen=()=>+S.plan.rehLen||120;
 /* a frozen day keeps its events when a new plan is suggested: nothing on it is changed and nothing is added to it */
+/* one event can be frozen on its own: it then counts as a fact, like an event added by hand, and the next plan is built around it (frz). A frozen event is no longer a suggestion; unfreezing makes it one again. Events rehearsed at the same time as it (a double) go with it. */
+const evGroup=e=>S.plan.events.filter(x=>x.id===e.id||(e.dbl&&x.dbl===e.dbl));
+function freezeEvent(e,on){evGroup(e).forEach(x=>{if(on){delete x.sug;x.frz=true}else{delete x.frz;x.sug=true}})}
+const freezableEvents=()=>S.plan.events.filter(e=>e.type==='rehearsal'&&!e.auto&&e.mode!=='full'&&(e.sug||e.frz)&&!(e.sug&&frozenDate(e.date))).sort((a,b)=>(a.date+(a.time||'')<b.date+(b.time||'')?-1:1));
 const frozenDate=d=>!!((S.plan.freezeTo&&d<=S.plan.freezeTo)||(S.plan.frozenDays||[]).includes(d));
 /* every rehearsal starts with a warm up and has a break; both are fixed time inside the rehearsal, not events */
 const MINLEN=30; /* an event is at least this many minutes, in steps of 5 */
@@ -2205,7 +2222,7 @@ function tabScript(){
     <td class="menucell"><button class="kebab" data-act="row-menu" data-i="${i}" aria-label="Row options" aria-haspopup="menu" aria-expanded="${ui.menuRow===i}">⋯</button>${ui.menuRow===i?`<div class="rowmenu" role="menu"><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="up" ${i===0?'disabled':''}>Move up</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="down" ${i===sc.length-1?'disabled':''}>Move down</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="top" ${i===0?'disabled':''}>Move to the top</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="bottom" ${i===sc.length-1?'disabled':''}>Move to the bottom</button>${isProducer()?`<button role="menuitem" data-act="add-scene" data-at="${i}">Add a part below</button><button role="menuitem" class="danger" data-act="del-scene" data-i="${i}">Remove</button>`:''}</div>`:''}</td></tr>`;
   });
   const canReview=!ui.review&&(ui.rawText||S.plan.script.approved);
-  return `${ui.review?reviewCard():''}<div class="card"><div class="row between"><div><h2>Parts</h2></div></div>
+  return `${ui.cols?colsCard():''}${ui.review?reviewCard():''}<div class="card"><div class="row between"><div><h2>Parts</h2></div></div>
     <div class="row"><label class="btn pri" style="cursor:pointer">${ui.busy?'Reading…':'Upload script'}<input type="file" id="scriptFile" accept=".pdf,.doc,.docx,.txt,.md" hidden></label>
     <label class="btn" style="cursor:pointer" title="A spreadsheet with the parts, their participants and, optionally, the sections">Upload a parts list<input type="file" id="partsFile" accept=".xlsx,.csv,.tsv,.txt" hidden></label>
     ${S.plan.script.name?`<span class="chip">${esc(S.plan.script.name)}</span>`:''}
@@ -2898,8 +2915,11 @@ function planCard(){
       <div class="stat"><small>Parts</small><strong>${sc.length}</strong></div>
       ${(()=>{const dn=perSceneScheduled(),open=sc.filter(s=>['none','part'].includes(partStatus(s,dn))),left=open.reduce((a,s)=>a+Math.max(0,unitsOf(s)-(dn[s.id]||0)),0);return `<button type="button" class="stat btnlike ${open.length?'warn':''}" data-act="goto-open" title="Open the parts that still need rehearsals placed by hand, the biggest first"><small>Left to allocate manually</small><strong>${r2(left)} <span style="font-size:13px;font-weight:400">${r2(left)===1?'rehearsal':'rehearsals'}</span></strong><span class="small muted">${hrs(left)} · ${open.length} ${open.length===1?'part':'parts'} · open the list</span></button>`})()}</div>
     ${need>days.length*(rehLen()-brkMin())/rehLen()&&days.length?`<div class="note warn">There are more rehearsals than days. The biggest parts are placed first and the rest are listed as left out.</div>`:''}
+    ${attBannerHTML()}
     ${stale?`<div class="note warn">Availability, roles, allocations or rehearsals added by hand changed since the last suggestion. Click Suggest a plan to update it.</div>`:''}
     <div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:8px">Keep every event up to and including <input type="date" id="plan-freeze" value="${esc(S.plan.freezeTo||'')}"></label><span class="small muted">${(S.plan.frozenDays||[]).length?`${(S.plan.frozenDays||[]).length} more ${(S.plan.frozenDays||[]).length===1?'day is':'days are'} frozen one by one. `:''}Frozen days stay exactly as they are in the next plan; freeze a single day from its panel on the calendar.</span></div>
+    ${(()=>{const fe=freezableEvents();if(!fe.length&&!S.plan.events.some(x=>x.frz))return '';const nf=fe.filter(x=>x.frz).length;return `<details class="evmp groupbox" id="frzList" ${ui.frzOpen?'open':''}><summary><b>Freeze single events</b> <span class="small muted">${nf?nf+' frozen · ':''}pick events the next plan must keep and work around</span></summary>
+      <div class="checks" style="max-height:260px;overflow:auto;margin-top:8px">${fe.map(x=>`<label><input type="checkbox" data-act="freeze-ev-box" data-id="${esc(x.id)}" ${x.frz?'checked':''}><span dir="auto">${fmtDate(x.date,{weekday:'short',day:'numeric',month:'short'})} ${esc(x.time||'')} · ${esc(contentBase(x))}${x.work&&x.mode!=='full'?' · '+esc((WORK[x.work]||{}).name||x.work):''}</span></label>`).join('')||'<span class="small muted">No suggested events yet.</span>'}</div></details>`})()}
     <div class="row"><button class="btn pri" data-act="suggest-plan" ${why||ui.sugBusy?'disabled':''}>${ui.sugBusy?'<span class="spin" aria-hidden="true"></span> Finding the best plan…':'Suggest a plan'}</button>${prod?`<button class="btn" data-act="o-publish" data-sp="cast" title="Show the current schedule to everybody on the Calendar page">Publish schedule</button>`:''}
 
       <span class="small muted" role="status">${ui.sugBusy?'Trying many ways to place the parts, up to 3 seconds.':(why||'')}</span></div>
@@ -3009,7 +3029,7 @@ function requiredHTML(e,open){
 const evRange=e=>e.time?`${e.time}–${fmtT(toMin(e.time)+evLen(e))}`:'';
 /* the events of a day. Parts rehearsed together (a double) are one rehearsal with a line per part. */
 function evBadges(e){
-  return `${e.auto?' <span class="chip">Planned</span>':''}${e.sug?' <span class="chip">Suggested</span>':''}${!e.auto&&!e.sug&&e.type==='rehearsal'?' <span class="chip" title="Added or edited by hand. The plan is built around it.">By hand</span>':''}`;
+  return `${e.auto?' <span class="chip">Planned</span>':''}${e.sug?' <span class="chip">Suggested</span>':''}${e.frz?' <span class="chip warn" title="Frozen: the next suggested plan keeps this event as it is and works around it">Frozen</span>':''}${!e.auto&&!e.sug&&!e.frz&&e.type==='rehearsal'?' <span class="chip" title="Added or edited by hand. The plan is built around it.">By hand</span>':''}`;
 }
 function evRowHTML(e,prod,sub){
   const cf=eventConflicts(e),can=canEditEvent(e),me_=iAmRequired(e),fo=ui.focusEv===e.id;
@@ -3020,7 +3040,7 @@ function evRowHTML(e,prod,sub){
   const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}`:`<b>${EVT[e.type].name}</b>`;
   const ms0=missOf(e),hz=evHeat(e),chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${hz}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${partCount(e).out?partCount(e).out+' of '+partCount(e).all+' unavailable':'instructor unavailable'}</span>`:''}${evBadges(e)}${(!sub||sub==='seq')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
   const sec=`${sub||byPart?`<div class="small muted" dir="auto">${[byPart&&!sub?(e.actrun?'Run':'Rehearsal'):'',e.loc?esc(e.loc):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${ins}</div>`}`;
-  const btns=can?`<div class="row"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}">✎ Edit</button>${prod?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}">Delete</button>`):''}</div>`:'';
+  const btns=can?`<div class="row"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}">✎ Edit</button>${prod&&e.type==='rehearsal'&&!e.auto&&(e.sug||e.frz)?`<button class="btn sm" data-act="freeze-ev" data-id="${e.id}" title="${e.frz?'Make it a suggestion again: the next plan may move it':'The next plan keeps this event as it is and works around it'}">${e.frz?'Unfreeze':'❄ Freeze'}</button>`:''}${prod?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}">Delete</button>`):''}</div>`:'';
   return `<div class="${sub?'evsub':'evrow'} ${cf.length?'bad h'+hz:''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1">${head}${chips}
       ${sec}
       ${cf.length?missLine(e,new Map(requiredOf(e).people.map(x=>[x.p.id,x.role]))):''}
@@ -3109,6 +3129,7 @@ function readEvForm(){
   if(full){const pp=[...new Set((dr.people||[]).filter(id=>S.people[id]))];if(pp.length)ev.people=pp;if(mode!=='tbd'){const ex=[...new Set((dr.exclude||[]).filter(id=>S.people[id]))];if(ex.length)ev.exclude=ex}}
   else{if(prev&&prev.people)ev.people=prev.people.slice();if(prev&&prev.exclude)ev.exclude=prev.exclude.slice()}
   if(prev&&prev.dbl)ev.dbl=prev.dbl;
+  {const fz=$('#ev-frz');if(fz&&fz.checked)ev.frz=true}
   if(prev&&prev.brkLen){ev.brkAt=prev.brkAt;ev.brkLen=prev.brkLen}
   if(prev&&prev.wuLen)ev.wuLen=prev.wuLen;
   {const u=$('#ev-uni');ev.uni=u?u.checked:!!(prev&&prev.uni);if(!ev.uni)delete ev.uni;else if(prev&&prev.inst)ev.inst=prev.inst}
@@ -3188,6 +3209,7 @@ function evForm(){
       <label class="f">Location (optional)<input type="text" id="ev-loc" dir="auto" list="venueList" value="${esc(dr.loc)}"></label><datalist id="venueList">${dblCfg().venues.map(v=>`<option value="${esc(v.name)}">`).join('')}</datalist>
       ${setd?'':`<label class="f">Work on (scenes and songs)<select id="ev-work"><option value="">The whole part, all kinds</option>${WORK_ORDER.map(k=>`<option value="${k}" ${dr.work===k?'selected':''}>${WORK[k].name}</option>`).join('')}</select></label>`}
       <label class="f" style="grid-column:1/-1">Notes (optional)<textarea id="ev-note" dir="auto" rows="3" maxlength="1000" placeholder="Anything people should know about this event">${esc(dr.note||'')}</textarea></label>
+      ${(()=>{const pe=dr.id?S.plan.events.find(x=>x.id===dr.id):null;return full&&pe&&pe.type==='rehearsal'&&!pe.auto&&(pe.sug||pe.frz)?`<label class="f" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ev-frz" ${pe.frz?'checked':''}><span><b>Freeze this event</b> <span class="small muted">The next suggested plan keeps it as it is and works around it, like an event added by hand.</span></span></label>`:''})()}
       ${setd||!adList().length||dr.type!=='rehearsal'?'':`<label class="f">Assistant director<select id="ev-ad"><option value="">Automatic: the planner picks one who is free</option><option value="none" ${dr.ad==='none'?'selected':''}>None</option>${adList().map(p=>`<option value="${p.id}" ${p.id===dr.ad?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}
       ${setd?'':`<label class="f">Instructor (optional)<select id="ev-mgr" dir="auto"><option value="">Default: the part's instructors, or its Chief of Section</option>${(dr.mgr&&!names.includes(dr.mgr)?[dr.mgr,...names]:names).map(n=>`<option value="${esc(n)}" ${n===dr.mgr?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`}
     </div>
@@ -3295,6 +3317,16 @@ function tabRehearse(noSum){
     :`<div class="empty"><b>No parts yet</b><span class="muted small">${prodr?'Upload the script or a list of parts to get the list to allocate.':'The producers have not added the parts yet.'}</span>${prodr?'<button class="btn pri" data-act="page" data-k="script">Open script</button>':''}</div>`}</div>`;
 }
 
+/* ---------- members changing their attendance: producers are told in the plan until they look ---------- */
+/* every change to a person's limitations is stamped with when and by whom */
+function stampAtt(p){const m=me();p.limAt=Date.now();p.limBy=m?m.id:p.id}
+const attUpdates=()=>{const m=me(),seen=((S.plan.attSeen||{})[m&&m.id])||0;return members().filter(p=>p.limAt&&p.limBy===p.id&&p.limAt>seen&&(!m||p.id!==m.id)).sort((a,b)=>b.limAt-a.limAt)};
+const agoTxt=t=>{const m=Math.max(1,Math.round((Date.now()-t)/60000));return m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' days ago'};
+function attBannerHTML(){
+  if(!isProducer())return '';
+  const u=attUpdates();if(!u.length)return '';
+  return `<div class="note warn" role="status" id="attBanner"><div class="row between" style="gap:8px"><div><b>${u.length===1?'1 member updated their attendance':u.length+' members updated their attendance'}</b> since you last checked: ${u.slice(0,8).map(p=>`<span dir="auto">${esc(p.name)}</span> <span class="small muted">(${agoTxt(p.limAt)})</span>`).join(', ')}${u.length>8?' …':''}.<br><span class="small">The plan below may no longer fit. Press Suggest a plan to build it again.</span></div><button type="button" class="btn sm" data-act="att-seen">Got it</button></div></div>`;
+}
 /* ---------- time and limitation helpers ---------- */
 function getMe(){try{return localStorage.getItem('rp-me')||''}catch(e){return ''}}
 function setMe(id){try{localStorage.setItem('rp-me',id)}catch(e){}}
@@ -3633,6 +3665,7 @@ function saveLim(){
       else{orig.until=addDays(d.occ,-1);orig.skip=(orig.skip||[]).filter(x=>x<d.occ);l.id=uid('l');if(later.length)l.skip=later;p.limits.push(l)}
     }
   }else{const i=p.limits.findIndex(x=>x.id===l.id);if(i>=0)p.limits[i]=l;else p.limits.push(l)}
+  stampAtt(p);
   savePerson(p).then(ok=>{if(ok){ui.limDraft=null;ui.welcome=null;render()}});
 }
 /* =====================================================================
@@ -3649,14 +3682,20 @@ function orchManage(){return orchProducer()||orchConductor()}
 function instList(){const o=(S.plan&&S.plan.orch)||{};return [...ORCH_POS.filter(x=>x!=='Conductor'&&x!=='Orchestra Producer'),...(o.extra||[]).filter(x=>!ORCH_POS.some(y=>y.toLowerCase()===x.toLowerCase()))]}
 function isMusician(p){const l=instList().map(x=>x.toLowerCase());return posOf(p).some(x=>l.includes(x.toLowerCase()))}
 function inOrchSpace(){const m=me();if(!m)return false;if(isProducer())return true;const l=myPosL();return l.includes('conductor')||l.includes('orchestra producer')||isMusician(m)}
-const orchSongs=()=>scenes().filter(isSong);
+/* the orchestra can have a parts file of its own (S.plan.orch.file); without one its songs are the songs of the script */
+const orchFile=()=>S.plan.orch.file&&Array.isArray(S.plan.orch.file.items)?S.plan.orch.file:null;
+const orchSongs=()=>{const f=orchFile();return f?f.items.map(x=>({id:x.id,title:x.title,num:x.num,kind:'song',orchType:x.type,hours:x.hours})):scenes().filter(isSong)};
+const orchSong=id=>orchSongs().find(s=>s.id===id)||null;
+/* the file row of a song: by its id, or, for a song of the script, by its name */
+function orchItemFor(sid){const f=orchFile();if(!f)return null;const it=f.items.find(x=>x.id===sid);if(it)return it;const sc=scenes().find(x=>x.id===sid);if(!sc)return null;const k=partKey(sc.title||'');return k?f.items.find(x=>partKey(x.title)===k)||null:null}
 const songName=s=>s.title||sceneLabel(s);
 const orchStart=()=>(S.plan.orch.start||'19:00');
 const orchLen=()=>+S.plan.orch.len||120;
 const orchSongMin=()=>+S.plan.orch.songMin||30;
 const orchEvLen=e=>+e.len||orchLen();
-function songInst(sid){const p=S.plan.orch.parts[sid];return p&&Array.isArray(p.inst)?p.inst.filter(i=>instList().includes(i)):instList()}
-function songUnits(sid){const p=S.plan.orch.parts[sid];return p&&p.units!=null&&p.units!==''?Math.max(0,+p.units||0):1}
+function songInst(sid){const p=S.plan.orch.parts[sid];if(p&&Array.isArray(p.inst))return p.inst.filter(i=>instList().includes(i));const it=orchItemFor(sid);if(it)return instList().filter(i=>it.play&&it.play[i]&&it.play[i]!=='none');return instList()}
+const songPlay=(sid,i)=>{const it=orchItemFor(sid);return it&&it.play?it.play[i]||'':''}
+function songUnits(sid){const p=S.plan.orch.parts[sid];if(p&&p.units!=null&&p.units!=='')return Math.max(0,+p.units||0);const it=orchItemFor(sid);return it&&it.hours?Math.max(1,Math.ceil(it.hours*60/orchLen()-1e-9)):1}
 function evInstUnion(ev){
   if(Array.isArray(ev.inst))return ev.inst;
   const ss=(ev.songs||[]).filter(id=>orchSongs().some(s=>s.id===id));
@@ -3675,7 +3714,7 @@ const orchPct=ev=>{const n=orchEvPeople(ev).length;return n?orchConflicts(ev).le
 const orchHeat=ev=>{const n=orchConflicts(ev).length;return n?(heatMode()==='count'?heatLevel(n):Math.max(1,heatP(orchPct(ev)))):0};
 function orchConflicts(ev){const t=ev.time?toMin(ev.time):0;return unavailable(orchEvPeople(ev),ev.date,t,ev.time?t+orchEvLen(ev):1440,!ev.time)}
 function orchTitle(e){
-  const names=(e.songs||[]).map(id=>{const s=scenes().find(x=>x.id===id);return s?songName(s):''}).filter(Boolean);
+  const names=(e.songs||[]).map(id=>{const s=orchSong(id)||scenes().find(x=>x.id===id);return s?songName(s):''}).filter(Boolean);
   if(e.label&&!names.length)return e.label;
   return names.length>3?names.slice(0,3).join(', ')+' +'+(names.length-3):(names.join(', ')||'Orchestra rehearsal');
 }
@@ -3735,7 +3774,7 @@ function suggestOrch(){
   if(!fr.first||!fr.last){out.flags.push('Set the first rehearsal and the last performance in the Production Setting first.');o.sugg=out;return out}
   if(!(o.days||[]).length){out.flags.push('Choose the default rehearsal days of the orchestra first.');o.sugg=out;return out}
   if(!peopleFor('Conductor').length)out.flags.push('No conductor has joined yet. A rehearsal needs the conductor, so add one in People.');
-  const songs=orchSongs(),order=new Map(scenes().map((s,i)=>[s.id,i]));
+  const songs=orchSongs(),order=new Map(orchSongs().map((s,i)=>[s.id,i]));
   const left=songs.map(s=>({id:s.id,n:Math.max(0,Math.ceil(songUnits(s.id)-1e-9)-orchPlannedOf(s.id))}));
   const U=[];for(let p=1;;p++){let any=false;left.forEach(x=>{if(x.n>=p){U.push(x.id);any=true}});if(!any)break}
   if(!U.length){out.flags.push(songs.length?'Every song already has its rehearsals planned.':'There are no songs yet. Upload the script and mark songs.');o.sugg=out;return out}
@@ -3764,7 +3803,7 @@ function suggestOrch(){
     if(cost(a,t[a],t)+cost(b,t[b],t)<cur-1e-9){assign[a]=t[a];assign[b]=t[b];ch=true}}if(!ch)break}
   groups.forEach((g,i)=>{
     const date=dates[assign[i]];
-    if(groupDead(g,date)){out.flags.push(`Not planned: ${g.map(id=>{const s=scenes().find(x=>x.id===id);return s?songName(s):''}).join(', ')}. More than 25% of the players are unavailable on every free day. Plan it by hand.`);return}
+    if(groupDead(g,date)){out.flags.push(`Not planned: ${g.map(id=>{const s=orchSong(id);return s?songName(s):''}).join(', ')}. More than 25% of the players are unavailable on every free day. Plan it by hand.`);return}
     const songsOrd=g.slice().sort((a,b)=>order.get(a)-order.get(b));
     out.events.push({id:uid('o'),date,time:orchStart(),len:orchLen(),songs:[...new Set(songsOrd)],auto:true,sug:true});
   });
@@ -3872,7 +3911,101 @@ function tabOrch(){
   return `<div class="card"><div class="row between"><div><h2>Orchestra</h2><p class="muted small">${esc(orchRoleNote())}</p></div>
     <div class="row" data-keep><label class="pick"><input type="checkbox" data-o="showcast" ${ui.showCast?'checked':''}><span>Show cast events</span></label>${orchProducer()?`<button class="btn pri" data-act="o-publish" data-sp="orch">Publish orchestra schedule</button>`:''}</div></div>
     <p class="small muted">${orchPubLine('orch')}</p></div>
-    ${orchPartsCard()}${orchPlanCard()}${sep?orchPlannerCard():''}${orchCalCard()}${orchDayPanel()}`;
+    ${orchFileCard()}${orchPartsCard()}${orchPlanCard()}${sep?orchPlannerCard():''}${orchCalCard()}${orchDayPanel()}`;
+}
+/* ---------- the orchestra's own parts file: a row for each part, a column for each instrument saying how much of the part it plays ---------- */
+/* 'all' = the whole part, 'part' = some of it, 'none' = does not play, null = not a word of this kind */
+function playOfCell(c){
+  const t=String(c==null?'':c).replace(/\s+/g,' ').trim().toLowerCase();
+  if(!t)return 'none';
+  if(/^(?:לא|no\b|none|not\b|[-–—]+$|n\/a)/.test(t))return 'none';
+  if(/^(?:חלק|part\b|partial|some)/.test(t))return 'part';
+  if(/^(?:כל|all\b|full|whole|v$|x$|✓|✔|כן|yes|1$|מנגן|plays)/.test(t))return 'all';
+  return null;
+}
+function parseOrchSheets(sheets,o){
+  for(let si=0;si<sheets.length;si++){
+    if(o&&o.sheet!=null&&si!==o.sheet)continue;
+    const rows=sheets[si].rows,width=sheetWidth(sheets[si]);
+    let hdr=0;
+    if(o&&o.hdr!=null)hdr=o.hdr;
+    else{for(let i=0;i<Math.min(rows.length,6);i++)if((rows[i]||[]).filter(c=>c!==undefined&&String(c).trim()).length>=4){hdr=i;break}}
+    const hd=i=>String((rows[hdr]||[])[i]==null?'':rows[hdr][i]).replace(/\s+/g,' ').trim(),hl=i=>hd(i).toLowerCase();
+    const body=rows.map((r,i)=>({r:r||[],i})).filter(x=>x.i>hdr);
+    const vals=c=>body.map(x=>x.r[c]).filter(v=>v!==undefined&&String(v).trim());
+    /* the instrument columns: nearly all of their cells say how much is played */
+    const isPlay=c=>{const v=vals(c);return v.length>=3&&v.filter(x=>playOfCell(x)!==null).length>=v.length*0.8&&v.some(x=>playOfCell(x)==='all')};
+    let from,to;
+    if(o&&o.from!=null){from=o.from;to=o.to==null?width-1:o.to}
+    else{const pc=[];for(let c=0;c<width;c++)if(isPlay(c))pc.push(c);if(pc.length<2)continue;from=pc[0];to=pc[pc.length-1]}
+    const find=re=>{for(let i=0;i<width;i++)if(re.test(hl(i)))return i;return -1};
+    let nameCol=o&&o.name!=null?o.name:find(/^(?:שם|name|title|song|שיר|שם הקטע|part)/);
+    if(nameCol<0){let b=0;for(let i=0;i<from;i++){const n=vals(i).filter(v=>!/^[\d.]+$/.test(String(v).trim())).length;if(n>b){b=n;nameCol=i}}}
+    if(nameCol<0)continue;
+    const typeCol=o&&o.type!=null?o.type:find(/סוג|type|kind/);
+    const hoursCol=o&&o.hours!=null?o.hours:find(/שעות|שעה|hours|hrs|זמן|time|דקות|minutes/);
+    const numCol=o&&o.num!=null?o.num:(()=>{const k=find(/^(?:מס|#|no\.?|num)/);if(k>=0&&k!==nameCol)return k;for(let i=0;i<nameCol;i++)if(vals(i).filter(v=>/^[\d.]+$/.test(String(v).trim())).length>=3)return i;return -1})();
+    const insts=[];for(let c=from;c<=Math.min(to,width-1);c++){if(c===nameCol||c===typeCol||c===hoursCol||c===numCol)continue;insts.push({col:c,name:hd(c)||('Column '+colLetter(c))})}
+    if(!insts.length)continue;
+    const hoursOf=v=>{const t=String(v==null?'':v).trim();if(!t)return null;if(/^\d+:\d+/.test(t)){const a=t.split(':');return (+a[0])+(+a[1]||0)/60}const n=parseFloat(t.replace(',','.'));if(isNaN(n))return null;return /דקות|minutes|min/.test(hl(hoursCol))?n/60:n};
+    const items=[];
+    body.forEach(({r:row})=>{
+      const title=String(row[nameCol]==null?'':row[nameCol]).replace(/\s+/g,' ').trim();if(!title)return;
+      const play={};insts.forEach(x=>{const k=playOfCell(row[x.col]);play[x.name]=k||'none'});
+      const num=numCol>=0?String(row[numCol]==null?'':row[numCol]).trim().replace(/\.0$/,''):'';
+      items.push({num,title,type:typeCol>=0?String(row[typeCol]==null?'':row[typeCol]).replace(/\s+/g,' ').trim():'',hours:hoursCol>=0?hoursOf(row[hoursCol]):null,play});
+    });
+    if(!items.length)continue;
+    return {items,instruments:insts.map(x=>x.name),cols:{sheet:si,hdr,name:nameCol,type:typeCol,hours:hoursCol,num:numCol,from,to}};
+  }
+  throw new Error('No orchestra parts were found. The sheet needs a column with the part names and a column for each instrument, saying whether it plays all of the part, some of it or none.');
+}
+/* the file becomes the orchestra's list of songs; its instruments join the list of instruments */
+function applyOrchFile(res,fileName){
+  const o=S.plan.orch,used=new Set();
+  const hash=t=>{let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return Math.abs(h).toString(36)};
+  const items=res.items.map(x=>{let id='oc'+hash(x.num+'|'+partKey(x.title)),n=1;while(used.has(id))id='oc'+hash(x.num+'|'+partKey(x.title)+'|'+(++n));used.add(id);return Object.assign({id},x)});
+  o.file={name:fileName,at:new Date().toISOString(),items,instruments:res.instruments};
+  o.extra=o.extra||[];
+  res.instruments.forEach(n=>{if(!instList().some(y=>y.toLowerCase()===n.toLowerCase()))o.extra.push(n)});
+  /* room for as many songs in a rehearsal as their estimated time allows */
+  const hs=items.map(x=>x.hours).filter(h=>h>0);
+  if(hs.length){const avg=hs.reduce((a,b)=>a+b,0)/hs.length*60;o.songMin=Math.max(5,Math.min(240,Math.round(avg/5)*5))}
+  pruneOrch();
+}
+const OC_FIELDS=[['hdr','Row with the column titles'],['name','Part names'],['type','Type'],['hours','Estimated hours'],['num','Part number']];
+function beginOrchColumns(sheets,fileName){
+  let o=null,err='';
+  try{o=parseOrchSheets(sheets).cols}catch(e){err=e.message||''}
+  ui.ocols={sheets,fileName,o:Object.assign({sheet:0,hdr:0,name:1,type:-1,hours:-1,num:-1,from:2,to:Math.max(2,sheetWidth(sheets[0])-1)},o||{}),found:!!o,err};
+  ui.busy=false;ui.orchMsg='';render();
+  const el=$('#orchFileCard');if(el&&el.scrollIntoView)el.scrollIntoView({block:'nearest'});
+}
+function orchFileCard(){
+  const can=orchManage(),f=orchFile(),c=ui.ocols;
+  if(!can&&!f)return '';
+  const info=f?`<p class="small"><b dir="auto">${esc(f.name)}</b> · ${f.items.length} parts · ${f.instruments.length} instruments · ${r2(f.items.reduce((a,x)=>a+(x.hours||0),0))} estimated hours<span class="muted"> · loaded ${esc(fmtDate(f.at.slice(0,10),{day:'numeric',month:'short'}))}</span></p>`
+    :'<p class="small muted">The orchestra uses the songs of the script until it has a parts file of its own: a sheet with a row for each part and a column for each instrument that says whether it plays all of the part, some of it or none.</p>';
+  let map='';
+  if(c&&can){
+    const o=c.o,sh=c.sheets[o.sheet]||c.sheets[0],w=sheetWidth(sh),hdr=o.hdr==null?0:o.hdr;
+    const sample=i=>{for(let k=hdr+1;k<Math.min(sh.rows.length,hdr+14);k++){const v=String((sh.rows[k]||[])[i]==null?'':sh.rows[k][i]).replace(/\s+/g,' ').trim();if(v)return v.length>14?v.slice(0,14)+'…':v}return ''};
+    const opt=(i,sel)=>{const h=String((sh.rows[hdr]||[])[i]==null?'':sh.rows[hdr][i]).replace(/\s+/g,' ').trim();return `<option value="${i}" ${sel===i?'selected':''}>${colLetter(i)} · ${esc(h.length>24?h.slice(0,24)+'…':h)||'(no title)'}${sample(i)?` · e.g. ${esc(sample(i))}`:''}</option>`};
+    const cols=(sel,none)=>(none?`<option value="-1" ${sel==null||sel<0?'selected':''}>${none}</option>`:'')+Array.from({length:w},(_,i)=>opt(i,sel)).join('');
+    const sel=(k,label,html)=>`<label class="f">${label}<select data-act="ocols-set" data-k="${k}">${html}</select></label>`;
+    let pv='';
+    try{const p=parseOrchSheets(c.sheets,o);pv=`<p class="small"><b>${p.items.length}</b> parts and <b>${p.instruments.length}</b> instruments would be read.</p><div class="tblwrap" style="max-height:200px;overflow:auto"><table class="small"><thead><tr><th>#</th><th>Part</th><th>Type</th><th>Hours</th><th>Instruments</th></tr></thead><tbody>${p.items.slice(0,6).map(x=>`<tr><td>${esc(x.num)}</td><td dir="auto">${esc(x.title)}</td><td dir="auto">${esc(x.type)}</td><td>${x.hours==null?'':r2(x.hours)}</td><td dir="auto">${esc(p.instruments.filter(i=>x.play[i]!=='none').map(i=>i+(x.play[i]==='part'?' (part)':'')).join(', ')).slice(0,140)}</td></tr>`).join('')}</tbody></table></div>`}
+    catch(e){pv=`<div class="note warn small" role="status">${esc(e.message||'Nothing was read with these columns.')}</div>`}
+    map=`<div class="groupbox" style="gap:10px"><b>Which columns hold what?</b> <span class="small muted">${c.found?'Found in':'Could not be recognised in'} <span dir="auto">${esc(c.fileName)}</span>. Change any that are wrong.</span>
+      <div class="formgrid">${c.sheets.length>1?sel('sheet','Sheet',c.sheets.map((x,i)=>`<option value="${i}" ${o.sheet===i?'selected':''}>${esc(x.name||('Sheet '+(i+1)))}</option>`).join('')):''}
+        ${sel('hdr','Row with the column titles',Array.from({length:Math.min(10,Math.max(1,sh.rows.length))},(_,i)=>`<option value="${i}" ${hdr===i?'selected':''}>Row ${i+1}</option>`).join(''))}
+        ${sel('name','Part names',cols(o.name))}${sel('type','Type',cols(o.type,'No type column'))}${sel('hours','Estimated hours',cols(o.hours,'No time column'))}${sel('num','Part number',cols(o.num,'No number column'))}
+        ${sel('from','First instrument column',cols(o.from))}${sel('to','Last instrument column',cols(o.to))}</div>
+      ${pv}<div class="row"><button type="button" class="btn pri" data-act="ocols-ok">Use this file</button><button type="button" class="btn" data-act="ocols-cancel">Cancel</button></div></div>`;
+  }
+  return `<div class="card" id="orchFileCard"><div class="row between"><div><h2>Orchestra parts file</h2><p class="muted small">The orchestra’s own list of parts, apart from the script’s.</p></div>
+    ${can?`<div class="row" data-keep><label class="btn ${f?'':'pri'}" style="cursor:pointer">${f?'Upload another file':'Upload a parts file'}<input type="file" id="orchFile" accept=".xlsx,.csv,.tsv" hidden></label>${f?'<button type="button" class="btn" data-act="orch-file-clear" title="Go back to the songs of the script">Use the script’s songs</button>':''}</div>`:''}</div>
+    ${info}${ui.orchMsg?`<div class="note warn small" role="status">${esc(ui.orchMsg)}</div>`:''}${map}</div>`;
 }
 function orchPartsCard(){
   const songs0=orchSongs(),ed=!!ui.edit.orch,can=orchManage(),all=instList();
@@ -3889,17 +4022,17 @@ function orchPartsCard(){
     const ins=songInst(s.id),every=ins.length===all.length,pl=orchPlannedOf(s.id),u=songUnits(s.id);
     const st=pl>=Math.ceil(u-1e-9)&&u>0?'<span class="chip ok">Planned</span>':u===0?'<span class="muted">·</span>':`<span class="chip warn">${Math.max(0,Math.ceil(u-1e-9)-pl)} to plan</span>`;
     const chips=ed&&can?`<div class="chips">${all.map(x=>`<button type="button" class="chip ${ins.includes(x)?'acc':''}" data-act="o-inst" data-s="${s.id}" data-i="${esc(x)}" aria-pressed="${ins.includes(x)}">${esc(x)}</button>`).join('')}</div>`
-      :`<span class="small">${every?'All instruments':ins.length?esc(ins.join(', ')):'<span class="muted">None</span>'}</span>`;
-    return `<tr><td class="c">${oidx.get(s.id)+1}</td><td dir="auto" style="min-width:160px"><b>${esc(songName(s))}</b></td><td class="small nowrap" dir="auto">${esc(s.act||'')||'<span class="muted">—</span>'}</td>
+      :`<span class="small">${every?'All instruments':ins.length?ins.map(x=>esc(x)+(songPlay(s.id,x)==='part'?' <span class="muted" title="Plays part of it">(part)</span>':'')).join(', '):'<span class="muted">None</span>'}</span>`;
+    return `<tr><td class="c">${esc(s.num||'')||oidx.get(s.id)+1}</td><td dir="auto" style="min-width:160px"><b>${esc(songName(s))}</b></td><td class="small nowrap" dir="auto">${orchFile()?(esc(s.orchType||'')+(s.hours?' · '+r2(s.hours)+' h':''))||'<span class="muted">—</span>':esc(s.act||'')||'<span class="muted">—</span>'}</td>
       <td style="min-width:220px">${chips}</td>
       <td class="nowrap">${ed&&can?`<input type="number" min="0" max="20" step="0.5" style="width:72px" value="${u}" data-o="units" data-s="${s.id}" aria-label="Rehearsals for ${esc(songName(s))}">`:r2(u)}</td>
       <td class="c">${pl}</td><td>${st}</td></tr>`}).join('');
   const crew=all.map(x=>{const n=peopleFor(x).length;return `<span class="chip ${n?'':'warn'}" title="${n?'':'Nobody plays this yet'}">${esc(x)} · ${n}</span>`}).join('');
-  return `<div class="card" data-scope="orch"><div class="row between"><div><h2>Orchestra parts</h2><p class="muted small">The songs of the script. Every instrument is needed in every rehearsal until you take one out. ${can?'Press Edit to change the instruments or the number of rehearsals of a song.':''}</p></div>${can?editBar('orch'):''}</div>
+  return `<div class="card" data-scope="orch"><div class="row between"><div><h2>Orchestra parts</h2><p class="muted small">${orchFile()?`The parts of <b dir="auto">${esc(orchFile().name)}</b>, the orchestra’s own file.`:'The songs of the script.'} Every instrument is needed in every rehearsal until you take one out. ${can?'Press Edit to change the instruments or the number of rehearsals of a song.':''}</p></div>${can?editBar('orch'):''}</div>
     <div class="chips">${crew}</div>
     ${orchBar}
     ${ed&&orchProducer()?`<div class="row" data-keep><input type="text" id="o-newinst" dir="auto" placeholder="Another instrument" style="max-width:220px"><button type="button" class="btn sm" data-act="o-addinst">Add instrument</button></div>`:''}
-    ${songs.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Song</th><th>Act</th><th>Instruments needed</th><th title="Rehearsals the song needs">Rehearsals</th><th>Planned</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+    ${songs.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Song</th><th>${orchFile()?'Type · est. hours':'Act'}</th><th>Instruments needed</th><th title="Rehearsals the song needs">Rehearsals</th><th>Planned</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
       :`<div class="empty"><b>No songs yet</b><span class="muted small">When the script is uploaded, the parts marked as songs appear here.</span></div>`}</div>`;
 }
 function orchPlanCard(){
@@ -4195,13 +4328,16 @@ function approveReview(){
   applyScript(parsed,rv.fileName,rv.approx,rv.note,{approved:on,dbg:rv.text.replace(/\f/g,' ').split('\n').map(x=>x.trim()).filter(Boolean).slice(0,6).join(' ⏎ ').slice(0,300)});
 }
 /* ---------- a list of parts (.xlsx / .csv) instead of a script ---------- */
-async function importParts(file){
+async function readPartsFile(file){
   const ext=(file.name.split('.').pop()||'').toLowerCase();
-  let sheets;
-  if(ext==='xlsx')sheets=await readXlsx(await file.arrayBuffer());
-  else if(ext==='xls')throw new Error('Old .xls files cannot be read. Save the sheet as .xlsx or .csv and upload that.');
-  else sheets=readCsv(decodeText(await file.arrayBuffer()));
-  const p=parsePartsSheets(sheets);
+  if(ext==='xlsx')return readXlsx(await file.arrayBuffer());
+  if(ext==='xls')throw new Error('Old .xls files cannot be read. Save the sheet as .xlsx or .csv and upload that.');
+  return readCsv(decodeText(await file.arrayBuffer()));
+}
+async function importParts(file){return buildParts(await readPartsFile(file))}
+/* o: the columns the person chose; without it they are found automatically */
+function buildParts(sheets,o){
+  const p=parsePartsSheets(sheets,o);
   const secs=p.sections.length;
   const chiefs=p.sections.filter(x=>x.cofName).length;
   const unplaced=p.scenes.filter(s=>!s.sec).length;
@@ -4212,6 +4348,49 @@ async function importParts(file){
   }
   p.noteList=[secs?`${secs} sections${chiefs?`, ${chiefs} with a chief`:''}`:'The file has no sections',unplaced&&secs?`${unplaced} parts are in no section`:'',p.missing.length?`${p.missing.length} names in the sections sheet match no part (${esc(p.missing.slice(0,4).join('; '))}${p.missing.length>4?'…':''})`:'',p.extraSections.length?`Created from the parts sheet without a chief: ${esc(p.extraSections.join(', '))}`:''].filter(Boolean);
   return p;
+}
+/* ---------- choosing the columns of a Songs & Scenes file: shown right after a file is read, filled in with what was found ---------- */
+function colLetter(i){let t='';i++;while(i>0){const m=(i-1)%26;t=String.fromCharCode(65+m)+t;i=Math.floor((i-1)/26)}return t}
+const sheetWidth=sh=>Math.max(1,...sh.rows.map(r=>r.length));
+/* a guess when nothing was recognised: the widest sheet, titles in the first row, names in the column with most text */
+function guessCols(sheets,si){
+  if(si==null){si=0;sheets.forEach((sh,i)=>{if(sh.rows.length>sheets[si].rows.length)si=i})}
+  const sh=sheets[si]||{rows:[]},w=sheetWidth(sh),rows=sh.rows.slice(1,40);
+  const score=i=>rows.filter(r=>{const v=String(r[i]==null?'':r[i]).trim();return v&&!/^[\d.]+$/.test(v)}).length;
+  let name=0,best=-1;for(let i=0;i<w;i++){const n=score(i);if(n>best){best=n;name=i}}
+  let list=-1,bl=0;for(let i=0;i<w;i++){if(i===name)continue;const n=rows.filter(r=>/[,،;]/.test(String(r[i]||''))).length;if(n>bl){bl=n;list=i}}
+  return {mode:list>=0?'list':'matrix',sheet:si,hdr:0,name,type:-1,list:list>=0?list:null,from:Math.min(w-1,name+1),to:w-1};
+}
+function beginColumns(sheets,fileName){
+  let o=null,err='';
+  try{o=parsePartsSheets(sheets).cols}catch(e){err=e.message||''}
+  ui.cols={sheets,fileName,o:Object.assign({},o||guessCols(sheets)),found:!!o,err};
+  ui.busy=false;ui.scriptMsg='';ui.tab='script';render();
+  const el=$('#colsCard');if(el&&el.scrollIntoView)el.scrollIntoView({block:'start'});
+}
+function colsCard(){
+  const c=ui.cols,o=c.o,sh=c.sheets[o.sheet]||c.sheets[0],w=sheetWidth(sh),hdr=o.hdr==null?0:o.hdr;
+  const sample=i=>{for(let k=hdr+1;k<Math.min(sh.rows.length,hdr+14);k++){const v=String((sh.rows[k]||[])[i]==null?'':sh.rows[k][i]).replace(/\s+/g,' ').trim();if(v)return v.length>16?v.slice(0,16)+'…':v}return ''};
+  const opt=(i,sel)=>{const h=String((sh.rows[hdr]||[])[i]==null?'':sh.rows[hdr][i]).replace(/\s+/g,' ').trim();return `<option value="${i}" ${sel===i?'selected':''}>${colLetter(i)} · ${esc(h.length>26?h.slice(0,26)+'…':h)||'(no title)'}${sample(i)?` · e.g. ${esc(sample(i))}`:''}</option>`};
+  const cols=(sel,none)=>(none?`<option value="-1" ${sel==null||sel<0?'selected':''}>${none}</option>`:'')+Array.from({length:w},(_,i)=>opt(i,sel)).join('');
+  const sel=(k,label,html,help)=>`<label class="f">${label}<select data-act="cols-set" data-k="${k}">${html}</select>${help?`<span class="small muted">${help}</span>`:''}</label>`;
+  let pv='';
+  try{
+    const p=parsePartsSheets(c.sheets,o),chars=p.matrix?(p.characters||[]).length:(p.cands||[]).length;
+    pv=`<p class="small"><b>${p.scenes.length}</b> parts and <b>${chars}</b> characters would be read.</p><div class="tablewrap" style="max-height:220px;overflow:auto"><table class="small"><thead><tr><th>#</th><th>Part</th><th>Type</th><th>Participants</th></tr></thead><tbody>${p.scenes.slice(0,8).map(x=>`<tr><td>${esc(x.num||'')}</td><td dir="auto">${esc(x.title)}</td><td>${esc(kindLabel(x))}</td><td dir="auto">${esc((x.parts||[]).slice(0,8).join(', '))}${(x.parts||[]).length>8?' …':''}</td></tr>`).join('')}</tbody></table></div>`;
+  }catch(e){pv=`<div class="note warn small" role="status">${esc(e.message||'Nothing was read with these columns.')}</div>`}
+  return `<div class="card" id="colsCard" style="border:2px solid var(--accent)">
+    <div><h2>Which columns hold what?</h2><p class="muted small">${c.found?'These are the columns found in':'The columns of'} <b dir="auto">${esc(c.fileName||'the file')}</b> ${c.found?'. Change any of them if the file is laid out differently.':'could not be recognised. Choose them here.'}</p></div>
+    <div class="formgrid">
+      ${c.sheets.length>1?sel('sheet','Sheet',c.sheets.map((x,i)=>`<option value="${i}" ${o.sheet===i?'selected':''}>${esc(x.name||('Sheet '+(i+1)))}</option>`).join('')):''}
+      ${sel('hdr','Row with the column titles',Array.from({length:Math.min(10,Math.max(1,sh.rows.length))},(_,i)=>`<option value="${i}" ${hdr===i?'selected':''}>Row ${i+1}</option>`).join(''),'Parts are read from the rows below it.')}
+      ${sel('name','Part names',cols(o.name))}
+      ${sel('type','Type (song, scene…)',cols(o.type,'No type column'),'Rows with no recognised type are read as a plain “Part”.')}
+      ${sel('mode','Participants are given as',`<option value="matrix" ${o.mode==='matrix'?'selected':''}>A column for each character, marked in the part’s row</option><option value="list" ${o.mode==='list'?'selected':''}>One column listing the names, separated by commas</option>`)}
+      ${o.mode==='matrix'?sel('from','First character column',cols(o.from))+sel('to','Last character column',cols(o.to)):sel('list','Participants column',cols(o.list))}
+    </div>
+    ${pv}
+    <div class="row"><button type="button" class="btn pri" data-act="cols-ok">Read the parts</button><button type="button" class="btn" data-act="cols-cancel">Cancel</button></div></div>`;
 }
 function startPartsReview(p,fileName){
   if(p.matrix){
@@ -4426,7 +4605,7 @@ document.addEventListener('click',e=>{
       }else p.limits=(p.limits||[]).filter(x=>x.id!==d.id);
       ui.confirm=null;
       if(ui.limDraft&&ui.limDraft.id===d.id)ui.limDraft=null;
-      savePerson(p).then(render);break}
+      stampAtt(p);savePerson(p).then(render);break}
     case 'staff-open':ui.staffOpen=d.s;ui.staffDraft={pid:'',part:''};ui.staffErr='';render();break;
     case 'staff-close':ui.staffOpen=null;ui.staffErr='';render();break;
     case 'staff-add':{
@@ -4460,6 +4639,13 @@ document.addEventListener('click',e=>{
     case 'edit-cancel':cancelEdit(d.k);render();break;
     case 'goto-open':ui.planSec=[];ui.planAct=[];ui.planSt=['none','part'];ui.planOrd='size';goPage('script');break;
     case 'pf-clear':ui[d.k]=[];ui.msOpen=d.k+'@'+d.inst;saveFlt();render();break;
+    case 'att-seen':{const m=me();if(!m||!isProducer())break;S.plan.attSeen=S.plan.attSeen||{};S.plan.attSeen[m.id]=Date.now();commit();break}
+    case 'ocols-ok':{if(!ui.ocols||!orchManage())break;try{const c=ui.ocols,res=parseOrchSheets(c.sheets,c.o);applyOrchFile(res,c.fileName);ui.ocols=null;ui.orchMsg='';commit()}catch(e){ui.orchMsg=e.message||'Nothing was read with these columns.';render()}break}
+    case 'ocols-cancel':{ui.ocols=null;ui.orchMsg='';render();break}
+    case 'orch-file-clear':{if(!orchManage())break;const o=S.plan.orch;delete o.file;pruneOrch();commit();break}
+    case 'cols-ok':{if(!ui.cols)break;try{const c=ui.cols,p=buildParts(c.sheets,c.o);ui.cols=null;startPartsReview(p,c.fileName)}catch(e){ui.cols.err=e.message||'';ui.scriptMsg=esc(e.message||'Nothing was read with these columns.');ui.scriptWarn=true;render()}break}
+    case 'cols-cancel':{ui.cols=null;render();break}
+    case 'freeze-ev':{if(!isProducer())break;const e=S.plan.events.find(x=>x.id===d.id);if(!e)break;freezeEvent(e,!e.frz);commit();break}
     case 'freeze-day':{if(!isProducer())break;const fd=S.plan.frozenDays=S.plan.frozenDays||[];const i=fd.indexOf(d.d);if(i>=0)fd.splice(i,1);else fd.push(d.d);commit();break}
     case 'suggest-plan':{if(!isProducer())break;suggestPlanBest(2800).then(g=>{if(!g)render()});break}
     case 'add-scene':{
@@ -4556,7 +4742,7 @@ async function createProduction(){
   const file=n.file,ext=(file.name.split('.').pop()||'').toLowerCase(),isSheet=['xlsx','csv','tsv','xls'].includes(ext);
   ui.creating=true;n.err='';render();
   let read;
-  try{read=isSheet?{parts:await importParts(file)}:{script:await readScriptFile(file)}}
+  try{read=isSheet?{sheets:await readPartsFile(file)}:{script:await readScriptFile(file)}}
   catch(err){ui.creating=false;return fail(err.message||'Could not read that file.')}
   const id=uid('r');
   const ok=await saveProd({id,name:v,created:Date.now(),by:m.id,parts:0,chars:0});
@@ -4570,7 +4756,7 @@ async function createProduction(){
   ui.creating=false;
   S.plan.frame=frame;if(frame.days.length)S.plan.rate.reg=frame.days.length;
   applyFrame(S.plan);
-  if(read.parts)startPartsReview(read.parts,keep.name);
+  if(read.sheets)beginColumns(read.sheets,keep.name);
   else{ui.rawText=read.script.text;ui.pdf=read.script.pdf?{name:keep.name,buf:read.script.pdf}:null;idbSet('pdf',ui.pdf);idbSet('text',read.script.text);startReview(read.script.text,keep.name,read.script.approx,read.script.note)}
   landing();ui.view='producer';ui.tab='script';
   commit();syncMeta();
@@ -4586,6 +4772,24 @@ document.addEventListener('focusout',e=>{
 /* ---------- form and field changes ---------- */
 document.addEventListener('change',e=>{
   const el=e.target;
+  if(el.id==='orchFile'&&el.files[0]){
+    if(!orchManage())return;
+    const f=el.files[0];ui.orchMsg='Reading '+f.name+'…';render();
+    readPartsFile(f).then(sheets=>beginOrchColumns(sheets,f.name)).catch(err=>{ui.orchMsg=err.message||'Could not read that file.';render()});
+    return;
+  }
+  if(el.dataset&&el.dataset.act==='ocols-set'&&ui.ocols){
+    const k=el.dataset.k;
+    if(k==='sheet'){const sh=ui.ocols.sheets[+el.value];ui.ocols.o={sheet:+el.value,hdr:0,name:1,type:-1,hours:-1,num:-1,from:2,to:Math.max(2,sheetWidth(sh)-1)};ui.ocols.found=false}
+    else ui.ocols.o[k]=+el.value;
+    render();return}
+  if(el.dataset&&el.dataset.act==='cols-set'&&ui.cols){
+    const k=el.dataset.k,o=ui.cols.o,v=k==='mode'?el.value:+el.value;
+    if(k==='sheet'){ui.cols.o=guessCols(ui.cols.sheets,v);ui.cols.found=false}
+    else{o[k]=v;
+      if(k==='mode'){const w=sheetWidth(ui.cols.sheets[o.sheet]||ui.cols.sheets[0]);if(v==='matrix'){if(o.from==null||o.from<0)o.from=Math.min(w-1,(o.name||0)+1);if(o.to==null||o.to<0)o.to=w-1}else if(o.list==null||o.list<0){const g=guessCols(ui.cols.sheets,o.sheet);o.list=g.list>=0?g.list:Math.min(w-1,(o.name||0)+1)}}}
+    render();return}
+  if(el.dataset&&el.dataset.act==='freeze-ev-box'){if(!isProducer())return;const ev=S.plan.events.find(x=>x.id===el.dataset.id);if(ev){freezeEvent(ev,el.checked);ui.frzOpen=true;commit()}return}
   if(el.dataset&&el.dataset.o&&orchChange(el))return;
   if(el.id==='ev-type'&&ui.evDraft){const nd=Object.assign({},ui.evDraft,readEvForm());nd.mode=nd.type==='rehearsal'?(nd.mode==='full'&&!ui.evDraft.id?'pick':nd.mode):(nd.mode==='pick'&&!(nd.ids||[]).length?'full':nd.mode);ui.evDraft=nd;render();return}
   if(el.id&&/^(ev-time|ev-len|ev-end|o-time|o-elen|o-end)$/.test(el.id))syncEvTimes(el);
@@ -4600,7 +4804,7 @@ document.addEventListener('change',e=>{
   }
   if(el.id==='partsFile'&&el.files[0]){
     const f=el.files[0];ui.busy=true;ui.scriptMsg='Reading '+esc(f.name)+'…';ui.scriptWarn=false;render();
-    importParts(f).then(p=>{ui.busy=false;startPartsReview(p,f.name)})
+    readPartsFile(f).then(sheets=>beginColumns(sheets,f.name))
       .catch(err=>{ui.busy=false;ui.scriptMsg=esc(err.message||'Could not read that file.');ui.scriptWarn=true;render()});
     return;
   }
@@ -4750,6 +4954,10 @@ document.addEventListener('submit',e=>{
     }
     const i=S.plan.events.findIndex(x=>x.id===ev.id);
     if(i>=0&&S.plan.events[i].src)ev.src=S.plan.events[i].src;
+    if(i>=0){const o=S.plan.events[i];
+      if(o.frz&&!ev.frz&&o.date===ev.date&&o.time===ev.time&&(o.len||0)===(ev.len||0)&&o.work===ev.work&&o.mode===ev.mode&&(o.ids||[]).join()===(ev.ids||[]).join()&&(o.loc||'')===(ev.loc||''))ev.sug=true; /* only unfrozen: it is a suggestion again */
+      else if(ev.frz&&o.sug)evGroup(o).forEach(x=>{if(x.id!==o.id){delete x.sug;x.frz=true}}); /* the double goes with it */
+    }
     if(i>=0)S.plan.events[i]=ev;else S.plan.events.push(ev);
     ui.evDraft=null;ui.sel=ev.date;try{assignAssistants(Math.random)}catch(x){}commit();
   }
