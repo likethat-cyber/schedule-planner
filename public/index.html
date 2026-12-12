@@ -417,7 +417,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 83. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 84. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2897,10 +2897,10 @@ function gcalCard(){
 function firstEventOf(id){
   return S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full'&&resolveIds(e).includes(id)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')))[0]||null;
 }
-/* every part, biggest first: how many rehearsals it needs and how many are on the calendar. Built from the live data, so it follows the allocation. */
+/* every part, in the order chosen (the show's order unless changed): how many rehearsals it needs and how many are on the calendar. Built from the live data, so it follows the allocation. */
 function partsTableHTML(){
   const sc=scenes();if(!sc.length)return '';
-  const done=perSceneScheduled(),base=sc.map((s,i)=>({s,i})).sort((a,b)=>castN(b.s)-castN(a.s)||a.i-b.i),keep=new Set(pfList(sc,done).map(s=>s.id)),ordd=pfList(sc,done).map(s=>s.id),list=ui.planOrd?ordd.map(id=>base.find(x=>x.s.id===id)):base.filter(x=>keep.has(x.s.id));
+  const done=perSceneScheduled(),list=pfList(sc,done).map(s=>({s})); /* the Order chosen above decides; with none chosen, the order of the show */
   let tn=0,tg=0;
   const rows=list.map(({s})=>{
     const need=unitsOf(s),got=done[s.id]||0,first=firstEventOf(s.id),all=S.plan.events.filter(x=>x.type==='rehearsal'&&x.mode!=='full'&&resolveIds(x).includes(s.id)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')));tn+=need;tg+=got;
@@ -2910,7 +2910,7 @@ function partsTableHTML(){
       <td class="c" title="${esc(castTip(s))}">${castN(s)}</td>
       <td class="c">${r2(need)}${hasAlloc(s)?'':' <span class="small muted" title="Default: no allocation yet">·</span>'}</td>
       <td class="c"><span class="chip ${st}">${r2(got)}</span></td></tr>`}).join('');
-  return `<div class="groupbox" style="gap:8px"><div><b>Parts${ui.planOrd?'':', biggest first'}</b> <span class="small muted">· click a date to open that rehearsal on the calendar</span></div>${pfBar()}
+  return `<div class="groupbox" style="gap:8px"><div><b>Parts, ${esc(({time:'most time allocated first',size:'most roles first'})[ui.planOrd]||'in the order of the show')}</b> <span class="small muted">· click a date to open that rehearsal on the calendar</span></div>${pfBar()}
     <div class="tblwrap scroll" style="max-height:420px"><table class="tbl parts-sched"><thead><tr><th>Part</th><th title="The number of roles listed for the part">Roles</th><th title="Rehearsals the part needs. A dot marks the default, used until someone allocates rehearsals to the part.">Rehearsals needed</th><th title="Rehearsals of this part that are on the calendar">Allocated</th></tr></thead><tbody>${rows}</tbody>
     <tfoot><tr><td><b>Total</b></td><td></td><td class="c"><b>${r2(tn)}</b></td><td class="c"><b>${r2(tg)}</b></td></tr></tfoot></table></div></div>`;
 }
