@@ -417,7 +417,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 82. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 83. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3095,7 +3095,7 @@ function evRowHTML(e,prod,sub){
       ${sec}
       ${cf.length?missLine(e,new Map(requiredOf(e).people.map(x=>[x.p.id,x.role]))):''}
       ${(()=>{const go=groupOfEvent(e);return go&&go.name?`<div class="evnote" dir="auto"><b>Parts:</b> ${esc(groupPartNames(go).join(', '))}</div>`:''})()}
-      ${e.note&&!sub?`<div class="evnote" dir="auto">${esc(e.note)}</div>`:''}
+      ${e.note&&e.note.trim()?`<div class="evnote" dir="auto">${esc(e.note)}</div>`:''}
       ${requiredHTML(e,fo)}
       <div class="small" style="margin-top:6px"><a href="${esc(gcalLink(e))}" target="_blank" rel="noopener">＋ Add to Google Calendar</a></div></div>${btns}</div>`;
 }
@@ -3110,12 +3110,6 @@ function evOverlaps(evs){
   }
   return out;
 }
-/* the notes belong to the whole rehearsal: they come once, after all its parts */
-function evNotesHTML(list){
-  const n=list.filter(x=>x.note&&x.note.trim());if(!n.length)return '';
-  const same=new Set(n.map(x=>x.note.trim())).size===1;
-  return same?`<div class="evnote" dir="auto">${esc(n[0].note)}</div>`:n.map(x=>`<div class="evnote" dir="auto"><b>${esc(contentLabel(x))}:</b> ${esc(x.note)}</div>`).join('');
-}
 function dblShared(g){const out=[];for(let i=0;i<g.length;i++)for(let j=i+1;j<g.length;j++){const a=new Set(eventParticipants(g[i]));eventParticipants(g[j]).forEach(id=>{if(a.has(id)&&S.people[id]&&!out.includes(S.people[id].name))out.push(S.people[id].name)})}return out}
 function evRowsHTML(evs,prod,fixed){
   fixed=fixed||[];
@@ -3128,7 +3122,7 @@ function evRowsHTML(evs,prod,fixed){
     rh.forEach(x=>done.add(x.id));
     const shW=(()=>{const gs={};rh.forEach(x=>{if(x.dbl)(gs[x.dbl]=gs[x.dbl]||[]).push(x)});const nm=[];Object.values(gs).forEach(g=>dblShared(g).forEach(n=>{if(!nm.includes(n))nm.push(n)}));return nm.length?`<div class="note warn small" role="status">The same people are needed in both rooms: <b dir="auto">${esc(nm.join(', '))}</b>. Press Suggest a plan, or move one of the parts.</div>`:''})();
     const st=Math.min(...rh.map(x=>toMin(x.time)),...fixed.map(x=>x.a)),en=Math.max(...rh.map(x=>toMin(x.time)+evLen(x)),...fixed.map(x=>x.b)),bad=rh.some(x=>eventConflicts(x).length);
-    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} part${rh.length===1?'':'s'}</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${prod?shW:''}${[...rh.flatMap(x=>{const h=evRowHTML(x,prod,'seq'),bk=x.brkLen?fixed.find(f=>f.label==='Break'&&f.inside!==undefined&&f.inside>=toMin(x.time)&&f.inside<toMin(x.time)+evLen(x)):null;if(!bk)return [{k:toMin(x.time),h}];const full=evRange(x),s0=toMin(x.time),en=s0+evLen(x);return [{k:s0,h:h.replace(full,fmtT(s0)+'–'+fmtT(bk.a))},{k:bk.b+0.1,h:`<div class="fixrow"><span class="chip">${fmtT(bk.b)}–${fmtT(en)}</span> <b dir="auto">${esc(contentLabel(x))}</b> <span class="small muted">continues after the break</span></div>`}]}),...fixed.map(x=>({k:x.label==='Warm up'?x.a-0.5:x.a,h:`<div class="fixrow"><span class="chip">${fmtT(x.a)}–${fmtT(x.b)}</span> <b>${x.label}</b> <span class="small muted">fixed, ${x.b-x.a} minutes</span></div>`}))].sort((p,q)=>p.k-q.k).map(x=>x.h).join('')}${evNotesHTML(rh)}</div>`);
+    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} part${rh.length===1?'':'s'}</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${prod?shW:''}${[...rh.flatMap(x=>{const h=evRowHTML(x,prod,'seq'),bk=x.brkLen?fixed.find(f=>f.label==='Break'&&f.inside!==undefined&&f.inside>=toMin(x.time)&&f.inside<toMin(x.time)+evLen(x)):null;if(!bk)return [{k:toMin(x.time),h}];const full=evRange(x),s0=toMin(x.time),en=s0+evLen(x);return [{k:s0,h:h.replace(full,fmtT(s0)+'–'+fmtT(bk.a))},{k:bk.b+0.1,h:`<div class="fixrow"><span class="chip">${fmtT(bk.b)}–${fmtT(en)}</span> <b dir="auto">${esc(contentLabel(x))}</b> <span class="small muted">continues after the break</span></div>`}]}),...fixed.map(x=>({k:x.label==='Warm up'?x.a-0.5:x.a,h:`<div class="fixrow"><span class="chip">${fmtT(x.a)}–${fmtT(x.b)}</span> <b>${x.label}</b> <span class="small muted">fixed, ${x.b-x.a} minutes</span></div>`}))].sort((p,q)=>p.k-q.k).map(x=>x.h).join('')}</div>`);
   }
   evs.forEach(e=>{
     if(done.has(e.id))return;
@@ -3136,7 +3130,7 @@ function evRowsHTML(evs,prod,fixed){
     g.forEach(x=>done.add(x.id));
     if(g.length<2){out.push(evRowHTML(e,prod,false));return}
     const e0=g[0],bad=g.some(x=>eventConflicts(x).length),sh=dblShared(g);
-    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip acc" title="Two parts at the same time, in two rooms">Double</span>${e0.time?` <span class="chip">${esc(evRange(e0))}</span>`:''}</div>${sh.length&&prod?`<div class="note warn small" role="status">The same people are needed in both rooms: <b dir="auto">${esc(sh.join(', '))}</b>. Press Suggest a plan, or move one of the parts.</div>`:''}${g.map(x=>evRowHTML(x,prod,true)).join('')}${evNotesHTML(g)}</div>`);
+    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip acc" title="Two parts at the same time, in two rooms">Double</span>${e0.time?` <span class="chip">${esc(evRange(e0))}</span>`:''}</div>${sh.length&&prod?`<div class="note warn small" role="status">The same people are needed in both rooms: <b dir="auto">${esc(sh.join(', '))}</b>. Press Suggest a plan, or move one of the parts.</div>`:''}${g.map(x=>evRowHTML(x,prod,true)).join('')}</div>`);
   });
   return out.join('');
 }
