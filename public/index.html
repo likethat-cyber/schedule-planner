@@ -417,7 +417,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 85. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 86. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2465,6 +2465,7 @@ function suggestPlanCore(opt){
   if(!dates.length||!sc.length)return null;
   const L=rehLen(),start0=toMin(S.plan.rehStart||'19:00'),venue=(defVenue()||{}).name||'',BRK=brkMin(),WARM=warmMin(),cnt={};
   S.plan.events=S.plan.events.filter(e=>!e.auto&&(!e.sug||frozenDate(e.date)));
+  const keptIds=new Set(S.plan.events.map(e=>e.id)); /* what was here before this plan: anything the planner adds after this is a suggestion, never "by hand" */
   const used={},next={};dates.forEach(d=>{used[d]=(BRK+WARM)/L;next[d]=start0});
   const seenDbl=new Set();
   S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&used[e.date]!==undefined){if(e.dbl&&seenDbl.has(e.dbl)){return}if(e.dbl)seenDbl.add(e.dbl);used[e.date]+=workLen(e)/L;if(e.time)next[e.date]=Math.max(next[e.date],toMin(e.time)+evLen(e))}});
@@ -2774,6 +2775,7 @@ function suggestPlanCore(opt){
   S.plan.events.forEach(e=>{delete e.par});
   assignAssistants(rnd);
   order.forEach(x=>{const got=gotBy[x.s.id]||0;if(x.need-got>=(MINLEN-0.01)/L)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
+  S.plan.events.forEach(e=>{if(!keptIds.has(e.id)&&e.type==='rehearsal'&&!e.auto&&!e.frz){e.sug=true;delete e.hand}});
   S.plan.sugg={at:Date.now(),sig:planSig(),made,conflicts,instConflicts:instC,left,need:needAll,days:dates.length};
   S.plan.sugg.score=planScore();
   return S.plan.sugg;
@@ -5176,6 +5178,11 @@ document.addEventListener('submit',e=>{
     if(i>=0&&S.plan.events[i].src)ev.src=S.plan.events[i].src;
     if(i>=0){const o=S.plan.events[i];
       if(o.frz&&!ev.frz&&o.date===ev.date&&o.time===ev.time&&(o.len||0)===(ev.len||0)&&o.work===ev.work&&o.mode===ev.mode&&(o.ids||[]).join()===(ev.ids||[]).join()&&(o.loc||'')===(ev.loc||''))ev.sug=true; /* only unfrozen: it is a suggestion again */
+      else if(o.sug&&!ev.frz&&!ev.sug){
+        /* a suggestion that is opened and saved with nothing changed stays a suggestion: only a real change makes it "by hand" */
+        const IGN=new Set(['id','sug','src','dbl','par','dblAuto','adNone','hand']),sig=x=>JSON.stringify(Object.keys(x).filter(k=>!IGN.has(k)&&x[k]!==''&&x[k]!==undefined).sort().map(k=>[k,x[k]]));
+        if(sig(o)===sig(ev))ev.sug=true;
+      }
       else if(ev.frz&&o.sug)evGroup(o).forEach(x=>{if(x.id!==o.id){delete x.sug;x.frz=true}}); /* the double goes with it */
     }
     if(i>=0)S.plan.events[i]=ev;else S.plan.events.push(ev);
