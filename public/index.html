@@ -415,7 +415,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 79. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 80. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3910,6 +3910,9 @@ function orchDates(){
   }
   return out;
 }
+/* rehearsals a week: 0 = as many as the songs need; 2, 1 (the usual), 0.5 = every second week ... With less than one a week the planner picks the weeks where more players are free. */
+const orchRate=()=>{const r=S.plan.orch&&S.plan.orch.rate;return r===0||r==='0'?0:(+r>0?+r:1)};
+const weekOf=d=>addDays(d,-parseISO(d).getDay());
 const ORCH_MAXOUT=0.25; /* at least 75% of the players must be able to come (the conductor is a must) */
 function groupMiss(songIds,date){
   const u=new Set();songIds.forEach(id=>songInst(id).forEach(i=>u.add(i)));
@@ -3919,6 +3922,7 @@ function groupMiss(songIds,date){
   return miss;
 }
 const groupDead=(ids,date)=>{groupMiss(ids,date);return groupMiss.dead};
+const rateTxt=r=>r>=2?r+' a week':r===1?'one a week':'one every '+Math.round(1/r)+' weeks';
 function suggestOrch(){
   const o=S.plan.orch,fr=S.plan.frame,out={events:[],flags:[],at:new Date().toISOString()};
   o.events=o.events.filter(e=>!e.sug); /* a new suggestion replaces the previous one */
@@ -3933,6 +3937,10 @@ function suggestOrch(){
   if(!dates.length){out.flags.push('No rehearsal date is left: the days, the period and the conductor’s availability leave nothing free.');o.sugg=out;return out}
   const cap=Math.max(1,Math.floor(orchLen()/orchSongMin()));
   let nR=Math.ceil(U.length/cap);
+  const rate=orchRate(),weeks=new Set(dates.map(weekOf)).size;
+  if(rate){const want=Math.max(1,Math.round(weeks*rate));
+    if(want<nR)out.flags.push(`At ${rateTxt(rate)} the period has room for ${want} rehearsal${want===1?'':'s'}, but the songs need ${nR}. Planned ${nR}: raise the rate or shorten the time per song.`);
+    else nR=Math.min(want,U.length)}
   if(nR>dates.length){nR=dates.length;out.flags.push(`There is room for ${nR*cap} of the ${U.length} song rehearsals. Add rehearsal days, or shorten the time per song.`)}
   const maxSize=Math.min(U.length,Math.max(cap,Math.ceil(U.length/nR)));
   /* group the songs in script order; songs that need the same instruments go together */
@@ -3947,7 +3955,7 @@ function suggestOrch(){
   /* give the groups dates: fewest missing players, spread across the period, near the script order */
   const D=dates.length,G=groups.length,used=new Set(),assign=[];
   const target=i=>G<=1?Math.floor((D-1)/2):Math.round(i*(D-1)/(G-1));
-  const cost=(i,j,asg)=>{let c=10*groupMiss(groups[i],dates[j])+(groupDead(groups[i],dates[j])?1e5:0)+0.4*Math.abs(j-target(i));asg.forEach((jj,ii)=>{if(ii<i&&jj>j)c+=0.8;if(ii>i&&jj<j)c+=0.8});return c};
+  const cost=(i,j,asg)=>{let c=10*groupMiss(groups[i],dates[j])+(groupDead(groups[i],dates[j])?1e5:0)+0.4*Math.abs(j-target(i));asg.forEach((jj,ii)=>{if(ii<i&&jj>j)c+=0.8;if(ii>i&&jj<j)c+=0.8;if(rate&&rate<=1&&ii!==i&&jj>=0&&weekOf(dates[jj])===weekOf(dates[j]))c+=15});return c};
   for(let i=0;i<G;i++){let bj=-1,bc=Infinity;for(let j=0;j<D;j++){if(used.has(j))continue;const c=cost(i,j,assign);if(c<bc){bc=c;bj=j}}assign[i]=bj;used.add(bj)}
   for(let pass=0;pass<3;pass++){let ch=false;for(let a=0;a<G;a++)for(let b=a+1;b<G;b++){
     const cur=cost(a,assign[a],assign)+cost(b,assign[b],assign),t=assign.slice();t[a]=assign[b];t[b]=assign[a];
@@ -4190,13 +4198,14 @@ function orchPartsCard(){
     const st=pl>=Math.ceil(u-1e-9)&&u>0?'<span class="chip ok">Planned</span>':u===0?'<span class="muted">·</span>':`<span class="chip warn">${Math.max(0,Math.ceil(u-1e-9)-pl)} to plan</span>`;
     const chips=ed&&can?`<div class="chips">${all.map(x=>`<button type="button" class="chip ${ins.includes(x)?'acc':''}" data-act="o-inst" data-s="${s.id}" data-i="${esc(x)}" aria-pressed="${ins.includes(x)}">${esc(x)}</button>`).join('')}</div>`
       :`<span class="small">${every?'All instruments':ins.length?ins.map(x=>esc(x)+(songPlay(s.id,x)==='part'?' <span class="muted" title="Plays part of it">(part)</span>':'')).join(', '):'<span class="muted">None</span>'}</span>`;
-    return `<tr><td class="c">${esc(s.num||'')||oidx.get(s.id)+1}</td><td dir="auto" style="min-width:160px"><b>${esc(songName(s))}</b></td><td class="small nowrap" dir="auto">${orchFile()?(esc(s.orchType||'')+(s.hours?' · '+r2(s.hours)+' h':''))||'<span class="muted">—</span>':esc(s.act||'')||'<span class="muted">—</span>'}</td>
+    return `<tr ${ed&&can?'':`class="go" data-act="o-goto" data-s="${esc(s.id)}" tabindex="0" title="${pl?'Open its rehearsal on the calendar':'No rehearsal is planned for it yet'}"`}><td class="c">${esc(s.num||'')||oidx.get(s.id)+1}</td><td dir="auto" style="min-width:160px"><b>${esc(songName(s))}</b></td><td class="small nowrap" dir="auto">${orchFile()?(esc(s.orchType||'')+(s.hours?' · '+r2(s.hours)+' h':''))||'<span class="muted">—</span>':esc(s.act||'')||'<span class="muted">—</span>'}</td>
       <td style="min-width:220px">${chips}</td>
       <td class="nowrap">${ed&&can?`<input type="number" min="0" max="20" step="0.5" style="width:72px" value="${u}" data-o="units" data-s="${s.id}" aria-label="Rehearsals for ${esc(songName(s))}">`:r2(u)}</td>
       <td class="c">${pl}</td><td>${st}</td></tr>`}).join('');
   const crew=all.map(x=>{const n=peopleFor(x).length;return `<span class="chip ${n?'':'warn'}" title="${n?'':'Nobody plays this yet'}">${esc(x)} · ${n}</span>`}).join('');
   return `<div class="card" data-scope="orch"><div class="row between"><div><h2>Orchestra parts</h2><p class="muted small">${orchFile()?`The parts of <b dir="auto">${esc(orchFile().name)}</b>, the orchestra’s own file.`:'The songs of the script.'} Every instrument is needed in every rehearsal until you take one out. ${can?'Press Edit to change the instruments or the number of rehearsals of a song.':''}</p></div>${can?editBar('orch'):''}</div>
     <div class="chips">${crew}</div>
+    ${ui.orchRowMsg?`<div class="note warn small" role="status">${esc(ui.orchRowMsg)}</div>`:''}
     ${orchBar}
     ${ed&&orchProducer()?`<div class="row" data-keep><input type="text" id="o-newinst" dir="auto" placeholder="Another instrument" style="max-width:220px"><button type="button" class="btn sm" data-act="o-addinst">Add instrument</button></div>`:''}
     ${songs.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Song</th><th>${orchFile()?'Type · est. hours':'Act'}</th><th>Instruments needed</th><th title="Rehearsals the song needs">Rehearsals</th><th>Planned</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
@@ -4210,6 +4219,7 @@ function orchPlanCard(){
     <div class="formgrid"><label class="f">Usual start time<input type="time" id="o-start" data-o="start" value="${esc(orchStart())}" ${dis}></label>
       <label class="f">Length (minutes)<input type="number" id="o-len" data-o="len" min="30" max="600" step="5" value="${orchLen()}" ${dis}></label>
       <label class="f">Minutes per song <span class="small muted">(how many songs fit)</span><input type="number" id="o-smin" data-o="smin" min="5" max="240" step="5" value="${orchSongMin()}" ${dis}></label></div>
+    <label class="f">Rehearsals<select data-o="rate" ${dis}>${[[0,'As many as the songs need'],[2,'Two a week'],[1,'One a week'],[0.5,'One every 2 weeks'],[1/3,'One every 3 weeks'],[0.25,'One every 4 weeks']].map(([v,t])=>`<option value="${v}" ${Math.abs(orchRate()-v)<0.01?'selected':''}>${t}</option>`).join('')}</select><span class="small muted">With less than one a week the planner chooses the weeks where more players are free.</span></label>
     <p class="small muted">A rehearsal runs ${esc(orchStart())}–${esc(fmtT(toMin(orchStart())+orchLen()))} and has room for ${Math.max(1,Math.floor(orchLen()/orchSongMin()))} songs. No rehearsal is planned without the conductor.</p>
     ${(o.days||[]).length||true?orchDayImpactHTML(o.days||[]):''}</div>`;
 }
@@ -4389,6 +4399,11 @@ function orchAct(a,d){
       if(nx.length===instList().length)delete p.inst;else p.inst=nx;render();return true}
     case 'o-addinst':{if(!ui.edit.orch||!orchProducer())return true;const i=$('#o-newinst'),v=i?i.value.trim().replace(/\s+/g,' '):'';if(!v)return true;
       if(!instModel().keys.has(instKey(v))&&!['conductor','orchestra producer'].includes(v.toLowerCase()))S.plan.orch.extra.push(v);render();return true}
+    case 'o-goto':{ /* a song's row opens its (first) rehearsal on the orchestra calendar, like the rows of the cast plan */
+      const evs=S.plan.orch.events.filter(x=>(x.songs||[]).includes(d.s)).sort((a,b)=>a.date.localeCompare(b.date)),t0=iso(new Date()),e=evs.find(x=>x.date>=t0)||evs[0];
+      if(!e){ui.orchRowMsg='No rehearsal is planned for this song yet. Press Suggest in Plan the rehearsals.';render();return true}ui.orchRowMsg='';
+      ui.osel=e.date;ui.oev=null;ui.cal.orch.cur=e.date;ui.ofocus=e.id;render();
+      const t=$('#orchCal');if(t&&t.scrollIntoView)t.scrollIntoView({block:'start'});return true}
     case 'o-new':if(!orchManage())return true;ui.oev=newOrchDraft(ui.osel);render();return true;
     case 'o-cancel':ui.oev=null;render();return true;
     case 'o-edit':{
@@ -4421,6 +4436,7 @@ function orchChange(el){
   if(k==='day'){o.days=[...document.querySelectorAll('input[name=o-day]:checked')].map(x=>+x.value);render();return true}
   if(k==='start'){o.start=el.value||'19:00';render();return true}
   if(k==='len'){const v=+el.value;if(v>=MINLEN)o.len=Math.round(v/5)*5;render();return true}
+  if(k==='rate'){o.rate=+el.value;render();return true}
   if(k==='smin'){const v=+el.value;if(v>=5)o.songMin=v;render();return true}
   return false;
 }
