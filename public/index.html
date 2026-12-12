@@ -417,7 +417,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 81. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 82. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1895,11 +1895,15 @@ function positionOptions(){
 /* people who help a main actor of a character; they are needed except in vocal rehearsals */
 /* how a role takes part in one kind of work: 'req' (needed), 'sup' (supporting) or 'none' (not in it). Per-type marks live in s.rw[role][work]; otherwise the part-wide supporting mark decides. With no kind of work named, the strongest of the three counts. */
 const RW_RANK={req:2,sup:1,none:0};
+/* the kinds of work a part has: those it is set to, plus any it was given time for */
+function partWorks(s){const at=(S.plan.allocT||{})[s.id],t=at?WORK_ORDER.filter(k=>+at[k]>0):[];return WORK_ORDER.filter(k=>workOf(s).includes(k)||t.includes(k))}
+/* where nothing was marked, a role starts as required (or supporting) in the kinds of work the part has, and "not in it" in the rest: a part with only acting starts with acting alone */
+function roleBase(s,r,work){return work&&WORK[work]&&!partWorks(s).includes(work)?'none':(s.third||[]).includes(r)?'sup':'req'}
 function roleStat(s,r,work){
-  const base=(s.third||[]).includes(r)?'sup':'req',ov=s.rw&&s.rw[r];
-  if(!ov)return base;
-  if(work&&WORK[work])return ov[work]||base;
-  return Object.keys(WORK).map(k=>ov[k]||base).sort((a,b)=>RW_RANK[b]-RW_RANK[a])[0];
+  const ov=s.rw&&s.rw[r];
+  if(work&&WORK[work])return (ov&&ov[work])||roleBase(s,r,work);
+  const ks=partWorks(s);
+  return ks.map(k=>(ov&&ov[k])||roleBase(s,r,k)).sort((a,b)=>RW_RANK[b]-RW_RANK[a])[0];
 }
 const hasSupport=s=>!!((s.third||[]).length||(s.rw&&Object.keys(s.rw).length));
 function assistantsOf(role,work){
@@ -2311,7 +2315,7 @@ function thirdHTML(s){
   if(!roles.length)return '';
   const W=Object.keys(WORK),L={req:'required',sup:'supporting',none:'not in it'};
   if(!ed){
-    const bits=roles.map(r=>{const ov=s.rw&&s.rw[r];if(!ov&&!th.includes(r))return '';const per=W.map(k=>roleStat(s,r,k));
+    const bits=roles.map(r=>{const ov=s.rw&&s.rw[r];if(!ov&&!th.includes(r))return '';const per=W.filter(k=>partWorks(s).includes(k)).map(k=>roleStat(s,r,k));
       if(per.every(x=>x===per[0]))return per[0]==='req'?'':`${r}${per[0]==='sup'?'':' (not needed)'}`;
       return `${r} (${W.map((k,i)=>per[i]==='req'?'':`${WORK[k].name.toLowerCase()}: ${per[i]==='sup'?'supporting':'not needed'}`).filter(Boolean).join(', ')})`}).filter(Boolean);
     return bits.length?`<div class="small muted" dir="auto" title="${esc(tip)}">Supporting or limited: ${esc(bits.join(' · '))}</div>`:'';
@@ -4902,7 +4906,7 @@ document.addEventListener('click',e=>{
     case 'third-toggle':{const s0=scenes().find(x=>x.id===d.id);if(!s0||!ui.edit.parts)break;const r=(s0.parts||[])[+d.r];if(!r)break;
       s0.third=s0.third||[];const i=s0.third.indexOf(r);if(i<0)s0.third.push(r);else s0.third.splice(i,1);if(!s0.third.length)delete s0.third;if(s0.rw){delete s0.rw[r];if(!Object.keys(s0.rw).length)delete s0.rw}commit();render();break}
     case 'rw-cycle':{const s0=scenes().find(x=>x.id===d.id);if(!s0||!ui.edit.parts||!WORK[d.w])break;const r=(s0.parts||[])[+d.r];if(!r)break;
-      const cur=roleStat(s0,r,d.w),nx={req:'sup',sup:'none',none:'req'}[cur],base=(s0.third||[]).includes(r)?'sup':'req';
+      const cur=roleStat(s0,r,d.w),nx={req:'sup',sup:'none',none:'req'}[cur],base=roleBase(s0,r,d.w);
       s0.rw=s0.rw||{};const ov=s0.rw[r]=s0.rw[r]||{};if(nx===base)delete ov[d.w];else ov[d.w]=nx;if(!Object.keys(ov).length)delete s0.rw[r];if(!Object.keys(s0.rw).length)delete s0.rw;commit();render();break}
     case 'alloc-type-toggle':{const sc0=scenes().find(x=>x.id===d.id);if(!sc0||!canAlloc(sc0)||!ui.edit.alloc)break;
       const T=S.plan.allocT=S.plan.allocT||{};
