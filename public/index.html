@@ -415,7 +415,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-11 · 77. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 78. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1876,7 +1876,9 @@ function positionOptions(){
   DEFAULT_POS.forEach(n=>add(n,'Behind the scenes'));
   BTS_POS.forEach(n=>add(n,'Behind the scenes'));
   ART_POS.forEach(n=>add(n,'Art'));
-  ORCH_POS.forEach(n=>add(n,'Orchestra'));
+  /* the instruments are the production's own (from the orchestra file when there is one): Keyboard 1 and Keyboard 2 when the file has two */
+  ORCH_POS.filter(n=>n==='Conductor'||n==='Orchestra Producer').forEach(n=>add(n,'Orchestra'));
+  instList().forEach(n=>add(n,'Orchestra'));
   add(ASSIST_POS,'Cast');
   roleList().forEach(r=>add(r.name,'Roles',r.he));
   members().forEach(p=>posOf(p).forEach(n=>add(n,'Other')));
@@ -3780,6 +3782,8 @@ function instNorm(t){return String(t==null?'':t).toLowerCase().replace(/[֑-ׇ]/
 const INST_IDX=(()=>{const m={};INST_SYN.forEach((g,i)=>g.forEach(n=>{m[instNorm(n)]='~'+i}));return m})();
 /* the key of a name: the same for every spelling of one instrument; a number after the name (Guitar 2) keeps its own key */
 function instKey(n){let t=instNorm(n).replace(/^(?:נגן|נגנית|player)\s+|\s+(?:player|נגן|נגנית)$/g,'');const m=t.match(/^(.*?)\s*(\d+)$/),b=m?m[1]:t;return (INST_IDX[b]||b)+(m?' '+m[2]:'')}
+/* the interface's own (English) name for a key: the usual instrument's name, with its number (Keyboard 2) */
+function instUiName(k){const m=k.match(/^(~\d+)(?: (\d+))?$/);if(!m)return '';const b=ORCH_POS.find(n=>instKey(n)===m[1])||INST_SYN[+m[1].slice(1)][0].replace(/\b\w/g,c=>c.toUpperCase());return b+(m[2]?' '+m[2]:'')}
 let _imSig='',_im=null;
 function instModel(){
   const o=(S.plan&&S.plan.orch)||{},f=o.file&&Array.isArray(o.file.instruments)?o.file:null,ms=members();
@@ -3797,7 +3801,7 @@ function instModel(){
   order.forEach(k=>{
     const u=user[k];let name=null;
     if(u)name=Object.keys(u).sort((a,b)=>u[b]-u[a])[0];
-    name=name||src[k].ui||src[k].file||src[k].extra;
+    name=name||src[k].ui||instUiName(k)||src[k].file||src[k].extra;
     map[k]=name;list.push(name);
   });
   _imSig=sig;_im={map,list,keys:new Set(order)};return _im;
@@ -4088,6 +4092,20 @@ function parseOrchSheets(sheets,o){
   throw new Error('No orchestra parts were found. The sheet needs a column with the part names and a column for each instrument, saying whether it plays all of the part, some of it or none.');
 }
 /* the file becomes the orchestra's list of songs; its instruments join the list of instruments */
+/* when the file divides an instrument into numbered ones (Keyboard 1, Keyboard 2), whoever already signed up for the plain instrument becomes number 1 */
+function splitInstPositions(){
+  const L=instList(),by={};
+  L.forEach(n=>{const m=instKey(n).match(/^(.*) (\d+)$/);if(m)(by[m[1]]=by[m[1]]||[]).push({n,num:+m[2]})});
+  Object.keys(by).forEach(k=>by[k].sort((a,b)=>a.num-b.num));
+  const has=new Set(L.map(instKey));let n=0;
+  members().forEach(p=>{
+    const pos=posOf(p);let ch=false;
+    const np=pos.map(x=>{const k=instKey(x);if(by[k]&&!has.has(k)){ch=true;return by[k][0].n}return x});
+    if(!ch)return;
+    const q=clone(p);q.roles=q.roles||{};q.roles[ui.prod]=[...new Set(np)];savePerson(q);n++;
+  });
+  return n;
+}
 function applyOrchFile(res,fileName){
   const o=S.plan.orch,used=new Set();
   const hash=t=>{let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return Math.abs(h).toString(36)};
@@ -4100,6 +4118,7 @@ function applyOrchFile(res,fileName){
   const hs=items.map(x=>x.hours).filter(h=>h>0);
   if(hs.length){const avg=hs.reduce((a,b)=>a+b,0)/hs.length*60;o.songMin=Math.max(5,Math.min(240,Math.round(avg/5)*5))}
   pruneOrch();
+  splitInstPositions();
 }
 const OC_FIELDS=[['hdr','Row with the column titles'],['name','Part names'],['type','Type'],['hours','Estimated hours'],['num','Part number']];
 function beginOrchColumns(sheets,fileName){
@@ -4771,7 +4790,7 @@ document.addEventListener('click',e=>{
     case 'att-seen':{const m=me();if(!m||!isProducer())break;S.plan.attSeen=S.plan.attSeen||{};S.plan.attSeen[m.id]=Date.now();commit();break}
     case 'ocols-ok':{if(!ui.ocols||!orchManage())break;try{const c=ui.ocols,res=parseOrchSheets(c.sheets,c.o);applyOrchFile(res,c.fileName);ui.ocols=null;ui.orchMsg='';commit()}catch(e){ui.orchMsg=e.message||'Nothing was read with these columns.';render()}break}
     case 'ocols-cancel':{ui.ocols=null;ui.orchMsg='';render();break}
-    case 'orch-file-clear':{if(!orchManage())break;const o=S.plan.orch;delete o.file;pruneOrch();commit();break}
+    case 'orch-file-clear':{if(!orchManage())break;const o=S.plan.orch;o.extra=(o.extra||[]).concat(instList().filter(n=>!ORCH_POS.some(y=>instKey(y)===instKey(n))&&!(o.extra||[]).some(y=>instKey(y)===instKey(n))));delete o.file;pruneOrch();commit();break}
     case 'cols-ok':{if(!ui.cols)break;try{const c=ui.cols,p=buildParts(c.sheets,c.o);ui.cols=null;startPartsReview(p,c.fileName)}catch(e){ui.cols.err=e.message||'';ui.scriptMsg=esc(e.message||'Nothing was read with these columns.');ui.scriptWarn=true;render()}break}
     case 'cols-cancel':{ui.cols=null;render();break}
     case 'comp-open':ui.comp=d.id;render();break;
