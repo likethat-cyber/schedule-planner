@@ -415,7 +415,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 78. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 79. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1757,6 +1757,12 @@ function perSceneScheduled(){
   S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full').forEach(e=>resolveIds(e).forEach(id=>{m[id]=(m[id]||0)+workLen(e)/rehLen()}));
   return m;
 }
+/* the same, per kind of work: m[part][work] (work '' for an event with no kind of work) */
+function perSceneScheduledT(){
+  const m={};
+  S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full').forEach(e=>resolveIds(e).forEach(id=>{const o=m[id]=m[id]||{},k=e.work||'';o[k]=(o[k]||0)+workLen(e)/rehLen()}));
+  return m;
+}
 function roleList(){
   const cnt=new Map(),ens=new Map();
   scenes().forEach(s=>{(s.parts||[]).forEach(p=>{const k=p.toLowerCase();cnt.set(k,(cnt.get(k)||0)+1)});(s.ens||[]).forEach(p=>{const k=p.toLowerCase();ens.set(k,(ens.get(k)||0)+1)})});
@@ -2429,14 +2435,20 @@ function suggestPlanCore(opt){
   const used={},next={};dates.forEach(d=>{used[d]=(BRK+WARM)/L;next[d]=start0});
   const seenDbl=new Set();
   S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&used[e.date]!==undefined){if(e.dbl&&seenDbl.has(e.dbl)){return}if(e.dbl)seenDbl.add(e.dbl);used[e.date]+=workLen(e)/L;if(e.time)next[e.date]=Math.max(next[e.date],toMin(e.time)+evLen(e))}});
-  const done=perSceneScheduled();
+  const done=perSceneScheduled(),doneT=perSceneScheduledT();
+  /* what a part still needs is counted per kind of work: acting time given by hand does not take away vocal time, and no kind gets more than it was allocated */
+  const typedNeed=s=>{const sp=workSplit(s,unitsOf(s)),dt=doneT[s.id]||{},blank=dt['']||0;
+    const rem=sp.map(w=>({t:w.t,u:Math.max(0,w.u-(dt[w.t]||0))}));
+    const tot=rem.reduce((a,r)=>a+r.u,0);
+    if(blank>0&&tot>0){const f=Math.max(0,1-blank/tot);rem.forEach(r=>{r.u*=f})} /* time with no kind of work named is shared by what is still needed */
+    return {need:rem.reduce((a,r)=>a+r.u,0),byT:rem.filter(r=>r.u>0.001)}};
   const size=s=>s.isGroup?new Set(eventParticipants({mode:'pick',ids:s.ids,work:'',date:'',type:'rehearsal'})).size:partSize(s);
   const free=dates.reduce((a,d)=>a+Math.max(0,1-used[d]),0);
   /* a group is one part that is rehearsed together; when time is short, a group that was not decided is squeezed to its longest part */
   const gs=groups(),inG=new Set(gs.flatMap(g=>g.ids));
   const build=sq=>{
     const it=[];
-    sc.forEach((s,i)=>{if(inG.has(s.id))return;it.push({s,i,need:Math.max(0,unitsOf(s)-(done[s.id]||0))})});
+    sc.forEach((s,i)=>{if(inG.has(s.id))return;const tn=typedNeed(s);it.push({s,i,need:tn.need,byT:tn.byT})});
     gs.forEach(g=>{
       const mem=g.ids.map(id=>sc.find(x=>x.id===id));
       const s={id:'g:'+g.id,ids:g.ids.slice(),isGroup:true,kind:'group',types:mem.some(isSong)?['song']:[],title:groupName(g),parts:[]};
@@ -2449,7 +2461,7 @@ function suggestPlanCore(opt){
   /* every part's rehearsals become pieces of work in the order vocal, choreo, acting; the biggest parts come first */
   const capOf=()=>Math.max(MINLEN/L,(L-BRK-WARM)/L);
   const queue=[];let needAll=0;
-  order.forEach(x=>{needAll+=x.need;(x.s.isGroup?[{t:'',u:x.need}]:workSplit(x.s,x.need)).forEach(w=>{let rem=w.u;const cs=[];while(rem>0.001){const c=Math.min(capOf(),rem);cs.push(c);rem-=c}
+  order.forEach(x=>{needAll+=x.need;(x.s.isGroup?[{t:'',u:x.need}]:(x.byT||workSplit(x.s,x.need))).forEach(w=>{let rem=w.u;const cs=[];while(rem>0.001){const c=Math.min(capOf(),rem);cs.push(c);rem-=c}
     /* a small remainder is not stretched to the shortest rehearsal: it takes its time from the piece before it, so the total stays what was allocated */
     const mn=MINLEN/L,n=cs.length;if(n>1&&cs[n-1]<mn-0.001){const df=mn-cs[n-1];if(cs[n-2]-df>=mn-0.001){cs[n-2]-=df;cs[n-1]=mn}}
     cs.forEach(c=>queue.push({s:x.s,t:w.t,c:Math.max(c,mn)}))})});
@@ -2688,7 +2700,7 @@ function suggestPlanCore(opt){
   }
   repairDoubles();
   /* every day with rehearsals: the warm up (the start of the first part) and the break are fixed time inside the evening; what is still free goes to the day's rehearsals, and the times are laid out in order */
-  const sched=perSceneScheduled(),extra={};
+  const sched=perSceneScheduled(),schedT=perSceneScheduledT(),extra={};
   dates.forEach(d=>{
     const evs=S.plan.events.filter(e=>e.date===d&&e.type==='rehearsal'&&e.time);if(!evs.length)return;
     const units=[],seenU=new Set();
@@ -2699,14 +2711,12 @@ function suggestPlanCore(opt){
     if(gap>=5&&grow.length){
       let rest=gap;
       /* first the parts that still need rehearsal time (what was added by hand already counts), then what is left to all of them */
-      const dfc=e=>Math.max(0,...(e.dbl?evs.filter(x=>x.dbl===e.dbl):[e]).flatMap(m=>resolveIds(m)).map(id=>{const s=sc.find(x=>x.id===id);return s?(unitsOf(s)-(sched[id]||0))*L-(extra[id]||0):0}));
+      const dfc=e=>Math.max(0,...(e.dbl?evs.filter(x=>x.dbl===e.dbl):[e]).flatMap(m=>resolveIds(m).map(id=>{const s=sc.find(x=>x.id===id);if(!s)return 0;
+        if(m.work){const w=workSplit(s,unitsOf(s)).find(q=>q.t===m.work);return (w?w.u:0)*L-((schedT[id]||{})[m.work]||0)*L-(extra[id+'|'+m.work]||0)} /* a kind of work grows only to what was allocated to that kind */
+        return (unitsOf(s)-(sched[id]||0))*L-(extra[id]||0)})));
       for(;rest>=5;){let bu=null,bd=4;grow.forEach(g=>{const dd=dfc(g)-add.get(g);if(dd>bd){bd=dd;bu=g}});if(!bu)break;add.set(bu,add.get(bu)+5);rest-=5}
-      if(rest>=5){
-        const gsum=grow.reduce((a,e)=>a+workLen(e),0),r0=rest;
-        grow.forEach(e=>{const a=Math.floor(r0*workLen(e)/gsum/5)*5;rest-=a;add.set(e,add.get(e)+a)});
-        for(let i=0;rest>=5;i=(i+1)%grow.length){add.set(grow[i],add.get(grow[i])+5);rest-=5}
-      }
-      grow.forEach(g=>(g.dbl?evs.filter(x=>x.dbl===g.dbl):[g]).forEach(m=>resolveIds(m).forEach(id=>{extra[id]=(extra[id]||0)+add.get(g)})));
+      /* what is left of the evening stays free: a part is never stretched beyond the time it was allocated */
+      grow.forEach(g=>(g.dbl?evs.filter(x=>x.dbl===g.dbl):[g]).forEach(m=>resolveIds(m).forEach(id=>{extra[id]=(extra[id]||0)+add.get(g);const k=id+'|'+(m.work||'');extra[k]=(extra[k]||0)+add.get(g)})));
     }
     const sorted=units.slice().sort((a,b)=>toMin(a.time)-toMin(b.time));
     const items=sorted.map(u=>({u,m:u.dbl?evs.filter(x=>x.dbl===u.dbl):[u],w:workLen(u)+add.get(u),wu:0,bk:0}));
@@ -3018,6 +3028,7 @@ function requiredOf(e){
     (s.parts||[]).forEach(r=>{const st=roleStat(s,r,e.work);if(st==='none'||(e.core===false&&st==='sup'))return; /* supporting roles are not needed in this rehearsal */const ps=peopleFor(r);if(!ps.length){if(!out.roles.includes(r))out.roles.push(r)}else ps.forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:r})}});assistantsOf(r,e.work).forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:'Assistant · '+r})}})});
   });
   eventInstructors(e).forEach(x=>{if(!seen.has(x.p.id)){seen.add(x.p.id);out.people.push({p:x.p,role:x.role,staff:true})}});
+  if(e.ad&&S.people[e.ad]&&!seen.has(e.ad)){seen.add(e.ad);out.people.push({p:S.people[e.ad],role:'Assistant director',staff:true})}
   (e.people||[]).forEach(id=>{const p=S.people[id];if(p&&!seen.has(id)){seen.add(id);out.people.push({p,role:'Chosen'})}});
   if((e.exclude||[]).length){const ex=new Set(e.exclude);out.people=out.people.filter(x=>!ex.has(x.p.id))}
   const off=new Set(eventConflicts(e).map(p=>p.id));
@@ -3028,7 +3039,7 @@ function requiredHTML(e,open){
   const r=requiredOf(e),n=r.people.length+r.roles.length;
   if(!n)return '<div class="small muted">No required members yet: the content has no characters or instructors.</div>';
   const off=r.people.filter(x=>x.off).length;
-  return `<details class="req" ${open?'open':''}><summary class="small">Required: <b>${r.people.length}</b> ${r.people.length===1?'person':'people'}${r.roles.length?` + ${r.roles.length} role${r.roles.length===1?'':'s'} not signed up`:''}${off?` · <span style="color:var(--bad)">${off} unavailable</span>`:''}</summary>
+  return `<details class="req" ${open?'open':''}><summary class="small">Required: <b>${r.people.length}</b> ${r.people.length===1?'person':'people'}${r.people.some(x=>x.staff)?` (${r.people.filter(x=>x.staff).length} instructor/assistant director, ${r.people.filter(x=>!x.staff).length} participant${r.people.filter(x=>!x.staff).length===1?'':'s'})`:''}${r.roles.length?` + ${r.roles.length} role${r.roles.length===1?'':'s'} not signed up`:''}${off?` · <span style="color:var(--bad)">${off} unavailable</span>`:''}</summary>
     <div class="chips" style="margin-top:6px">${r.people.map(x=>`<span class="chip ${x.off?'bad':''}" dir="auto" title="${x.off?'Unavailable at this time':''}">${esc(x.p.name)} · ${esc(x.role)}${x.off?' ✕':''}</span>`).join('')}${r.roles.map(x=>`<span class="chip ghost" dir="auto" title="No one has signed up for this role yet">${esc(x)} · not signed up</span>`).join('')}</div></details>`;
 }
 const evRange=e=>e.time?`${e.time}–${fmtT(toMin(e.time)+evLen(e))}`:'';
@@ -3043,7 +3054,7 @@ function evRowHTML(e,prod,sub){
   const ins=ins0+adn;
   const byPart=e.actrun||(e.type==='rehearsal'&&e.mode!=='full');
   const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}`:`<b>${EVT[e.type].name}</b>`;
-  const ms0=missOf(e),hz=evHeat(e),chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${hz}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${partCount(e).out?partCount(e).out+' of '+partCount(e).all+' unavailable':'instructor unavailable'}</span>`:''}${evBadges(e)}${(!sub||sub==='seq')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
+  const ms0=missOf(e),hz=evHeat(e),chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${hz}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${partCount(e).out?partCount(e).out+' of '+partCount(e).all+' participants unavailable':(cf.some(x=>x.id===e.ad)&&!eventInstructors(e).some(x=>cf.some(c=>c.id===x.p.id))?'assistant director unavailable':'instructor unavailable')}</span>`:''}${evBadges(e)}${(!sub||sub==='seq')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
   const sec=`${sub||byPart?`<div class="small muted" dir="auto">${[byPart&&!sub?(e.actrun?'Run':'Rehearsal'):'',e.loc?esc(e.loc):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${ins}</div>`}`;
   const btns=can?`<div class="row"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}">✎ Edit</button>${prod&&e.type==='rehearsal'&&!e.auto&&(e.sug||e.frz)?`<button class="btn sm" data-act="freeze-ev" data-id="${e.id}" title="${e.frz?'Make it a suggestion again: the next plan may move it':'The next plan keeps this event as it is and works around it'}">${e.frz?'Unfreeze':'❄ Freeze'}</button>`:''}${prod?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}">Delete</button>`):''}</div>`:'';
   return `<div class="${sub?'evsub':'evrow'} ${cf.length?'bad h'+hz:''} ${fo?'focus':''}" data-ev="${e.id}"><div style="min-width:0;flex:1">${head}${chips}
@@ -3550,6 +3561,7 @@ const heatLevel=n=>n<=0?0:n>=6?5:n>=4?4:n;
 function evTierMap(ev){
   const m={},add=(ids,t)=>ids.forEach(i=>{if(!(i in m))m[i]=t});
   add(eventInstructors(ev).map(x=>x.p.id),'inst');
+  if(ev.ad&&S.people[ev.ad])add([ev.ad],'inst'); /* the assistant director must come, like an instructor, and is not part of the percentage */
   const reg=[],sup=[],asst=[],asst2=[];
   resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{const st=roleStat(s,r,ev.work);if(st==='none')return;const th=st==='sup';peopleFor(r).forEach(p=>(th?sup:reg).push(p.id));/* the assistant of a supporting character is a supporting participant too */assistantsOf(r,ev.work).forEach(p=>(th?asst2:asst).push(p.id))})});
   add(reg,'core');add(sup,'sup');add(asst,'asst');add(asst2,'asst2');
@@ -3572,9 +3584,17 @@ const heatMode=()=>{if(!ui.heatMode){let v='pct';try{if(localStorage.getItem('he
 const heatCountW=l=>l.reduce((a,x)=>a+(x.t==='inst'?1:tierW(x.t)),0);
 const evHeat=ev=>{const c=eventConflicts(ev);if(!c.length)return 0;return heatMode()==='count'?heatLevel(Math.max(1,Math.round(heatCountW(missOf(ev))))):Math.max(1,heatP(evPct(ev)))};
 const missW=l=>l.reduce((a,x)=>a+tierW(x.t),0);
+/* the working behind the numbers: everyone the event needs, what their absence weighs, and who cannot come */
+function countWhyHTML(ev){
+  const tm=evTierMap(ev),roleOf={};requiredOf(ev).people.forEach(x=>{roleOf[x.p.id]=x.role});
+  const cf=new Set(eventConflicts(ev).map(p=>p.id)),pc=partCount(ev);
+  const lab={inst:'must come, not counted',core:'counts in full',sup:'supporting: counts 30%',asst:'assistant: counts 50%',asst2:'assistant of a supporting role: counts 15%'};
+  const rows=eventParticipants(ev).filter(i=>S.people[i]).sort((a,b)=>(tm[a]==='inst')-(tm[b]==='inst')||S.people[a].name.localeCompare(S.people[b].name)).map(i=>{const t=tm[i]||'core';return `<tr><td dir="auto">${esc(S.people[i].name)}</td><td dir="auto">${esc(roleOf[i]||'')}</td><td>${lab[t]}</td><td>${cf.has(i)?'<b style="color:var(--bad)">unavailable</b>':'free'}</td></tr>`}).join('');
+  return `<details class="small why"><summary>How is this counted?</summary><p class="muted">Instructors and the assistant director must come but are not part of the percentage. The percentage is the weight of the participants who cannot come out of the weight of all participants: ${pc.out} of ${pc.all} people, ${pctTxt(evPct(ev))} by weight.</p><div class="tblwrap"><table class="tbl"><thead><tr><th>Who</th><th>Role</th><th>Weight</th><th>At this time</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+}
 const missLine=(ev,rl)=>{const ms=missOf(ev);if(!ms.length)return '';
-  const nm=x=>{const role=rl&&rl.get(x.p.id);return x.t==='inst'?`<b class="m-core">${esc(x.p.name)}</b> <span class="small muted">(instructor)</span>`:x.t==='sup'?`<span class="m-light" title="A supporting role: the rehearsal can go on without them, so this counts less">${esc(x.p.name)}${role?' · '+esc(role):''} <i>(supporting)</i></span>`:x.t==='asst'?`<span class="m-light" title="An assistant: counts less">${esc(x.p.name)}${role?' · '+esc(role):''} <i>(assistant)</i></span>`:x.t==='asst2'?`<span class="m-light" title="An assistant of a supporting character: counts the least">${esc(x.p.name)}${role?' · '+esc(role):''} <i>(assistant of a supporting role)</i></span>`:`<span class="m-core">${esc(x.p.name)}${role?' · '+esc(role):''}</span>`};
-  const pc=partCount(ev),pt=heatMode()==='count'?`${pc.out} of ${pc.all} participants`:`${pctTxt(evPct(ev))} of the participants`;return `<div class="small missline" dir="auto"><b>Missing:</b> <span class="chip heat h${evHeat(ev)}" title="Instructors and directing assistants are not counted; supporting roles and assistants count less">${pc.out?pt:'instructor only'}</span> ${ms.map(nm).join(', ')}</div>`};
+  const nm=x=>{const role=rl&&rl.get(x.p.id);return x.t==='inst'?`<b class="m-core">${esc(x.p.name)}</b> <span class="small muted">(${x.p.id===ev.ad?'assistant director':'instructor'}, not counted)</span>`:x.t==='sup'?`<span class="m-light" title="A supporting role: the rehearsal can go on without them, so this counts less">${esc(x.p.name)}${role?' · '+esc(role):''} <i>(supporting)</i></span>`:x.t==='asst'?`<span class="m-light" title="An assistant: counts less">${esc(x.p.name)}${role?' · '+esc(role):''} <i>(assistant)</i></span>`:x.t==='asst2'?`<span class="m-light" title="An assistant of a supporting character: counts the least">${esc(x.p.name)}${role?' · '+esc(role):''} <i>(assistant of a supporting role)</i></span>`:`<span class="m-core">${esc(x.p.name)}${role?' · '+esc(role):''}</span>`};
+  const pc=partCount(ev),pt=heatMode()==='count'?`${pc.out} of ${pc.all} participants`:`${pctTxt(evPct(ev))} of the participants`;return `<div class="small missline" dir="auto"><b>Missing:</b> <span class="chip heat h${evHeat(ev)}" title="Instructors and directing assistants are not counted; supporting roles and assistants count less">${pc.out?pt:'staff only'}</span> ${ms.map(nm).join(', ')}</div>${countWhyHTML(ev)}`};
 function pill(it){
   if(it.bar)return `<span class="gc-lim h${it.n||0}" title="${esc(it.tip||it.title)}"></span>`;
   const tag=it.act?'button':'span',a=it.act?` data-act="${it.act}" data-id="${esc(it.id)}" type="button"`:'';
