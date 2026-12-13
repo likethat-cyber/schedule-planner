@@ -417,7 +417,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-12 · 86. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-13 · 87. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1905,10 +1905,22 @@ function roleStat(s,r,work){
   const ks=partWorks(s);
   return ks.map(k=>(ov&&ov[k])||roleBase(s,r,k)).sort((a,b)=>RW_RANK[b]-RW_RANK[a])[0];
 }
-const hasSupport=s=>!!((s.third||[]).length||(s.rw&&Object.keys(s.rw).length));
-function assistantsOf(role,work){
-  if(work==='vocal')return [];
+const hasSupport=s=>!!((s.third||[]).length||(s.rw&&Object.keys(s.rw).length)||(s.aw&&Object.keys(s.aw).length));
+function assistantsRaw(role){
   return members().filter(p=>p.assist&&ui.prod&&(p.assist[ui.prod]||[]).some(c=>String(c).toLowerCase()===role.toLowerCase())&&posOf(p).some(isAssistPos));
+}
+/* the assistants of a character (a character's supporters) and how they take part in a kind of work: marked per part, like the roles. Where nothing was marked they are supporting in the part's kinds of work (never in vocal) and not in it in the rest. */
+function asstBase(s,work){return !work||work==='vocal'||!partWorks(s).includes(work)?'none':'sup'}
+function asstStat(s,role,pid,work){
+  const ov=s.aw&&s.aw[role+'|'+pid];
+  if(work&&WORK[work])return (ov&&ov[work])||asstBase(s,work);
+  const ks=partWorks(s);if(!ks.length)return 'none';
+  return ks.map(k=>(ov&&ov[k])||asstBase(s,k)).sort((a,b)=>RW_RANK[b]-RW_RANK[a])[0];
+}
+/* with a part given, only the assistants who are in that kind of work */
+function assistantsOf(role,work,s){
+  if(!s){if(work==='vocal')return [];return assistantsRaw(role)}
+  return assistantsRaw(role).filter(p=>asstStat(s,role,p.id,work)!=='none');
 }
 function peopleFor(role){const kr=instKey(role),ki=kr[0]==='~';return members().filter(p=>posOf(p).some(x=>x.toLowerCase()===role.toLowerCase()||(ki&&instKey(x)===kr)))}
 
@@ -2318,9 +2330,12 @@ function thirdHTML(s){
     const bits=roles.map(r=>{const ov=s.rw&&s.rw[r];if(!ov&&!th.includes(r))return '';const per=W.filter(k=>partWorks(s).includes(k)).map(k=>roleStat(s,r,k));
       if(per.every(x=>x===per[0]))return per[0]==='req'?'':`${r}${per[0]==='sup'?'':' (not needed)'}`;
       return `${r} (${W.map((k,i)=>per[i]==='req'?'':`${WORK[k].name.toLowerCase()}: ${per[i]==='sup'?'supporting':'not needed'}`).filter(Boolean).join(', ')})`}).filter(Boolean);
-    return bits.length?`<div class="small muted" dir="auto" title="${esc(tip)}">Supporting or limited: ${esc(bits.join(' · '))}</div>`:'';
+    const ab=[];roles.forEach(r=>assistantsRaw(r).forEach(a=>{const per=W.filter(k=>partWorks(s).includes(k)).map(k=>asstStat(s,r,a.id,k));
+      if(per.every(x=>x==='sup'))return;
+      ab.push(`${a.name} (assistant of ${r}: ${per.every(x=>x===per[0])?L[per[0]]:W.filter(k=>partWorks(s).includes(k)).map((k,i)=>WORK[k].name.toLowerCase()+' '+L[per[i]]).join(', ')})`)}));
+    return (bits.length?`<div class="small muted" dir="auto" title="${esc(tip)}">Supporting or limited: ${esc(bits.join(' · '))}</div>`:'')+(ab.length?`<div class="small muted" dir="auto">Assistants marked: ${esc(ab.join(' · '))}</div>`:'');
   }
-  return `<div class="small" style="margin-top:4px"><span class="muted">Importance · click a role for all kinds of work, or a kind of work for that role alone:</span>${roles.map((r,k)=>{const all=th.includes(r);return `<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:3px"><button type="button" class="chip ${all?'':'ok'}" style="cursor:pointer" title="${esc(all?'Supporting in everything. '+tip:'Required role: needed in all of the part’s rehearsals. Click to mark as supporting in everything.')}" data-act="third-toggle" data-id="${esc(s.id)}" data-r="${k}" aria-pressed="${all}" dir="auto">${esc(r)} · ${all?'supporting':'required'}</button>${W.map(w=>{const st=roleStat(s,r,w);return `<button type="button" class="chip ${st==='req'?'ok':st==='none'?'rwnone':''}" style="cursor:pointer" title="${esc(WORK[w].name+': '+L[st]+'. Click to change: required, supporting, not in it.')}" data-act="rw-cycle" data-id="${esc(s.id)}" data-r="${k}" data-w="${w}">${esc(WORK[w].name)} · ${L[st]}</button>`}).join('')}</div>`}).join('')}</div>`;
+  return `<div class="small" style="margin-top:4px"><span class="muted">Importance · click a role for all kinds of work, or a kind of work for that role alone:</span>${roles.map((r,k)=>{const all=th.includes(r);return `<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:3px"><button type="button" class="chip ${all?'':'ok'}" style="cursor:pointer" title="${esc(all?'Supporting in everything. '+tip:'Required role: needed in all of the part’s rehearsals. Click to mark as supporting in everything.')}" data-act="third-toggle" data-id="${esc(s.id)}" data-r="${k}" aria-pressed="${all}" dir="auto">${esc(r)} · ${all?'supporting':'required'}</button>${W.map(w=>{const st=roleStat(s,r,w);return `<button type="button" class="chip ${st==='req'?'ok':st==='none'?'rwnone':''}" style="cursor:pointer" title="${esc(WORK[w].name+': '+L[st]+'. Click to change: required, supporting, not in it.')}" data-act="rw-cycle" data-id="${esc(s.id)}" data-r="${k}" data-w="${w}">${esc(WORK[w].name)} · ${L[st]}</button>`}).join('')}</div>${assistantsRaw(r).map(a=>`<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:2px 0 0 18px"><span class="small muted" dir="auto" title="An assistant of this character: the character's supporter. Set in which kinds of work they take part.">Assistant · ${esc(a.name)}</span>${W.map(w=>{const st=asstStat(s,r,a.id,w);return `<button type="button" class="chip ${st==='req'?'ok':st==='none'?'rwnone':''}" style="cursor:pointer" title="${esc(a.name+', assistant of '+r+' · '+WORK[w].name+': '+L[st]+'. Click to change: required, supporting, not in it.')}" data-act="aw-cycle" data-id="${esc(s.id)}" data-r="${k}" data-p="${esc(a.id)}" data-w="${w}">${esc(WORK[w].name)} · ${L[st]}</button>`}).join('')}</div>`).join('')}`}).join('')}</div>`;
 }
 function unschedFlag(s){
   const sg=liveSugg();if(!sg||!sg.left.some(l=>l.id===s.id))return '';
@@ -2532,7 +2547,7 @@ function suggestPlanCore(opt){
   const left=[];let made=0,conflicts=0,instC=0;
   /* who a rehearsal needs, by priority: instructors are a must; regular characters next; character assistants are secondary */
   const tiersOf=ev=>{const inst=new Set(eventInstructors(ev).map(y=>y.p.id)),reg=new Set(),sec=new Set(),as1=new Set(),as2=new Set();
-    resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{const st=roleStat(s,r,ev.work);if(st==='none')return;/* a supporting role joins part of the work: its absence counts less, but the person is still reserved */peopleFor(r).forEach(p=>(st==='sup'?sec:reg).add(p.id));assistantsOf(r,ev.work).forEach(p=>(st==='sup'?as2:as1).add(p.id))})});
+    resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{const st=roleStat(s,r,ev.work);if(st==='none')return;/* a supporting role joins part of the work: its absence counts less, but the person is still reserved */peopleFor(r).forEach(p=>(st==='sup'?sec:reg).add(p.id));assistantsOf(r,ev.work,s).forEach(p=>{const a=asstStat(s,r,p.id,ev.work);(a==='req'?(st==='sup'?sec:reg):(st==='sup'?as2:as1)).add(p.id)})})});
     inst.forEach(i=>{reg.delete(i);sec.delete(i);as1.delete(i);as2.delete(i)});reg.forEach(i=>{sec.delete(i);as1.delete(i);as2.delete(i)});sec.forEach(i=>{as1.delete(i);as2.delete(i)});as1.forEach(i=>as2.delete(i));return {inst,reg,sec,as1,as2}};
   const CAP_OUT=0.35; /* a rehearsal needs 65% of its people (weighted: supporting roles count less): never plan one below that */
   const attCap=ev=>ev.work==='choreo'?0.25:CAP_OUT; /* a choreo rehearsal needs 75% of its people */
@@ -2904,18 +2919,22 @@ function firstEventOf(id){
 function partsTableHTML(){
   const sc=scenes();if(!sc.length)return '';
   const done=perSceneScheduled(),list=pfList(sc,done,'size').map(s=>({s})); /* the Order chosen above decides; with none chosen, the biggest first */
-  let tn=0,tg=0;
+  /* the part of the allocated time that is fixed: frozen, or put there by hand (the planner does not move it) */
+  const fixed={};S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full'&&!e.auto&&!e.sug).forEach(e=>resolveIds(e).forEach(id=>{fixed[id]=(fixed[id]||0)+workLen(e)/rehLen()}));
+  let tn=0,tg=0,tf=0,tl=0;
   const rows=list.map(({s})=>{
-    const need=unitsOf(s),got=done[s.id]||0,first=firstEventOf(s.id),all=S.plan.events.filter(x=>x.type==='rehearsal'&&x.mode!=='full'&&resolveIds(x).includes(s.id)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')));tn+=need;tg+=got;
+    const need=unitsOf(s),got=done[s.id]||0,first=firstEventOf(s.id),all=S.plan.events.filter(x=>x.type==='rehearsal'&&x.mode!=='full'&&resolveIds(x).includes(s.id)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')));tn+=need;tg+=got;const fx=fixed[s.id]||0,left=Math.max(0,need-got);tf+=fx;tl+=left;
     const st=got<=0?'bad':got<need-0.001?'warn':'ok';
     return `<tr class="${first?'go':''}" ${first?`data-act="goto-part" data-id="${s.id}" tabindex="0" title="Open its first rehearsal on ${esc(fmtDate(first.date,{day:'numeric',month:'short'}))}"`:'title="Not on the calendar yet"'}>
       <td dir="auto"><b>${esc(s.title||sceneLabel(s))}</b>${groupOfPart(s.id)?' <span class="chip acc" title="Rehearsed together with the rest of its group">Group</span>':''}${all.length?`<div class="rdates">${all.map(x=>`<button type="button" class="chip lnk ${eventConflicts(x).length?'bad':''}" data-act="goto-event" data-id="${x.id}" title="Open this rehearsal on the calendar${x.work?' · '+esc(WORK[x.work].name):''}">${esc(fmtDate(x.date,{day:'numeric',month:'short'}))}${x.time?' '+esc(x.time):''}</button>`).join('')}</div>`:''}</td>
       <td class="c" title="${esc(castTip(s))}">${castN(s)}</td>
       <td class="c">${r2(need)}${hasAlloc(s)?'':' <span class="small muted" title="Default: no allocation yet">·</span>'}</td>
-      <td class="c"><span class="chip ${st}">${r2(got)}</span></td></tr>`}).join('');
+      <td class="c"><span class="chip ${st}">${r2(got)}</span></td>
+      <td class="c">${fx>0?`<span class="chip" title="Frozen or by hand: the planner keeps it as it is">${r2(fx)}</span>`:'<span class="muted">–</span>'}</td>
+      <td class="c">${left>0.001?`<span class="chip ${got<=0?'bad':'warn'}" title="Still to be scheduled">${r2(left)}</span>`:need>0?'<span class="chip ok" title="Everything needed is scheduled">0</span>':'<span class="muted">–</span>'}${got>need+0.001?` <span class="chip bad" title="More is scheduled than needed">+${r2(got-need)}</span>`:''}</td></tr>`}).join('');
   return `<div class="groupbox" style="gap:8px"><div><b>Parts, ${esc(({show:'in the order of the show',time:'most time allocated first'})[ui.planOrd]||'biggest first')}</b> <span class="small muted">· click a date to open that rehearsal on the calendar</span></div>${pfBar()}
-    <div class="tblwrap scroll" style="max-height:420px"><table class="tbl parts-sched"><thead><tr><th>Part</th><th title="The number of roles listed for the part">Roles</th><th title="Rehearsals the part needs. A dot marks the default, used until someone allocates rehearsals to the part.">Rehearsals needed</th><th title="Rehearsals of this part that are on the calendar">Allocated</th></tr></thead><tbody>${rows}</tbody>
-    <tfoot><tr><td><b>Total</b></td><td></td><td class="c"><b>${r2(tn)}</b></td><td class="c"><b>${r2(tg)}</b></td></tr></tfoot></table></div></div>`;
+    <div class="tblwrap scroll" style="max-height:420px"><table class="tbl parts-sched"><thead><tr><th>Part</th><th title="The number of roles listed for the part">Roles</th><th title="Rehearsals the part needs. A dot marks the default, used until someone allocates rehearsals to the part.">Rehearsals needed</th><th title="Rehearsals of this part that are on the calendar">Allocated</th><th title="How much of the allocated time is frozen or put there by hand (in rehearsals): the planner keeps it as it is">Frozen / by hand</th><th title="How much of the rehearsals needed is still to be scheduled">Left to schedule</th></tr></thead><tbody>${rows}</tbody>
+    <tfoot><tr><td><b>Total</b></td><td></td><td class="c"><b>${r2(tn)}</b></td><td class="c"><b>${r2(tg)}</b></td><td class="c"><b>${r2(tf)}</b></td><td class="c"><b>${r2(tl)}</b></td></tr></tfoot></table></div></div>`;
 }
 /* the rehearsals one by one: the day, what is worked on at which time, who is needed and who cannot come */
 function rehDays(){
@@ -3062,7 +3081,7 @@ function requiredOf(e){
   const out={people:[],roles:[]},seen=new Set();
   resolveIds(e).forEach(id=>{
     const s=scenes().find(x=>x.id===id);if(!s)return;
-    (s.parts||[]).forEach(r=>{const st=roleStat(s,r,e.work);if(st==='none'||(e.core===false&&st==='sup'))return; /* supporting roles are not needed in this rehearsal */const ps=peopleFor(r);if(!ps.length){if(!out.roles.includes(r))out.roles.push(r)}else ps.forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:r})}});assistantsOf(r,e.work).forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:'Assistant · '+r})}})});
+    (s.parts||[]).forEach(r=>{const st=roleStat(s,r,e.work);if(st==='none'||(e.core===false&&st==='sup'))return; /* supporting roles are not needed in this rehearsal */const ps=peopleFor(r);if(!ps.length){if(!out.roles.includes(r))out.roles.push(r)}else ps.forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:r})}});assistantsOf(r,e.work,s).forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);out.people.push({p,role:'Assistant · '+r})}})});
   });
   eventInstructors(e).forEach(x=>{if(!seen.has(x.p.id)){seen.add(x.p.id);out.people.push({p:x.p,role:x.role,staff:true})}});
   if(e.ad&&S.people[e.ad]&&!seen.has(e.ad)){seen.add(e.ad);out.people.push({p:S.people[e.ad],role:'Assistant director',staff:true})}
@@ -3511,7 +3530,7 @@ function eventParticipants(ev){
   const set=new Set();
   resolveIds(ev).forEach(id=>{
     const s=scenes().find(x=>x.id===id);if(!s)return;
-    s.parts.forEach(r=>{const st=roleStat(s,r,ev.work);if(st==='none'||(ev.core===false&&st==='sup'))return;peopleFor(r).forEach(p=>set.add(p.id));assistantsOf(r,ev.work).forEach(p=>set.add(p.id))});
+    s.parts.forEach(r=>{const st=roleStat(s,r,ev.work);if(st==='none'||(ev.core===false&&st==='sup'))return;peopleFor(r).forEach(p=>set.add(p.id));assistantsOf(r,ev.work,s).forEach(p=>set.add(p.id))});
   });
   eventInstructors(ev).forEach(x=>set.add(x.p.id));
   (ev.exclude||[]).forEach(id=>set.delete(id)); /* taken off the required list for this event */
@@ -3594,7 +3613,7 @@ function evTierMap(ev){
   add(eventInstructors(ev).map(x=>x.p.id),'inst');
   if(ev.ad&&S.people[ev.ad])add([ev.ad],'inst'); /* the assistant director must come, like an instructor, and is not part of the percentage */
   const reg=[],sup=[],asst=[],asst2=[];
-  resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{const st=roleStat(s,r,ev.work);if(st==='none')return;const th=st==='sup';peopleFor(r).forEach(p=>(th?sup:reg).push(p.id));/* the assistant of a supporting character is a supporting participant too */assistantsOf(r,ev.work).forEach(p=>(th?asst2:asst).push(p.id))})});
+  resolveIds(ev).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;(s.parts||[]).forEach(r=>{const st=roleStat(s,r,ev.work);if(st==='none')return;const th=st==='sup';peopleFor(r).forEach(p=>(th?sup:reg).push(p.id));/* the assistant of a supporting character is a supporting participant too; one marked required counts like the cast */assistantsOf(r,ev.work,s).forEach(p=>{const a=asstStat(s,r,p.id,ev.work);(a==='req'?(th?sup:reg):(th?asst2:asst)).push(p.id)})})});
   add(reg,'core');add(sup,'sup');add(asst,'asst');add(asst2,'asst2');
   return m;
 }
@@ -4364,11 +4383,22 @@ function orchSubmit(){
 }
 
 /* ---------------- publishing and the Calendar page ---------------- */
+/* who is needed in each part of a cast event, as published: the roles with the people in them, the instructors and the assistant director (names as they were when published) */
+function pubRequired(e){
+  const nm=p=>p.name,parts=[];
+  resolveIds(e).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;
+    const roles=[];(s.parts||[]).forEach(r=>{const st=roleStat(s,r,e.work);if(st==='none')return;
+      const ps=peopleFor(r).map(nm),as=assistantsOf(r,e.work,s).map(p=>p.name+' (assistant)');
+      roles.push({r,p:ps.concat(as),sup:st==='sup'})});
+    const ins=sceneInstructors(s,e.work).map(x=>x.p.name);
+    if(roles.length||ins.length)parts.push({t:sceneLabel(s),roles,inst:[...new Set(ins)]})});
+  return {parts,ad:e.ad&&S.people[e.ad]?S.people[e.ad].name:''};
+}
 function pubEvents(sp){
   const out=[],item=(e,kind)=>{
     const ids=kind==='orch'?orchEvPeople(e):eventParticipants(e);
     const t=kind==='orch'?orchTitle(e):(e.actrun||(e.type==='rehearsal'&&e.mode!=='full')?contentLabel(e):`${EVT[e.type].short} · ${contentLabel(e)}`);
-    return {id:e.id,date:e.date,time:e.time||'',len:kind==='orch'?orchEvLen(e):evLen(e),title:t,loc:e.loc||'',note:[e.note||'',(()=>{const go=kind==='orch'?null:groupOfEvent(e);return go&&go.name?'Parts: '+groupPartNames(go).join(', '):''})()].filter(Boolean).join('\n'),kind:e.uni?'uni':kind,type:e.type||'',who:ids};
+    return {id:e.id,date:e.date,time:e.time||'',len:kind==='orch'?orchEvLen(e):evLen(e),title:t,loc:e.loc||'',note:[e.note||'',(()=>{const go=kind==='orch'?null:groupOfEvent(e);return go&&go.name?'Parts: '+groupPartNames(go).join(', '):''})()].filter(Boolean).join('\n'),kind:e.uni?'uni':kind,type:e.type||'',who:ids,req:kind==='orch'||e.uni||e.type!=='rehearsal'||e.mode==='full'?null:pubRequired(e)};
   };
   S.plan.events.forEach(e=>{if(sp==='cast'||e.uni){const it=item(e,'cast');if(e.uni)it.who=[...new Set([...it.who,...uniOrchPeople(e)])];out.push(it)}});
   if(sp==='orch')S.plan.orch.events.forEach(e=>out.push(item(e,'orch')));
@@ -4409,7 +4439,13 @@ function tabCalendar(){
   const nothing=!pub.cast&&!pub.orch;
   const sel=ui.psel,list=(sel?pubOn(sel):pubVisible().filter(e=>e.date>=iso(new Date())||false)).slice(0,80);
   const byDate={};list.forEach(e=>{(byDate[e.date]=byDate[e.date]||[]).push(e)});
-  const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${byDate[d].sort((a,b)=>(a.time||'').localeCompare(b.time||'')).map(e=>`<div class="small" style="padding:3px 0;${e.who.includes(ui.me)?'font-weight:600':''}"><span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${esc(e.time||'All day')}${e.time?'–'+esc(fmtT(toMin(e.time)+e.len)):''} · <span dir="auto">${esc(e.title)}</span>${e.loc?` · ${esc(e.loc)}`:''}${e.who.includes(ui.me)?' · <b>you are needed</b>':''}${e.note?`<div class="evnote" dir="auto">${esc(e.note)}</div>`:''}</div>`).join('')}</div>`).join('');
+  const pname=id=>S.people[id]?S.people[id].name:'';
+  /* each event opens to show who is needed in each part, its notes and where it is */
+  const detail=e=>{const q=e.req,mine=e.who.includes(ui.me);
+    const parts=q&&q.parts&&q.parts.length?q.parts.map(x=>`<div class="small" dir="auto"><b>${esc(x.t)}</b>${x.inst.length?` · Instructor: ${esc(x.inst.join(', '))}`:''}${x.roles.map(r=>`<div style="margin-left:12px"><span class="${r.sup?'muted':''}">${esc(r.r)}${r.sup?' <i>(supporting)</i>':''}</span>${r.p.length?': '+esc(r.p.join(', ')):' <span class="muted">· not assigned</span>'}</div>`).join('')}</div>`).join(''):'';
+    const names=[...new Set(e.who)].map(pname).filter(Boolean).sort((a,b)=>a.localeCompare(b));
+    return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?'<div class="small"><b>★ You are required</b></div>':''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span></div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${esc(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${esc(names.join(', '))}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
+  const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${byDate[d].sort((a,b)=>(a.time||'').localeCompare(b.time||'')).map(e=>{const open=!!(ui.pubOpen&&ui.pubOpen[e.id]);return `<div class="small" style="padding:3px 0;${e.who.includes(ui.me)?'font-weight:600':''}"><button type="button" class="linkish" data-act="o-pub-open" data-id="${esc(e.id)}" aria-expanded="${open}" style="all:unset;cursor:pointer;display:block;width:100%" title="${open?'Hide the details':'Show who is required, the notes and more'}"><span aria-hidden="true">${open?'▾':'▸'}</span> <span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${esc(e.time||'All day')}${e.time?'–'+esc(fmtT(toMin(e.time)+e.len)):''} · <span dir="auto">${esc(e.title)}</span>${e.who.includes(ui.me)?' · <b>★ you are needed</b>':''}</button>${open?detail(e):''}</div>`}).join('')}</div>`).join('');
   const lay=(k,t)=>`<label class="pick"><input type="checkbox" data-o="layer" data-k="${k}" ${L[k]?'checked':''}><span>${t}</span></label>`;
   return `<div class="card"><div class="row between"><div><h2>Calendar</h2><p class="muted small">The latest published schedule of the production. Choose which schedules to show.</p></div>
     <div class="row">${isProducer()?`<button class="btn pri" data-act="o-publish" data-sp="cast">Publish cast schedule</button>`:''}${orchProducer()?`<button class="btn pri" data-act="o-publish" data-sp="orch">Publish orchestra schedule</button>`:''}</div></div>
@@ -4450,6 +4486,7 @@ function orchAct(a,d){
       ui.oev=null;commit();return true}
     case 'o-publish':publish(d.sp);return true;
     case 'o-pall':ui.psel='';render();return true;
+    case 'o-pub-open':{ui.pubOpen=ui.pubOpen||{};if(ui.pubOpen[d.id])delete ui.pubOpen[d.id];else ui.pubOpen[d.id]=true;render();return true}
   }
   return false;
 }
@@ -4905,6 +4942,9 @@ document.addEventListener('click',e=>{
     case 'rw-cycle':{const s0=scenes().find(x=>x.id===d.id);if(!s0||!ui.edit.parts||!WORK[d.w])break;const r=(s0.parts||[])[+d.r];if(!r)break;
       const cur=roleStat(s0,r,d.w),nx={req:'sup',sup:'none',none:'req'}[cur],base=roleBase(s0,r,d.w);
       s0.rw=s0.rw||{};const ov=s0.rw[r]=s0.rw[r]||{};if(nx===base)delete ov[d.w];else ov[d.w]=nx;if(!Object.keys(ov).length)delete s0.rw[r];if(!Object.keys(s0.rw).length)delete s0.rw;commit();render();break}
+    case 'aw-cycle':{const s0=scenes().find(x=>x.id===d.id);if(!s0||!ui.edit.parts||!WORK[d.w])break;const r=(s0.parts||[])[+d.r];if(!r||!d.p)break;
+      const cur=asstStat(s0,r,d.p,d.w),nx={req:'sup',sup:'none',none:'req'}[cur],base=asstBase(s0,d.w),key=r+'|'+d.p;
+      s0.aw=s0.aw||{};const ov=s0.aw[key]=s0.aw[key]||{};if(nx===base)delete ov[d.w];else ov[d.w]=nx;if(!Object.keys(ov).length)delete s0.aw[key];if(!Object.keys(s0.aw).length)delete s0.aw;commit();render();break}
     case 'alloc-type-toggle':{const sc0=scenes().find(x=>x.id===d.id);if(!sc0||!canAlloc(sc0)||!ui.edit.alloc)break;
       const T=S.plan.allocT=S.plan.allocT||{};
       if(T[d.id])delete T[d.id];
