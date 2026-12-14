@@ -432,7 +432,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 101. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 102. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3339,7 +3339,7 @@ function readEvForm(){
   if(full){const pp=[...new Set((dr.people||[]).filter(id=>S.people[id]))];if(pp.length)ev.people=pp;if(mode!=='tbd'){const ex=[...new Set((dr.exclude||[]).filter(id=>S.people[id]))];if(ex.length)ev.exclude=ex}}
   else{if(prev&&prev.people)ev.people=prev.people.slice();if(prev&&prev.exclude)ev.exclude=prev.exclude.slice()}
   if(prev&&prev.dbl)ev.dbl=prev.dbl;
-  {const fz=$('#ev-frz');if(fz&&fz.checked)ev.frz=true}
+  {const st=$('#ev-status');if(st){ev.__st=st.value;if(st.value==='frozen')ev.frz=true}}
   {const u=$('#ev-uni');ev.uni=u?u.checked:!!(prev&&prev.uni);if(!ev.uni)delete ev.uni;else if(prev&&prev.inst)ev.inst=prev.inst}
   let ln=+g('ev-len');
   {const en=g('ev-end');if(en&&ev.time){const m=toMin(en)-toMin(ev.time);if(m!==rehLen()||ln)ln=m}}
@@ -3460,7 +3460,8 @@ function evForm(){
       <label class="f">Location (optional)<input type="text" id="ev-loc" dir="auto" list="venueList" value="${esc(dr.loc)}"></label><datalist id="venueList">${dblCfg().venues.map(v=>`<option value="${esc(v.name)}">`).join('')}</datalist>
       ${setd?'':`<label class="f">Work on (scenes and songs)<select id="ev-work"><option value="">The whole part, all kinds</option>${WORK_ORDER.map(k=>`<option value="${k}" ${dr.work===k?'selected':''}>${WORK[k].name}</option>`).join('')}</select></label>`}
       <label class="f" style="grid-column:1/-1">Notes (optional)<textarea id="ev-note" dir="auto" rows="3" maxlength="1000" placeholder="Anything people should know about this event">${esc(dr.note||'')}</textarea></label>
-      ${(()=>{const pe=dr.id?S.plan.events.find(x=>x.id===dr.id):null;return full&&pe&&pe.type==='rehearsal'&&!pe.auto&&(pe.sug||pe.frz)?`<label class="f" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ev-frz" ${pe.frz?'checked':''}><span><b>Freeze this event</b> <span class="small muted">The next suggested plan keeps it as it is and works around it, like an event added by hand.</span></span></label>`:''})()}
+      ${(()=>{const pe=dr.id?S.plan.events.find(x=>x.id===dr.id):null;if(!(full&&pe&&pe.type==='rehearsal'&&!pe.auto))return '';const cur=pe.frz?'frozen':pe.sug?'sug':'hand';
+        return `<label class="f" style="grid-column:1/-1">Status <span class="small muted">What the next suggested plan does with this event</span><select id="ev-status"><option value="hand" ${cur==='hand'?'selected':''}>By hand: kept as it is, the plan works around it</option><option value="sug" ${cur==='sug'?'selected':''}>Suggested: the next plan may replace or move it</option><option value="frozen" ${cur==='frozen'?'selected':''}>Frozen: kept exactly as it is, like an event added by hand</option></select></label>`})()}
       ${setd||!adList().length||dr.type!=='rehearsal'?'':`<label class="f">Assistant director<select id="ev-ad"><option value="">Automatic: the planner picks one who is free (none for vocal rehearsals)</option><option value="none" ${dr.ad==='none'?'selected':''}>None</option>${adList().map(p=>`<option value="${p.id}" ${p.id===dr.ad?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}
       ${setd?'':`<label class="f">Instructor (optional)<select id="ev-mgr" dir="auto"><option value="">Default: the part's instructors, or its Chief of Section</option>${(dr.mgr&&!names.includes(dr.mgr)?[dr.mgr,...names]:names).map(n=>`<option value="${esc(n)}" ${n===dr.mgr?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`}
     </div>
@@ -5419,7 +5420,12 @@ document.addEventListener('submit',e=>{
     }
     const i=S.plan.events.findIndex(x=>x.id===ev.id);
     if(i>=0&&S.plan.events[i].src)ev.src=S.plan.events[i].src;
-    if(i>=0){const o=S.plan.events[i];
+    /* the status was chosen in the form: by hand, suggested or frozen */
+    const chosen=ev.__st;delete ev.__st;
+    const oldSt=i>=0?(S.plan.events[i].frz?'frozen':S.plan.events[i].sug?'sug':'hand'):'';
+    const explicit=chosen&&i>=0&&chosen!==oldSt;
+    if(explicit){delete ev.frz;delete ev.sug;delete ev.hand;if(chosen==='frozen')ev.frz=true;else if(chosen==='sug')ev.sug=true}
+    else if(i>=0){const o=S.plan.events[i];
       if(o.frz&&!ev.frz&&o.date===ev.date&&o.time===ev.time&&(o.len||0)===(ev.len||0)&&o.work===ev.work&&o.mode===ev.mode&&(o.ids||[]).join()===(ev.ids||[]).join()&&(o.loc||'')===(ev.loc||''))ev.sug=true; /* only unfrozen: it is a suggestion again */
       else if(o.sug&&!ev.frz&&!ev.sug){
         /* a suggestion that is opened and saved with nothing changed stays a suggestion: only a real change makes it "by hand" */
