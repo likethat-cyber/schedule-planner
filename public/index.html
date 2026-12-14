@@ -432,7 +432,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 93. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 94. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2875,7 +2875,7 @@ function suggestPlanCore(opt){
   return S.plan.sugg;
 }
 /* The planner is greedy, and where a part goes depends on the order the parts are tried in. With a little time to spare it tries
-   many orders (the first is the usual one) and keeps the best plan, up to about three seconds. */
+   many orders (the first is the usual one) and keeps the best plan, up to about five seconds. */
 async function suggestPlanBest(ms){
   if(ui.sugBusy)return null;
   const plan0=S.plan,orig=clone(S.plan.events);
@@ -2889,7 +2889,7 @@ async function suggestPlanBest(ms){
       if(!g){best=null;break}
       runs++;
       if(!best||g.score<best.sugg.score-1e-9)best={events:clone(S.plan.events),sugg:clone(S.plan.sugg)};
-      if(performance.now()-t0>=ms||runs>=300)break;
+      if(performance.now()-t0>=ms||runs>=1000)break;
       await new Promise(r=>setTimeout(r,0));
     }
   }finally{ui.sugBusy=false}
@@ -3072,7 +3072,7 @@ function planCard(){
       <div class="chips">${(S.plan.frozenRanges||[]).slice().sort().map(r=>{const x=rangeOf(r);return `<span class="chip warn">❄ ${x.from===x.to?fmtDate(x.from,{day:'numeric',month:'short'}):fmtDate(x.from,{day:'numeric',month:'short'})+' – '+fmtDate(x.to,{day:'numeric',month:'short'})} <button type="button" class="btn sm" style="padding:0 6px" data-act="unfreeze-range" data-r="${esc(r)}" title="Unfreeze this period">✕</button></span>`}).join('')||'<span class="small muted">No frozen periods. Everything inside a frozen period stays as it is in the next plan. A single event can be frozen from its own card.</span>'}</div></div>`:''}
     <div class="row"><button class="btn pri" data-act="suggest-plan" ${why||ui.sugBusy?'disabled':''}>${ui.sugBusy?'<span class="spin" aria-hidden="true"></span> Finding the best plan…':'Suggest a plan'}</button>${prod?`<button class="btn" data-act="o-publish" data-sp="cast" title="Show the current schedule to everybody on the Calendar page">Publish schedule</button>`:''}
 
-      <span class="small muted" role="status">${ui.sugBusy?'Trying many ways to place the parts, up to 3 seconds.':(why||'')}</span></div>
+      <span class="small muted" role="status">${ui.sugBusy?'Trying many ways to place the parts, up to 5 seconds.':(why||'')}</span></div>
     ${res}`:''}
     <div class="seg2" role="tablist" aria-label="Show the plan by"><button type="button" class="${foc==='reh'?'on':''}" data-act="plan-focus" data-k="reh">By rehearsal</button><button type="button" class="${foc==='part'?'on':''}" data-act="plan-focus" data-k="part">By part</button></div>
     ${foc==='reh'?rehTableHTML():partsTableHTML()}</div>`;
@@ -4996,7 +4996,7 @@ document.addEventListener('click',e=>{
     case 'unfreeze-range':{if(!isProducer())break;S.plan.frozenRanges=(S.plan.frozenRanges||[]).filter(x=>x!==d.r);commit();break}
     case 'freeze-ev':{const e=S.plan.events.find(x=>x.id===d.id);if(!e||!(isProducer()||cosOwns(e)))break;freezeEvent(e,!e.frz);commit();break}
     case 'freeze-day':{if(!isProducer())break;const fd=S.plan.frozenDays=S.plan.frozenDays||[];const i=fd.indexOf(d.d);if(i>=0)fd.splice(i,1);else fd.push(d.d);commit();break}
-    case 'suggest-plan':{if(!isProducer())break;suggestPlanBest(2800).then(g=>{if(!g)render()});break}
+    case 'suggest-plan':{if(!isProducer())break;suggestPlanBest(5000).then(g=>{if(!g)render()});break}
     case 'add-scene':{
       if(!isProducer()||!ui.edit.parts)break;
       const sc=scenes(),sel=$('#add-at'),raw=d.at!==undefined?d.at:(sel?sel.value:''),at=raw===''?sc.length-1:Math.min(+raw,sc.length-1),prev=sc[at];
