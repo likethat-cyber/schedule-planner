@@ -432,7 +432,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 99. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 100. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2516,8 +2516,9 @@ function improveBySwaps(runD,dates){
   const pool=()=>S.plan.events.filter(elig);
   const cost=e=>workLen(e)/L*evPct(e)*100+(unavailable(eventInstructors(e).map(i=>i.p.id),e.date,toMin(e.time),toMin(e.time)+evLen(e),false).length?20:0);
   const ovl=(a,b)=>toMin(a.time)<toMin(b.time)+evLen(b)&&toMin(b.time)<toMin(a.time)+evLen(a);
-  const people=e=>new Set(eventParticipants(e));
-  const clash=e=>{const me=people(e);return S.plan.events.some(x=>x!==e&&x.type==='rehearsal'&&!x.auto&&x.date===e.date&&x.time&&x.mode!=='full'&&ovl(e,x)&&(eventParticipants(x).some(i=>me.has(i))||((x.loc||'')===(e.loc||'')&&!slotDoubles(e))))};
+  const pcache=new Map(),people=e=>{let v=pcache.get(e.id);if(!v){v=new Set(eventParticipants(e));pcache.set(e.id,v)}return v};
+  const hardShare=(a,b)=>{const pa=people(a);if(![...people(b)].some(i=>pa.has(i)))return false;return sharedNeed(a,b).hard.length>0};
+  const clash=e=>{const me=people(e);return S.plan.events.some(x=>x!==e&&x.type==='rehearsal'&&!x.auto&&x.date===e.date&&x.time&&x.mode!=='full'&&ovl(e,x)&&(hardShare(e,x)||((x.loc||'')===(e.loc||'')&&!slotDoubles(e))))};
   const dayUnits=d=>{const ev=S.plan.events.filter(e=>e.date===d&&e.type==='rehearsal'&&e.time&&!e.auto&&e.mode!=='full').sort((x,y)=>toMin(x.time)-toMin(y.time)||(x.id<y.id?-1:1)),us=[];
     ev.forEach(e=>{const u=e.dbl&&us.find(q=>q.dbl===e.dbl);if(u){u.evs.push(e);u.len=Math.max(u.len,evLen(e))}else us.push({dbl:e.dbl||'',evs:[e],len:evLen(e)})});return us};
   const dayOk=d=>dayUnits(d).every(u=>u.evs.every(elig));
@@ -2557,7 +2558,7 @@ function improveBySwaps(runD,dates){
         A.date=sb[0];A.time=sb[1];B.date=sa[0];B.time=sa[1];const gain=before-(cost(A)+cost(B));A.date=sa[0];A.time=sa[1];B.date=sb[0];B.time=sb[1];
         if(gain>0.05)cands.push({kind:'swap',A,B,gain});
         /* simultaneous with B: nobody needed in both, a room that allows it, and not longer than B's slot */
-        if(evLen(A)<=evLen(B)&&dayDoublesOk(B)&&!eventParticipants(B).some(i=>pa.has(i))&&!(S.plan.events.some(x=>x!==B&&x.dbl&&x.dbl===B.dbl&&eventParticipants(x).some(i=>pa.has(i))))&&S.plan.events.filter(x=>x.dbl&&B.dbl&&x.dbl===B.dbl).length<2){
+        if(evLen(A)<=evLen(B)&&dayDoublesOk(B)&&(()=>{const At=Object.assign({},A,{date:B.date,time:B.time});return !hardShare(At,B)&&!S.plan.events.some(x=>x!==B&&x.dbl&&x.dbl===B.dbl&&hardShare(At,x))})()&&S.plan.events.filter(x=>x.dbl&&B.dbl&&x.dbl===B.dbl).length<2){
           const g2=c0-tryAt(B.date,B.time);if(g2>0.05)cands.push({kind:'join',A,B,gain:g2-0.01})}
       }
       for(const d of dates){
@@ -2585,7 +2586,7 @@ function fixDouble(ev,lenient){
   if(ks.length>1||(ks.length===1&&S.plan.events.filter(x=>x.dbl===ks[0]).length>=2))return;
   const k=ks[0]||uid('d');ev.dbl=k;ov.forEach(x=>{if(!x.dbl)x.dbl=k});
 }
-function suggestPlan(opt){PLANNING=true;try{return suggestPlanCore(opt)}finally{PLANNING=false}}
+function suggestPlan(opt){PLANNING=true;SN_CACHE=new Map();try{return suggestPlanCore(opt)}finally{PLANNING=false;SN_CACHE=null}}
 function suggestPlanCore(opt){
   opt=opt||{};let rs=(opt.seed||0)>>>0;const rnd=()=>{rs=(rs+0x6D2B79F5)>>>0;let t=rs;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296},noise=opt.seed?(opt.noise===undefined?60:opt.noise):0;
   const runD=actRunDate(),dates=plannedDates().filter(d=>d!==runD&&!frozenDate(d)),sc=scenes();
@@ -2656,7 +2657,9 @@ function suggestPlanCore(opt){
   const needsAtt=(x,r)=>{const mb=missedBy[x.s.id];if(!mb||!r.cf)return false;const ab=attBy[x.s.id]||{};for(const id of r.cf)if(mb[id]>0&&!(ab[id]>0)&&canEver(id,x.c))return true;return false};
   const noteMissed=(x,r)=>{const o=missedBy[x.s.id]=missedBy[x.s.id]||{},a=attBy[x.s.id]=attBy[x.s.id]||{};(r.cf||[]).forEach(id=>{o[id]=(o[id]||0)+1});(r.ps||[]).forEach(id=>{if(!r.cf||!r.cf.has(id))a[id]=(a[id]||0)+1})};
   const actR=s=>{const ids=s.isGroup&&s.ids?s.ids:[s.id];return Math.min(...ids.map(id=>{const i=actList.indexOf(amap[id]);return i<0?0:i}))};
-  const psMemo=new Map();
+  const psMemo=new Map(),pairMemo=new Map();
+  /* two parts rehearsed at the same time: nobody needed in both, except a supporting person who can attend each for their share (checked only when somebody is shared at all) */
+  const pairHard=(A,q,len)=>{const k=A.s.id+'|'+A.t+'|'+q.s.id+'|'+q.t+'|'+len;let v=pairMemo.get(k);if(v===undefined){const pa=pset(A,len),pq=pset(q,len);v=[...pq].some(i=>pa.has(i))?sharedNeed(mk(A,dates[0],'19:00',len),mk(q,dates[0],'19:00',len)).hard.length>0:false;pairMemo.set(k,v)}return v};
   const psOf=(x,len)=>{const k=x.s.id+'|'+x.t+'|'+len;let v=psMemo.get(k);if(!v){v=pset(x,len);psMemo.set(k,v)}return v};
   const left=[];let made=0,conflicts=0,instC=0;
   /* who a rehearsal needs, by priority: instructors are a must; regular characters next; character assistants are secondary */
@@ -2726,7 +2729,7 @@ function suggestPlanCore(opt){
       if(runD&&(actR(q.s)===0?M.date>runD:M.date<runD))continue;
       const len=Math.min(lenOf(q.c),Math.floor(mlen/5)*5);if(len<MINLEN)continue;
       const ev=mk(q,M.date,M.time,len);
-      if([...eventParticipants(ev)].some(id=>mp.has(id)))continue;
+      if([...eventParticipants(ev)].some(id=>mp.has(id))&&sharedNeed(ev,M).hard.length)continue; /* nobody needed in both rooms, except a supporting person who can attend each for their share */
       {const td=typeDates[q.s.id];if(td&&q.t){const rk=WORK_ORDER.indexOf(q.t);let bad=false;WORK_ORDER.forEach((w2,k2)=>{const a=td[w2];if(!a||!a.length)return;if(k2<rk&&maxD(a)>M.date)bad=true;if(k2>rk&&minD(a)<M.date)bad=true});if(bad)continue}}
       if(blocked(q))continue;
       const r=sc1(ev);if(r.dead||(!relaxed&&r.bad>0)||needsAtt(q,r))continue;
@@ -2751,7 +2754,7 @@ function suggestPlanCore(opt){
       for(let guard=0;guard<6&&g.length>1;guard++){
         let off=null;
         for(let i=0;i<g.length&&!off;i++)for(let j=i+1;j<g.length&&!off;j++){
-          const A=new Set(eventParticipants(g[i]));if(!eventParticipants(g[j]).some(id=>A.has(id)))continue;
+          if(!sharedNeed(g[i],g[j]).hard.length)continue;
           const cand=[g[i],g[j]].filter(x=>x.sug&&!frozenDate(x.date)&&dates.includes(x.date));
           if(cand.length)off=cand.sort((p,q)=>eventParticipants(p).length-eventParticipants(q).length)[0];
         }
@@ -2789,7 +2792,7 @@ function suggestPlanCore(opt){
       for(let k=0;k<queue.length&&tried<40;k++){
         const q=queue[k];if(seen.has(q.s.id))continue;seen.add(q.s.id);
         if(actR(q.s)!==actR(A.s))continue; /* a double pairs parts of the same act */
-        const pb=pset(q,lenOf(q.c));if([...pb].some(id=>pa.has(id)))continue; /* one person cannot be in two rooms */
+        const lq=lenOf(Math.min(A.c,q.c));if(pairHard(A,q,lq))continue; /* one person cannot be in two rooms, unless they only support in them and each share fits */
         tried++;
         const c=Math.min(A.c,q.c),bs=best([{...A,c},{...q,c}]);if(!bs)continue;
         /* two rooms: the pair that keeps the most people available comes first; a song with a scene, then the biggest, break ties */
@@ -3379,11 +3382,13 @@ function newEventDraft(date,time){
 /* what makes an event what it is, without the marks the planner keeps */
 function evSig(x){const IGN=new Set(['id','sug','src','dbl','par','dblAuto','adNone','hand']);return JSON.stringify(Object.keys(x).filter(k=>!IGN.has(k)&&x[k]!==''&&x[k]!==undefined).sort().map(k=>[k,x[k]]))}
 /* A person who only supports is needed for part of an event, as long as their weight (a third for a supporting role). Needed in two events at the same time, they can attend each for its own part, as long as the two parts fit in the time the two events cover together. This is how manual changes are judged; the automatic planner still keeps such people out of overlapping rehearsals. */
+let SN_CACHE=null; /* while a plan is made the same parts are compared again and again: who they need is remembered for that one plan */
+const snInfo=e=>{if(!SN_CACHE)return {ps:eventParticipants(e),tm:null};const k=[resolveIds(e).join(','),e.work||'',e.mgr||'',e.ad||'',(e.people||[]).join(','),(e.exclude||[]).join(','),e.uni?1:0].join('|');let v=SN_CACHE.get(k);if(!v){v={ps:eventParticipants(e),tm:null};SN_CACHE.set(k,v)}return v};
 function sharedNeed(a,b){
-  const A=new Set(eventParticipants(a)),ids=eventParticipants(b).filter(i=>A.has(i));
+  const ia=snInfo(a),ib=snInfo(b),A=new Set(ia.ps),ids=ib.ps.filter(i=>A.has(i));
   if(!ids.length)return {hard:[],soft:[]};
   if(!a.time||!b.time)return {hard:ids,soft:[]};
-  const ta=evTierMap(a),tb=evTierMap(b),la=evLen(a),lb=evLen(b),sa=toMin(a.time),sb=toMin(b.time),union=Math.max(sa+la,sb+lb)-Math.min(sa,sb);
+  const ta=ia.tm||(ia.tm=evTierMap(a)),tb=ib.tm||(ib.tm=evTierMap(b)),la=evLen(a),lb=evLen(b),sa=toMin(a.time),sb=toMin(b.time),union=Math.max(sa+la,sb+lb)-Math.min(sa,sb);
   const w=t=>t==='inst'?1:tierW(t||'core'),hard=[],soft=[];
   ids.forEach(i=>{const na=w(ta[i])*la,nb=w(tb[i])*lb;if((w(ta[i])<1||w(tb[i])<1)&&na+nb<=union+1e-9)soft.push({id:i,na,nb});else hard.push(i)});
   return {hard,soft};
