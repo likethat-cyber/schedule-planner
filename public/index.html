@@ -432,7 +432,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 102. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 103. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1269,7 +1269,7 @@ let db=null,saveT=null,pendingSave=false,unsubPlan=null;
 const LS='rehearsal-planner-v2',LS1='rehearsal-planner-v1';
 const plans={};
 const clone=o=>JSON.parse(JSON.stringify(o));
-const normPlan=p=>{const e=emptyPlan();const q=Object.assign(e,p||{});delete q.brk;delete q.warm;if(Array.isArray(q.events))q.events.forEach(v=>{if(v&&(v.brkLen||v.wuLen)){const cut=(+v.brkLen||0)+(+v.wuLen||0);if(+v.len)v.len=Math.max(30,+v.len-cut);delete v.brkLen;delete v.brkAt;delete v.wuLen}});q.actRun=Object.assign({date:'',off:false},(p&&p.actRun)||{});q.rate=Object.assign({reg:2,runsReg:1},(p&&p.rate)||{});if(!Array.isArray(q.sections))q.sections=[];if(!Array.isArray(q.characters))q.characters=[];if(!Array.isArray(q.groups))q.groups=[];if(!q.dbl||typeof q.dbl!=='object')q.dbl={days:null,venues:[],venue:''};q.frame=Object.assign({first:'',last:'',days:[],skip:[]},(p&&p.frame)||{});if(!Array.isArray(q.frame.days))q.frame.days=[];q.orch=Object.assign({days:[],start:'19:00',len:120,songMin:30,extra:[],parts:{},events:[],sugg:null,per:{},perOwn:false},(p&&p.orch)||{});if(!q.orch.per||typeof q.orch.per!=='object')q.orch.per={};['days','extra','events'].forEach(k=>{if(!Array.isArray(q.orch[k]))q.orch[k]=[]});if(!q.orch.parts||typeof q.orch.parts!=='object')q.orch.parts={};if(!q.pub||typeof q.pub!=='object')q.pub={};if(!Array.isArray(q.frozenRanges))q.frozenRanges=[];if(!q.compDecl||typeof q.compDecl!=='object')q.compDecl={};return q};
+const normPlan=p=>{const e=emptyPlan();const q=Object.assign(e,p||{});delete q.brk;delete q.warm;if(!Array.isArray(q.hist))q.hist=[];if(Array.isArray(q.events))q.events.forEach(v=>{if(v&&(v.brkLen||v.wuLen)){const cut=(+v.brkLen||0)+(+v.wuLen||0);if(+v.len)v.len=Math.max(30,+v.len-cut);delete v.brkLen;delete v.brkAt;delete v.wuLen}});q.actRun=Object.assign({date:'',off:false},(p&&p.actRun)||{});q.rate=Object.assign({reg:2,runsReg:1},(p&&p.rate)||{});if(!Array.isArray(q.sections))q.sections=[];if(!Array.isArray(q.characters))q.characters=[];if(!Array.isArray(q.groups))q.groups=[];if(!q.dbl||typeof q.dbl!=='object')q.dbl={days:null,venues:[],venue:''};q.frame=Object.assign({first:'',last:'',days:[],skip:[]},(p&&p.frame)||{});if(!Array.isArray(q.frame.days))q.frame.days=[];q.orch=Object.assign({days:[],start:'19:00',len:120,songMin:30,extra:[],parts:{},events:[],sugg:null,per:{},perOwn:false},(p&&p.orch)||{});if(!q.orch.per||typeof q.orch.per!=='object')q.orch.per={};['days','extra','events'].forEach(k=>{if(!Array.isArray(q.orch[k]))q.orch[k]=[]});if(!q.orch.parts||typeof q.orch.parts!=='object')q.orch.parts={};if(!q.pub||typeof q.pub!=='object')q.pub={};if(!Array.isArray(q.frozenRanges))q.frozenRanges=[];if(!q.compDecl||typeof q.compDecl!=='object')q.compDecl={};return q};
 const lsSave=()=>{try{if(ui.prod)plans[ui.prod]=S.plan;localStorage.setItem(LS,JSON.stringify({people:S.people,prods:S.prods,plans}))}catch(e){}};
 function lsLoad(){
   try{
@@ -2955,7 +2955,39 @@ async function suggestPlanBest(ms){
     plan0=S.plan;orig=clone(S.plan.events);best=null;const g0=suggestPlan();if(g0)best={events:clone(S.plan.events),sugg:clone(S.plan.sugg)}}
   if(!best){S.plan.events=orig;render();return null}
   S.plan.events=best.events;S.plan.sugg=best.sugg;S.plan.sugg.runs=runs;S.plan.sugg.sig=planSig();
+  recordPlan('plan');
   commit();return S.plan.sugg;
+}
+/* ---------- plan history: the last 15 plans, and how much of the content people miss in each ---------- */
+/* "Content missed": for every rehearsal, the share of it the unavailable people take away (a person who is 30% of a rehearsal counts 0.30 there, and a second rehearsal that misses 15% adds 0.15: 0.45 in all). The lower, the better the plan fits people's availability. */
+function planMetrics(evs,g){
+  const L=rehLen(),rs=(evs||[]).filter(e=>e.type==='rehearsal'&&!e.auto&&e.time&&e.mode!=='full');
+  let miss=0,hrs=0,worst=0,hit=0;
+  rs.forEach(e=>{const q=evPct(e);miss+=q;hrs+=q*evLen(e)/60;if(q>worst)worst=q;if(q>0.0001)hit++});
+  const left=(g&&g.left)||[],lu=left.reduce((a,x)=>a+Math.max(0,x.need-x.got),0);
+  return {n:rs.length,miss:Math.round(miss*1000)/1000,hrs:Math.round(hrs*100)/100,worst:Math.round(worst*1000)/1000,hit,lparts:left.length,lunits:Math.round(lu*100)/100,lhours:Math.round(lu*L/60*100)/100};
+}
+function recordPlan(kind){
+  const h=S.plan.hist=Array.isArray(S.plan.hist)?S.plan.hist:[];
+  h.unshift({id:uid('h'),at:Date.now(),kind:kind||'plan',events:clone(S.plan.events),left:clone((S.plan.sugg&&S.plan.sugg.left)||[]),m:planMetrics(S.plan.events,S.plan.sugg)});
+  while(h.length>15)h.pop();
+  /* the plan document has a size limit: the oldest entries go first */
+  try{while(h.length>1&&JSON.stringify(S.plan).length>1.3e6)h.pop()}catch(x){}
+}
+function planHistHTML(){
+  if(!isProducer())return '';
+  const h=S.plan.hist||[];
+  if(!h.length)return '';
+  const now=planMetrics(S.plan.events,S.plan.sugg),all=h.map(x=>x.m),mx=Math.max(0.001,now.miss,...all.map(x=>x.miss)),bestMiss=Math.min(...all.map(x=>x.miss));
+  const bar=v=>`<span aria-hidden="true" style="display:inline-block;height:6px;width:${Math.round(v/mx*60)}px;border-radius:3px;background:var(--accent);margin-left:6px;vertical-align:middle"></span>`;
+  const when=t=>{try{return new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}catch(x){return ''}};
+  const row=(label,m,act,cls)=>`<tr class="${cls||''}"><td>${label}</td><td><b>${r2(m.miss)}</b>${bar(m.miss)}${act&&m.miss===bestMiss?' <span class="chip ok" title="The least content missed of the saved plans">★ best fit</span>':''}</td><td>${r2(m.hrs)} h</td><td>${m.hit} of ${m.n}</td><td>${Math.round(m.worst*100)}%</td><td>${r2(m.lunits)}${m.lparts?` <span class="small muted">(${m.lparts} part${m.lparts===1?'':'s'})</span>`:''}</td><td>${r2(m.lhours)} h</td><td>${act||''}</td></tr>`;
+  return `<details class="groupbox" id="planHist" ${ui.histOpen?'open':''} style="gap:8px"><summary><b>Plan history</b> <span class="small muted">· the last ${h.length} plan${h.length===1?'':'s'} made, to compare and go back to</span></summary>
+    <p class="small muted">Content missed adds up, for every rehearsal, the share of it that unavailable people take away: someone who is 30% of one rehearsal and a second rehearsal that misses 15% make 0.45. The lower, the better the plan fits availability. Restoring a plan replaces the events as they are now; the current state is saved in this list first.</p>
+    <div class="tblwrap scroll"><table class="tbl"><thead><tr><th>Plan</th><th title="Sum over all rehearsals of the share of content missed. Lower is better.">Content missed</th><th title="The same, weighted by the length of each rehearsal">Hours missed</th><th title="Rehearsals where somebody required is unavailable">Rehearsals affected</th><th title="The rehearsal with the most missed">Worst</th><th title="Rehearsals still left to schedule">Rehearsals left</th><th>Time left</th><th></th></tr></thead><tbody>
+    ${row('<b>Now</b>',now,'','')}
+    ${h.map(x=>row(`${when(x.at)}${x.kind==='restore'?' <span class="chip">before restore</span>':''}`,x.m,ui.histConfirm===x.id?`<button class="btn sm danger" data-act="hist-restore" data-id="${x.id}">Confirm restore</button> <button class="btn sm" data-act="hist-no">Keep current</button>`:`<button class="btn sm" data-act="hist-restore" data-id="${x.id}">Restore</button>`,'')).join('')}
+    </tbody></table></div></details>`;
 }
 /* ---------- Google Calendar: a .ics file (Google Calendar imports it), or one event at a time through a link ---------- */
 const icsEsc=t=>String(t==null?'':t).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
@@ -3132,6 +3164,7 @@ function planCard(){
     <div class="row"><button class="btn pri" data-act="suggest-plan" ${why||ui.sugBusy?'disabled':''}>${ui.sugBusy?'<span class="spin" aria-hidden="true"></span> Finding the best plan…':'Suggest a plan'}</button>${prod?`<button class="btn" data-act="o-publish" data-sp="cast" title="Show the current schedule to everybody on the Calendar page">Publish schedule</button>`:''}
 
       <span class="small muted" role="status">${ui.sugBusy?'Trying many ways to place the parts, up to 5 seconds.':(ui.sugErr?`<span class="bad-txt" style="color:var(--bad,#b42318)">${esc(ui.sugErr)}</span>`:(why||''))}</span></div>
+    ${prod&&isProducer()?planHistHTML():''}
     ${res}`:''}
     <div class="seg2" role="tablist" aria-label="Show the plan by"><button type="button" class="${foc==='reh'?'on':''}" data-act="plan-focus" data-k="reh">By rehearsal</button><button type="button" class="${foc==='part'?'on':''}" data-act="plan-focus" data-k="part">By part</button></div>
     ${foc==='reh'?rehTableHTML():partsTableHTML()}</div>`;
@@ -5017,6 +5050,14 @@ document.addEventListener('click',e=>{
     case 'tbd-rm':{const dr=ui.evDraft;if(!dr)break;dr.people=(dr.people||[]).filter(x=>x!==d.id);tbdRefresh();break}
     case 'ask-del':readLimForm();ui.confirm=d.id;render();break;
     case 'no-confirm':ui.confirm=null;render();break;
+    case 'hist-no':ui.histConfirm=null;ui.histOpen=true;render();break;
+    case 'hist-restore':{if(!isProducer())break;const h=(S.plan.hist||[]).find(x=>x.id===d.id);if(!h)break;ui.histOpen=true;
+      if(ui.histConfirm!==d.id){ui.histConfirm=d.id;render();break}
+      ui.histConfirm=null;
+      recordPlan('restore'); /* the state as it is now stays in the list */
+      const snap=(S.plan.hist||[]).find(x=>x.id===h.id)||h;
+      S.plan.events=clone(snap.events);S.plan.sugg=Object.assign({},S.plan.sugg||{},{left:clone(snap.left),at:Date.now()});S.plan.sugg.sig=planSig();
+      ui.sel=null;commit();break}
     case 'del-event':{const x=S.plan.events.find(v=>v.id===d.id);if(!isProducer()&&!cosOwns(x))break;if(x&&x.actrun){S.plan.actRun=S.plan.actRun||{date:'',off:false};S.plan.actRun.off=true}
       /* a deleted event only makes room: its day stays in the pool and is planned again. Only the days of events that people added are kept as they are */
       S.plan.events=S.plan.events.filter(v=>v.id!==d.id);ui.confirm=null;
@@ -5227,6 +5268,7 @@ document.addEventListener('focusout',e=>{
   }
 });
 /* ---------- form and field changes ---------- */
+document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='planHist')ui.histOpen=e.target.open},true);
 document.addEventListener('change',e=>{
   if(e.target.closest&&e.target.closest('#evForm'))setTimeout(evFitRefresh,0);
   const el=e.target;
