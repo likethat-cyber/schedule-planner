@@ -432,7 +432,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 98. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 99. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2573,14 +2573,14 @@ function improveBySwaps(runD,dates){
 }
 const dayDoublesOk=e=>slotDoubles(e);
 /* two rehearsals that overlap in time, with nobody needed in both and a room that allows it, are a double: shown side by side. A double whose halves no longer overlap is two single rehearsals again. */
-function fixDouble(ev){
+function fixDouble(ev,lenient){
   if(ev.type!=='rehearsal'||ev.auto||!ev.time||ev.mode==='full'){leaveDouble(ev);return}
   const s0=toMin(ev.time),e0=s0+evLen(ev);
   const ov=S.plan.events.filter(x=>x!==ev&&x.type==='rehearsal'&&!x.auto&&x.date===ev.date&&x.time&&x.mode!=='full'&&toMin(x.time)<e0&&s0<toMin(x.time)+evLen(x));
   if(ev.dbl&&!ov.some(x=>x.dbl===ev.dbl))leaveDouble(ev);
   if(ev.dbl||!ov.length)return;
   const me=new Set(eventParticipants(ev));
-  if(ov.some(x=>eventParticipants(x).some(i=>me.has(i))||((x.loc||'')===(ev.loc||'')&&!slotDoubles(ev))))return;
+  if(ov.some(x=>(lenient?sharedNeed(ev,x).hard.length:eventParticipants(x).some(i=>me.has(i)))||((x.loc||'')===(ev.loc||'')&&!slotDoubles(ev))))return;
   const ks=[...new Set(ov.map(x=>x.dbl).filter(Boolean))];
   if(ks.length>1||(ks.length===1&&S.plan.events.filter(x=>x.dbl===ks[0]).length>=2))return;
   const k=ks[0]||uid('d');ev.dbl=k;ov.forEach(x=>{if(!x.dbl)x.dbl=k});
@@ -3257,7 +3257,7 @@ function evOverlaps(evs){
   }
   return out;
 }
-function dblShared(g){const out=[];for(let i=0;i<g.length;i++)for(let j=i+1;j<g.length;j++){const a=new Set(eventParticipants(g[i]));eventParticipants(g[j]).forEach(id=>{if(a.has(id)&&S.people[id]&&!out.includes(S.people[id].name))out.push(S.people[id].name)})}return out}
+function dblShared(g){const out=[];for(let i=0;i<g.length;i++)for(let j=i+1;j<g.length;j++){sharedNeed(g[i],g[j]).hard.forEach(id=>{if(S.people[id]&&!out.includes(S.people[id].name))out.push(S.people[id].name)})}return out}
 function evRowsHTML(evs,prod,fixed){
   fixed=fixed||[];
   const done=new Set(),out=[];
@@ -3378,17 +3378,27 @@ function newEventDraft(date,time){
 /* a double: a second part rehearsed at the same time in another room */
 /* what makes an event what it is, without the marks the planner keeps */
 function evSig(x){const IGN=new Set(['id','sug','src','dbl','par','dblAuto','adNone','hand']);return JSON.stringify(Object.keys(x).filter(k=>!IGN.has(k)&&x[k]!==''&&x[k]!==undefined).sort().map(k=>[k,x[k]]))}
+/* A person who only supports is needed for part of an event, as long as their weight (a third for a supporting role). Needed in two events at the same time, they can attend each for its own part, as long as the two parts fit in the time the two events cover together. This is how manual changes are judged; the automatic planner still keeps such people out of overlapping rehearsals. */
+function sharedNeed(a,b){
+  const A=new Set(eventParticipants(a)),ids=eventParticipants(b).filter(i=>A.has(i));
+  if(!ids.length)return {hard:[],soft:[]};
+  if(!a.time||!b.time)return {hard:ids,soft:[]};
+  const ta=evTierMap(a),tb=evTierMap(b),la=evLen(a),lb=evLen(b),sa=toMin(a.time),sb=toMin(b.time),union=Math.max(sa+la,sb+lb)-Math.min(sa,sb);
+  const w=t=>t==='inst'?1:tierW(t||'core'),hard=[],soft=[];
+  ids.forEach(i=>{const na=w(ta[i])*la,nb=w(tb[i])*lb;if((w(ta[i])<1||w(tb[i])<1)&&na+nb<=union+1e-9)soft.push({id:i,na,nb});else hard.push(i)});
+  return {hard,soft};
+}
 /* moving an event to run at the same time as others: can it, for the people required, and if not, which start or length would work */
 function fitInfo(ev){
   if(ev.type!=='rehearsal'||!ev.time||ev.mode==='full'||ev.auto)return null;
   const L0=evLen(ev),others=S.plan.events.filter(x=>x.id!==ev.id&&x.type==='rehearsal'&&!x.auto&&x.date===ev.date&&x.time&&x.mode!=='full');
   if(!others.length)return null;
-  const mine=new Set(eventParticipants(ev)),v=venueByName(ev.loc),roomOff=v?v.double===false:!dayDoubles(ev.date);
-  const clashAt=(t,len)=>others.filter(x=>{const xs=toMin(x.time);return t<xs+evLen(x)&&xs<t+len}).map(x=>({x,both:eventParticipants(x).filter(i=>mine.has(i)),room:roomOff&&(x.loc||'').toLowerCase()===(ev.loc||'').toLowerCase()}));
+  const v=venueByName(ev.loc),roomOff=v?v.double===false:!dayDoubles(ev.date);
+  const clashAt=(t,len)=>{const e2=Object.assign({},ev,{time:fmtT(t),len});return others.filter(x=>{const xs=toMin(x.time);return t<xs+evLen(x)&&xs<t+len}).map(x=>{const sn=sharedNeed(e2,x);return {x,both:sn.hard,soft:sn.soft,room:roomOff&&(x.loc||'').toLowerCase()===(ev.loc||'').toLowerCase()}})};
   const cur=clashAt(toMin(ev.time),L0);
   if(!cur.length)return {state:'alone'};
   const bad=cur.filter(c=>c.both.length||c.room);
-  if(!bad.length)return {state:'ok',with:cur.map(c=>c.x)};
+  if(!bad.length)return {state:'ok',with:cur.map(c=>c.x),soft:cur.flatMap(c=>c.soft.map(q=>Object.assign({x:c.x},q)))};
   const w0=toMin(S.plan.rehStart||'19:00'),lo=Math.min(w0,toMin(ev.time)),hi=Math.max(w0+rehLen(),toMin(ev.time)+L0),t0=toMin(ev.time),opts=[];
   const best=len=>{let b=null;for(let t=lo;t+len<=hi;t+=5){if(t===t0&&len===L0)continue;const c=clashAt(t,len);if(c.some(q=>q.both.length||q.room))continue;const d=Math.abs(t-t0);if(!b||d<b.d)b={t,len,d,with:c.map(q=>q.x)}}return b};
   const same=best(L0);if(same)opts.push(same);
@@ -3398,7 +3408,7 @@ function fitInfo(ev){
 function fitLines(ev){
   const f=fitInfo(ev);if(!f||f.state==='alone')return [];
   const nm=x=>`<b dir="auto">${esc(contentLabel(x))}</b>`;
-  if(f.state==='ok')return [{c:'ok',h:`Can run at the same time as ${f.with.map(nm).join(', ')}: nobody required is needed in both. It will be shown as a double, side by side.`}];
+  if(f.state==='ok')return [{c:'ok',h:`Can run at the same time as ${f.with.map(nm).join(', ')}: ${f.soft.length?'nobody is needed in both for the whole time.':'nobody required is needed in both.'} It will be shown as a double, side by side.${f.soft.map(q=>`<div class="small">${esc((S.people[q.id]||{}).name||'')} is supporting, so is needed for only about ${Math.round(q.na)} of the ${evLen(ev)} minutes here and ${Math.round(q.nb)} of the ${evLen(q.x)} minutes in ${nm(q.x)}: enough to attend both.</div>`).join('')}`}];
   const why=f.bad.map(c=>`${nm(c.x)}: ${c.both.length?esc(c.both.map(i=>(S.people[i]||{}).name).filter(Boolean).slice(0,4).join(', '))+(c.both.length>4?' …':'')+' needed in both':'the room fits one rehearsal at a time'}`).join('; ');
   const btn=o=>`<button type="button" class="btn sm" data-act="ev-fit" data-t="${fmtT(o.t)}" data-l="${o.len}">${fmtT(o.t)}–${fmtT(o.t+o.len)} · ${o.len} min${o.len<evLen(ev)?' (shorter)':''} ${o.with.length?'· at the same time as '+o.with.map(x=>esc(contentLabel(x))).join(', ')+', as a double':'· on its own'}</button>`;
   return [{c:'warn',h:`<b>Cannot run at the same time as the other rehearsals here:</b> ${why}.${f.opts.length?' These would work on this day:':' No other start or length on this day avoids it.'}${f.opts.length?`<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${f.opts.map(btn).join('')}</div>`:''}`}];
@@ -5072,7 +5082,7 @@ document.addEventListener('click',e=>{
     case 'comp-open':ui.comp=d.id;render();break;
     case 'comp-close':ui.comp=null;render();break;
     case 'comp-decline':{if(!isProducer())break;(S.plan.compDecl=S.plan.compDecl||{})[d.id]=Date.now();ui.comp=null;commit();break}
-    case 'comp-approve':{if(!isProducer())break;const e=S.plan.events.find(x=>x.id===d.id);if(!e)break;const was=e.date,sw=d.b?S.plan.events.find(x=>x.id===d.b):null;const wt=e.time;if(sw){sw.date=was;sw.time=wt;leaveDouble(sw)}e.date=d.d;if(d.t)e.time=d.t;leaveDouble(e);fixDouble(e);if(sw)fixDouble(sw);if(S.plan.compDecl)delete S.plan.compDecl[e.id];ui.comp=null;commit();break}
+    case 'comp-approve':{if(!isProducer())break;const e=S.plan.events.find(x=>x.id===d.id);if(!e)break;const was=e.date,sw=d.b?S.plan.events.find(x=>x.id===d.b):null;const wt=e.time;if(sw){sw.date=was;sw.time=wt;leaveDouble(sw)}e.date=d.d;if(d.t)e.time=d.t;leaveDouble(e);fixDouble(e,true);if(sw)fixDouble(sw,true);if(S.plan.compDecl)delete S.plan.compDecl[e.id];ui.comp=null;commit();break}
     case 'freeze-range':{if(!isProducer()||!ui.frFrom||!ui.frTo||ui.frTo<ui.frFrom)break;const fr=S.plan.frozenRanges=S.plan.frozenRanges||[],k=ui.frFrom+'>'+ui.frTo;if(!fr.includes(k))fr.push(k);ui.frFrom=ui.frTo='';commit();break}
     case 'unfreeze-range':{if(!isProducer())break;S.plan.frozenRanges=(S.plan.frozenRanges||[]).filter(x=>x!==d.r);commit();break}
     case 'freeze-ev':{const e=S.plan.events.find(x=>x.id===d.id);if(!e||!(isProducer()||cosOwns(e)))break;freezeEvent(e,!e.frz);commit();break}
@@ -5386,7 +5396,7 @@ document.addEventListener('submit',e=>{
         if(!(sib&&sib.sug&&evSig(sib)===evSig(partner)))delete partner.sug;else partner.sug=true;
         const sameRoom=(partner.loc||'').toLowerCase()===(ev.loc||'').toLowerCase();
         if(sameRoom){const v=venueByName(ev.loc);if(v?v.double===false:!dayDoubles(ev.date))err=v?`${v.name} fits one rehearsal at a time. Give the second part another room.`:'Doubles are switched off for this day of the week in the Production Setting. Give the second part another room.'}
-        if(!err){const a=new Set(eventParticipants(ev)),both=eventParticipants(partner).filter(x=>a.has(x));if(both.length)err=`${both.map(x=>(S.people[x]||{}).name).filter(Boolean).slice(0,4).join(', ')}${both.length>4?' …':''} would be needed in both parts at once.`}
+        if(!err){const both=sharedNeed(ev,partner).hard;if(both.length)err=`${both.map(x=>(S.people[x]||{}).name).filter(Boolean).slice(0,4).join(', ')}${both.length>4?' …':''} would be needed in both parts at once.`}
       }
     }
     if(err){$('#evErr').textContent=err;return}
@@ -5405,7 +5415,7 @@ document.addEventListener('submit',e=>{
       else if(ev.frz&&o.sug)evGroup(o).forEach(x=>{if(x.id!==o.id){delete x.sug;x.frz=true}}); /* the double goes with it */
     }
     if(i>=0)S.plan.events[i]=ev;else S.plan.events.push(ev);
-    fixDouble(ev); /* at the same time as another rehearsal, with nobody needed in both: it is shown as a double */
+    fixDouble(ev,true); /* at the same time as another rehearsal, with nobody needed in both: it is shown as a double */
     ui.evDraft=null;ui.sel=ev.date;try{assignAssistants(Math.random)}catch(x){}commit();
   }
 });
