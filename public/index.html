@@ -432,7 +432,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 97. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 98. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3395,15 +3395,15 @@ function fitInfo(ev){
   for(let len=L0-5;len>=MINLEN&&!opts.length;len-=5){const b=best(len);if(b){opts.push(b);break}}
   return {state:'bad',bad,opts};
 }
-function fitHTML(ev){
-  const f=fitInfo(ev);if(!f||f.state==='alone')return '';
+function fitLines(ev){
+  const f=fitInfo(ev);if(!f||f.state==='alone')return [];
   const nm=x=>`<b dir="auto">${esc(contentLabel(x))}</b>`;
-  if(f.state==='ok')return `<div class="note ok small" role="status">Can run at the same time as ${f.with.map(nm).join(', ')}: nobody required is needed in both. It will be shown as a double, side by side.</div>`;
+  if(f.state==='ok')return [{c:'ok',h:`Can run at the same time as ${f.with.map(nm).join(', ')}: nobody required is needed in both. It will be shown as a double, side by side.`}];
   const why=f.bad.map(c=>`${nm(c.x)}: ${c.both.length?esc(c.both.map(i=>(S.people[i]||{}).name).filter(Boolean).slice(0,4).join(', '))+(c.both.length>4?' …':'')+' needed in both':'the room fits one rehearsal at a time'}`).join('; ');
   const btn=o=>`<button type="button" class="btn sm" data-act="ev-fit" data-t="${fmtT(o.t)}" data-l="${o.len}">${fmtT(o.t)}–${fmtT(o.t+o.len)} · ${o.len} min${o.len<evLen(ev)?' (shorter)':''} ${o.with.length?'· at the same time as '+o.with.map(x=>esc(contentLabel(x))).join(', ')+', as a double':'· on its own'}</button>`;
-  return `<div class="note warn small" role="status">Cannot run at the same time as the rehearsal(s) here: ${why}.${f.opts.length?' These would work on this day:':' No other start or length on this day avoids it.'}${f.opts.length?`<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${f.opts.map(btn).join('')}</div>`:''}</div>`;
+  return [{c:'warn',h:`<b>Cannot run at the same time as the other rehearsals here:</b> ${why}.${f.opts.length?' These would work on this day:':' No other start or length on this day avoids it.'}${f.opts.length?`<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${f.opts.map(btn).join('')}</div>`:''}`}];
 }
-function evFitRefresh(){const el=$('#evFit');if(!el||!ui.evDraft)return;try{const ev=readEvForm();ev.id=ev.id||'__new';el.innerHTML=fitHTML(ev)}catch(x){}}
+function evFitRefresh(){updateConf()}
 function evSibling(dr){return dr&&dr.id&&dr.dbl?S.plan.events.find(x=>x.dbl===dr.dbl&&x.id!==dr.id)||null:null}
 function doubleBoxHTML(dr,sc){
   const sib=evSibling(dr),locked=!!sib&&!(sib.mode==='pick'&&sib.ids.length===1);
@@ -3435,7 +3435,6 @@ function evForm(){
       <label class="f">End time<input type="time" id="ev-end" step="300" value="${esc(endTimeOf(dr.time||S.plan.rehStart||'19:00',dr.len||rehLen()))}"></label>
       <label class="f">Length (minutes, at least 30)<input type="number" id="ev-len" min="30" max="720" step="5" value="${dr.len||''}" placeholder="${rehLen()}"></label>
       <label class="f">Location (optional)<input type="text" id="ev-loc" dir="auto" list="venueList" value="${esc(dr.loc)}"></label><datalist id="venueList">${dblCfg().venues.map(v=>`<option value="${esc(v.name)}">`).join('')}</datalist>
-      <div id="evFit" style="grid-column:1/-1" aria-live="polite">${fitHTML(Object.assign({},dr,{id:dr.id||'__new'}))}</div>
       ${setd?'':`<label class="f">Work on (scenes and songs)<select id="ev-work"><option value="">The whole part, all kinds</option>${WORK_ORDER.map(k=>`<option value="${k}" ${dr.work===k?'selected':''}>${WORK[k].name}</option>`).join('')}</select></label>`}
       <label class="f" style="grid-column:1/-1">Notes (optional)<textarea id="ev-note" dir="auto" rows="3" maxlength="1000" placeholder="Anything people should know about this event">${esc(dr.note||'')}</textarea></label>
       ${(()=>{const pe=dr.id?S.plan.events.find(x=>x.id===dr.id):null;return full&&pe&&pe.type==='rehearsal'&&!pe.auto&&(pe.sug||pe.frz)?`<label class="f" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ev-frz" ${pe.frz?'checked':''}><span><b>Freeze this event</b> <span class="small muted">The next suggested plan keeps it as it is and works around it, like an event added by hand.</span></span></label>`:''})()}
@@ -3708,10 +3707,12 @@ function eventConflicts(ev){
 }
 function confHTML(ev){
   const ids=eventParticipants(ev);
-  if(!ids.length)return '<p class="small muted">Availability is checked once the content has participants or instructors.</p>';
+  if(!ids.length)return '<p class="small muted">Availability is checked once the content has participants or instructors.</p>'+checkCard(fitLines(ev));
   const c=eventConflicts(ev);
-  const base=c.length?`<div class="note warn small"><b>${c.length} of ${ids.length} unavailable${ev.time?'':' (all-day limitations only, set a time to check partial days)'}:</b> ${c.map(p=>esc(p.name)).join(', ')}</div>`:'';
-  return base+moveImpactHTML(ev,'cast');
+  /* everything about this date and time in one place: who is away, what the move changes, and whether it can run next to other rehearsals */
+  const L=[];
+  if(c.length)L.push({c:'warn',h:`<b>${c.length} of ${ids.length} unavailable${ev.time?'':' (all-day limitations only, set a time to check partial days)'}:</b> ${c.map(p=>esc(p.name)).join(', ')}`});
+  return checkCard(L.concat(moveImpactLines(ev,'cast'),fitLines(ev)));
 }
 
 /* ---------- instructors per scene and song ---------- */
@@ -4217,16 +4218,20 @@ function moveImpact(ev,space){
   return out;
 }
 const nm=ps=>ps.map(p=>esc(p.name)).join(', ');
-function moveImpactHTML(ev,space){
-  let r;try{r=moveImpact(ev,space)}catch(e){return ''}
-  if(!r)return '';
-  let h='';
+function moveImpactLines(ev,space){
+  let r;try{r=moveImpact(ev,space)}catch(e){return []}
+  if(!r)return [];
+  const L=[];
   if(r.from){const d=r.here.length-r.from.n;
-    h+=`<div class="note ${d>0?'warn':'ok'} small"><b>Moving from ${esc(fmtD(r.from.date))} to ${esc(fmtD(ev.date))}:</b> ${d<0?`attendance improves, ${-d} fewer unavailable`:d>0?`attendance gets worse, ${d} more unavailable`:'the same number is unavailable'} (${r.from.n} → ${r.here.length}).${r.from.helped.length?` Now free: ${nm(r.from.helped)}.`:''}${r.from.hurt.length?` Now unavailable: ${nm(r.from.hurt)}.`:''}</div>`}
-  if(r.better.length)h+=`<div class="note small"><b>A better day nearby:</b> ${r.better.map(b=>`${esc(fmtD(b.date))}: ${b.n} unavailable instead of ${r.here.length}${b.helped.length?`, frees ${nm(b.helped)}`:''}${b.hurt.length?`, but ${nm(b.hurt)} would miss it`:''}`).join(' · ')}</div>`;
-  else if(r.here.length)h+=`<div class="note small">No other day within ten days has fewer people unavailable.</div>`;
-  else h+=`<div class="note ok small">Everyone is available on ${esc(fmtD(ev.date))}.</div>`;
-  return h;
+    L.push({c:d>0?'warn':'ok',h:`<b>Moving from ${esc(fmtD(r.from.date))} to ${esc(fmtD(ev.date))}:</b> ${d<0?`attendance improves, ${-d} fewer unavailable`:d>0?`attendance gets worse, ${d} more unavailable`:'the same number is unavailable'} (${r.from.n} → ${r.here.length}).${r.from.helped.length?` Now free: ${nm(r.from.helped)}.`:''}${r.from.hurt.length?` Now unavailable: ${nm(r.from.hurt)}.`:''}`})}
+  if(r.better.length)L.push({c:'',h:`<b>A better day nearby:</b> ${r.better.map(b=>`${esc(fmtD(b.date))}: ${b.n} unavailable instead of ${r.here.length}${b.helped.length?`, frees ${nm(b.helped)}`:''}${b.hurt.length?`, but ${nm(b.hurt)} would miss it`:''}`).join(' · ')}`});
+  else if(r.here.length)L.push({c:'',h:'No other day within ten days has fewer people unavailable.'});
+  else L.push({c:'ok',h:`Everyone is available on ${esc(fmtD(ev.date))}.`});
+  return L;
+}
+const checkCard=L=>L.length?`<div class="note ${L.some(l=>l.c==='warn')?'warn':'ok'} small evcheck" role="status"><div style="display:grid;gap:6px">${L.map(l=>`<div>${l.c==='warn'?'⚠':l.c==='ok'?'✓':'•'} ${l.h}</div>`).join('')}</div></div>`:'';
+function moveImpactHTML(ev,space){
+  return moveImpactLines(ev,space).map(l=>`<div class="note ${l.c} small">${l.h}</div>`).join('');
 }
 /* the weekday of the regular rehearsals: who is absent on which weekday across the period */
 function weekdayStats(ids,first,last,time,len){
