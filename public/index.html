@@ -432,7 +432,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 92. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 93. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2489,6 +2489,66 @@ function assignAssistants(rnd){
 }
 /* the directing assistants are added after the plan is made: while the plan is made they are not counted anywhere */
 let PLANNING=false;
+/* After the greedy placement: a rehearsal that is placed where required people are away is traded with another planned rehearsal on a day where
+   those people are free, when that lowers the share of missing people overall and breaks no rule (order of work, one part once a day, instructor away,
+   frozen or by-hand days stay as they are). The greedy planner never looks back at a day once it has filled it, so this is what catches such cases. */
+function improveBySwaps(runD,dates){
+  const L=rehLen(),start0=toMin(S.plan.rehStart||'19:00'),ok=new Set(dates);
+  const elig=e=>e.type==='rehearsal'&&e.sug&&!e.frz&&!e.hand&&!e.dbl&&!e.auto&&e.time&&ok.has(e.date);
+  const pool=()=>S.plan.events.filter(elig);
+  const cost=e=>workLen(e)/L*evPct(e)*100+(unavailable(eventInstructors(e).map(i=>i.p.id),e.date,toMin(e.time),toMin(e.time)+evLen(e),false).length?20:0);
+  const dayEvs=d=>S.plan.events.filter(e=>e.date===d&&e.type==='rehearsal'&&e.time).sort((x,y)=>toMin(x.time)-toMin(y.time));
+  const retime=d=>{const ev=dayEvs(d);let t=Math.min(...ev.map(x=>toMin(x.time)),start0);ev.forEach(x=>{x.time=fmtT(t);t+=evLen(x)});return t-start0<=L};
+  const t0=performance.now();
+  for(let pass=0;pass<3;pass++){
+    let moved=false;
+    const bad=pool().filter(e=>evPct(e)>0).sort((x,y)=>cost(y)-cost(x));
+    for(const A of bad){
+      if(performance.now()-t0>400)return;
+      if(!elig(A)||evPct(A)<=0)continue;
+      let best=null;
+      for(const B of pool()){
+        if(B===A||B.date===A.date)continue;
+        if(runD&&((A.date<runD)!==(B.date<runD)))continue;
+        const ia=resolveIds(A),ib=resolveIds(B);
+        if(S.plan.events.some(x=>x!==B&&x.type==='rehearsal'&&x.date===B.date&&resolveIds(x).some(i=>ia.includes(i))))continue;
+        if(S.plan.events.some(x=>x!==A&&x.type==='rehearsal'&&x.date===A.date&&resolveIds(x).some(i=>ib.includes(i))))continue;
+        const before=cost(A)+cost(B),sa=[A.date,A.time],sb=[B.date,B.time];
+        A.date=sb[0];A.time=sb[1];B.date=sa[0];B.time=sa[1];
+        const gain=before-(cost(A)+cost(B));
+        A.date=sa[0];A.time=sa[1];B.date=sb[0];B.time=sb[1];
+        if(gain>0.05&&(!best||gain>best.gain))best={B,gain};
+      }
+      /* or the rehearsal moves to a day that still has room, when nobody required is away there */
+      let mv=null;
+      if(!best||best.gain<cost(A)-0.05)for(const d of dates){
+        if(d===A.date||(runD&&((A.date<runD)!==(d<runD))))continue;
+        const ev=dayEvs(d);if(!ev.every(elig))continue;
+        const used=ev.reduce((q,x)=>q+evLen(x),0);if(used+evLen(A)>L)continue;
+        const ia=resolveIds(A);if(ev.some(x=>resolveIds(x).some(i=>ia.includes(i))))continue;
+        const sa=[A.date,A.time];A.date=d;A.time=fmtT(start0+used);
+        const after=cost(A);A.date=sa[0];A.time=sa[1];
+        const gain=cost(A)-after;
+        if(gain>0.05&&(!mv||gain>mv.gain)&&(!best||gain>best.gain))mv={d,gain,used};
+      }
+      if(mv){
+        const od=A.date,snap=S.plan.events.filter(e=>e.date===od||e.date===mv.d).map(e=>[e,e.date,e.time]),sc0=planScore();
+        A.date=mv.d;A.time=fmtT(start0+mv.used);
+        const okR=dayEvs(od).every(elig)&&retime(od);
+        if(!okR||planScore()>=sc0-0.01)snap.forEach(([e,d,t])=>{e.date=d;e.time=t});else moved=true;
+        continue;
+      }
+      if(!best)continue;
+      const B=best.B,snap=S.plan.events.filter(e=>e.date===A.date||e.date===B.date).map(e=>[e,e.date,e.time]),sc0=planScore();
+      const sa=[A.date,A.time],sb=[B.date,B.time];
+      A.date=sb[0];A.time=sb[1];B.date=sa[0];B.time=sa[1];
+      let fits=true;
+      if(evLen(A)!==evLen(B)){const days=[A.date,B.date];if(days.every(d=>dayEvs(d).every(elig)))fits=days.every(retime);else fits=false}
+      if(!fits||planScore()>=sc0-0.01)snap.forEach(([e,d,t])=>{e.date=d;e.time=t});else moved=true;
+    }
+    if(!moved)break;
+  }
+}
 function suggestPlan(opt){PLANNING=true;try{return suggestPlanCore(opt)}finally{PLANNING=false}}
 function suggestPlanCore(opt){
   opt=opt||{};let rs=(opt.seed||0)>>>0;const rnd=()=>{rs=(rs+0x6D2B79F5)>>>0;let t=rs;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296},noise=opt.seed?(opt.noise===undefined?60:opt.noise):0;
@@ -2806,6 +2866,7 @@ function suggestPlanCore(opt){
     });
   });
   S.plan.events.forEach(e=>{delete e.par});
+  improveBySwaps(runD,dates);
   assignAssistants(rnd);
   order.forEach(x=>{const got=gotBy[x.s.id]||0;if(x.need-got>=(MINLEN-0.01)/L)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
   S.plan.events.forEach(e=>{if(!keptIds.has(e.id)&&e.type==='rehearsal'&&!e.auto&&!e.frz){e.sug=true;delete e.hand}});
