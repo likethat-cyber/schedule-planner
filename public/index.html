@@ -65,7 +65,7 @@ table.plan td{vertical-align:top}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:14px;min-width:0}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .row.between{justify-content:space-between}
-.grid2{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:16px;align-items:start}
+.grid2{display:grid;grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:16px;align-items:start}
 @media (max-width:820px){.grid2{grid-template-columns:minmax(0,1fr)}}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--muted);min-width:0}
 input[type=text],input[type=email],input[type=tel],input[type=date],input[type=time],input[type=number],select,textarea{
@@ -371,6 +371,11 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 .stat.btnlike{cursor:pointer;text-align:left;font:inherit;color:inherit;border:1px solid var(--line)}
 .stat.btnlike:hover{border-color:var(--accent)}
 .stat.btnlike.warn{border-color:var(--warn,#c8962b)}
+.evgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start}
+.evgrid>.evone{grid-column:1/-1}
+.evgrid>.evpair{display:contents}
+.evgrid .evsub{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--soft)}
+.evgrid .evone .evsub{border:0;border-top:0;background:transparent;padding:0}
 .ev2{display:block!important;padding:8px 10px!important}
 .ev2 .evtop{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}
 .ev2 .evhead{min-width:0;flex:1;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;line-height:1.25}
@@ -427,7 +432,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 91. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 92. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3123,7 +3128,7 @@ function evRowHTML(e,prod,sub){
   const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}`:`<b>${EVT[e.type].name}</b>`;
   const ms0=missOf(e),hz=evHeat(e),chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${hz}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${partCount(e).out?partCount(e).out+' of '+partCount(e).all+' participants unavailable':(cf.some(x=>x.id===e.ad)&&!eventInstructors(e).some(x=>cf.some(c=>c.id===x.p.id))?'assistant director unavailable':'instructor unavailable')}</span>`:''}${evBadges(e)}${(!sub||sub==='seq')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
   const sec=`${sub||byPart?`<div class="small muted" dir="auto">${[byPart&&!sub?(e.actrun?'Run':'Rehearsal'):'',e.loc?esc(e.loc):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${ins}</div>`}`;
-  const btns=can?`<div class="evtools"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}" title="Edit this event" aria-label="Edit">✎ Edit</button>${(prod||cosOwns(e))&&e.type==='rehearsal'&&!e.auto&&(e.sug||e.frz)?`<button class="btn sm" data-act="freeze-ev" data-id="${e.id}" title="${e.frz?'Unfreeze: make it a suggestion again, the next plan may move it':'Freeze: the next plan keeps this event as it is and works around it'}" aria-label="${e.frz?'Unfreeze':'Freeze'}">${e.frz?'Unfreeze':'❄'}</button>`:''}${(prod||cosOwns(e))?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}" title="Delete this event" aria-label="Delete">🗑</button>`):''}</div>`:'';
+  const btns=can?`<div class="evtools"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}" title="Edit this event" aria-label="Edit">${sub===true?'✎':'✎ Edit'}</button>${(prod||cosOwns(e))&&e.type==='rehearsal'&&!e.auto&&(e.sug||e.frz)?`<button class="btn sm" data-act="freeze-ev" data-id="${e.id}" title="${e.frz?'Unfreeze: make it a suggestion again, the next plan may move it':'Freeze: the next plan keeps this event as it is and works around it'}" aria-label="${e.frz?'Unfreeze':'Freeze'}">${e.frz?'Unfreeze':'❄'}</button>`:''}${(prod||cosOwns(e))?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}" title="Delete this event" aria-label="Delete">🗑</button>`):''}</div>`:'';
   const gc=`<a href="${esc(gcalLink(e))}" target="_blank" rel="noopener" title="Add to Google Calendar">＋ Google Calendar</a>`;
   return `<div class="${sub?'evsub':'evrow'} ev2 ${cf.length?'bad h'+hz:''} ${fo?'focus':''}" data-ev="${e.id}"><div class="evtop"><div class="evhead">${head}${chips}</div>${btns}</div><div style="min-width:0">
       ${sec.replace(/^(<div[^>]*>)([\s\S]*)<\/div>$/,(m,o,c)=>o+c+(c.trim()?' · ':'')+gc+'</div>')}
@@ -3155,7 +3160,9 @@ function evRowsHTML(evs,prod,fixed){
     rh.forEach(x=>done.add(x.id));
     const shW=(()=>{const gs={};rh.forEach(x=>{if(x.dbl)(gs[x.dbl]=gs[x.dbl]||[]).push(x)});const nm=[];Object.values(gs).forEach(g=>dblShared(g).forEach(n=>{if(!nm.includes(n))nm.push(n)}));return nm.length?`<div class="note warn small" role="status">The same people are needed in both rooms: <b dir="auto">${esc(nm.join(', '))}</b>. Press Suggest a plan, or move one of the parts.</div>`:''})();
     const st=Math.min(...rh.map(x=>toMin(x.time)),...fixed.map(x=>x.a)),en=Math.max(...rh.map(x=>toMin(x.time)+evLen(x)),...fixed.map(x=>x.b)),bad=rh.some(x=>eventConflicts(x).length);
-    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} part${rh.length===1?'':'s'}</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${prod?shW:''}${[...rh.flatMap(x=>{const h=evRowHTML(x,prod,'seq'),bk=x.brkLen?fixed.find(f=>f.label==='Break'&&f.inside!==undefined&&f.inside>=toMin(x.time)&&f.inside<toMin(x.time)+evLen(x)):null;if(!bk)return [{k:toMin(x.time),h}];const full=evRange(x),s0=toMin(x.time),en=s0+evLen(x);return [{k:s0,h:h.replace(full,fmtT(s0)+'–'+fmtT(bk.a))},{k:bk.b+0.1,h:`<div class="fixrow"><span class="chip">${fmtT(bk.b)}–${fmtT(en)}</span> <b dir="auto">${esc(contentLabel(x))}</b> <span class="small muted">continues after the break</span></div>`}]}),...fixed.map(x=>({k:x.label==='Warm up'?x.a-0.5:x.a,h:`<div class="fixrow"><span class="chip">${fmtT(x.a)}–${fmtT(x.b)}</span> <b>${x.label}</b> <span class="small muted">fixed, ${x.b-x.a} minutes</span></div>`}))].sort((p,q)=>p.k-q.k).map(x=>x.h).join('')}</div>`);
+    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} part${rh.length===1?'':'s'}</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${prod?shW:''}<div class="evgrid">${(()=>{const seen=new Set(),sl=[];rh.forEach(x=>{if(seen.has(x.id))return;const g=x.dbl?rh.filter(y=>y.dbl===x.dbl):[x];g.forEach(y=>seen.add(y.id));sl.push(g)});
+      /* parts worked on at the same time sit side by side; a part on its own is as wide as the two together */
+      return sl.map(g=>g.length>1?`<div class="evpair">${g.map(y=>`<div class="evcell">${evRowHTML(y,prod,true)}</div>`).join('')}</div>`:`<div class="evone">${evRowHTML(g[0],prod,'seq')}</div>`).join('')})()}</div></div>`);
   }
   evs.forEach(e=>{
     if(done.has(e.id))return;
@@ -3163,7 +3170,7 @@ function evRowsHTML(evs,prod,fixed){
     g.forEach(x=>done.add(x.id));
     if(g.length<2){out.push(evRowHTML(e,prod,false));return}
     const e0=g[0],bad=g.some(x=>eventConflicts(x).length),sh=dblShared(g);
-    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip acc" title="Two parts at the same time, in two rooms">Double</span>${e0.time?` <span class="chip">${esc(evRange(e0))}</span>`:''}</div>${sh.length&&prod?`<div class="note warn small" role="status">The same people are needed in both rooms: <b dir="auto">${esc(sh.join(', '))}</b>. Press Suggest a plan, or move one of the parts.</div>`:''}${g.map(x=>evRowHTML(x,prod,true)).join('')}</div>`);
+    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip acc" title="Two parts at the same time, in two rooms">Double</span>${e0.time?` <span class="chip">${esc(evRange(e0))}</span>`:''}</div>${sh.length&&prod?`<div class="note warn small" role="status">The same people are needed in both rooms: <b dir="auto">${esc(sh.join(', '))}</b>. Press Suggest a plan, or move one of the parts.</div>`:''}<div class="evgrid"><div class="evpair">${g.map(x=>`<div class="evcell">${evRowHTML(x,prod,true)}</div>`).join('')}</div></div></div>`);
   });
   return out.join('');
 }
