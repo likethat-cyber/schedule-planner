@@ -432,7 +432,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 95. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 96. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2490,66 +2490,86 @@ function assignAssistants(rnd){
   }
 }
 /* the directing assistants are added after the plan is made: while the plan is made they are not counted anywhere */
-let PLANNING=false;
-/* After the greedy placement: a rehearsal that is placed where required people are away is traded with another planned rehearsal on a day where
-   those people are free, when that lowers the share of missing people overall and breaks no rule (order of work, one part once a day, instructor away,
-   frozen or by-hand days stay as they are). The greedy planner never looks back at a day once it has filled it, so this is what catches such cases. */
+let PLANNING=false,SKIP_IMPROVE=false;
+/* Before the plan is shown, and after the greedy placement: a rehearsal placed where required people are away is traded with another planned rehearsal,
+   moved to a day with room, or made simultaneous with a rehearsal on a day where those people are free, whenever that lowers the share of missing people overall
+   and breaks no rule (order of work, one part once a day, instructor away, nobody needed in two rooms at once). The two halves of a double are separate
+   events here: one may leave its double, and rehearsals that end up at the same time are attached as a double. Only frozen days, frozen events and events
+   added by hand stay exactly as they are. The greedy planner never looks back at a day once it has filled it, so this is what catches such cases. */
 function improveBySwaps(runD,dates){
   const L=rehLen(),start0=toMin(S.plan.rehStart||'19:00'),ok=new Set(dates);
-  const elig=e=>e.type==='rehearsal'&&e.sug&&!e.frz&&!e.hand&&!e.dbl&&!e.auto&&e.time&&ok.has(e.date);
+  const elig=e=>e.type==='rehearsal'&&e.sug&&!e.frz&&!e.hand&&!e.auto&&e.time&&ok.has(e.date);
   const pool=()=>S.plan.events.filter(elig);
   const cost=e=>workLen(e)/L*evPct(e)*100+(unavailable(eventInstructors(e).map(i=>i.p.id),e.date,toMin(e.time),toMin(e.time)+evLen(e),false).length?20:0);
-  const dayEvs=d=>S.plan.events.filter(e=>e.date===d&&e.type==='rehearsal'&&e.time).sort((x,y)=>toMin(x.time)-toMin(y.time));
-  const retime=d=>{const ev=dayEvs(d);let t=Math.min(...ev.map(x=>toMin(x.time)),start0);ev.forEach(x=>{x.time=fmtT(t);t+=evLen(x)});return t-start0<=L};
+  const ovl=(a,b)=>toMin(a.time)<toMin(b.time)+evLen(b)&&toMin(b.time)<toMin(a.time)+evLen(a);
+  const people=e=>new Set(eventParticipants(e));
+  const clash=e=>{const me=people(e);return S.plan.events.some(x=>x!==e&&x.type==='rehearsal'&&!x.auto&&x.date===e.date&&x.time&&x.mode!=='full'&&ovl(e,x)&&(eventParticipants(x).some(i=>me.has(i))||((x.loc||'')===(e.loc||'')&&!slotDoubles(e))))};
+  const dayUnits=d=>{const ev=S.plan.events.filter(e=>e.date===d&&e.type==='rehearsal'&&e.time&&!e.auto&&e.mode!=='full').sort((x,y)=>toMin(x.time)-toMin(y.time)||(x.id<y.id?-1:1)),us=[];
+    ev.forEach(e=>{const u=e.dbl&&us.find(q=>q.dbl===e.dbl);if(u){u.evs.push(e);u.len=Math.max(u.len,evLen(e))}else us.push({dbl:e.dbl||'',evs:[e],len:evLen(e)})});return us};
+  const dayOk=d=>dayUnits(d).every(u=>u.evs.every(elig));
+  const used=d=>dayUnits(d).reduce((q,u)=>q+u.len,0);
+  const retime=d=>{const us=dayUnits(d);let t=Math.min(start0,...us.flatMap(u=>u.evs.map(e=>toMin(e.time))));us.forEach(u=>{u.evs.forEach(e=>{e.time=fmtT(t)});t+=u.len});return t-start0<=L};
+  const snap=ds=>S.plan.events.filter(e=>ds.includes(e.date)).map(e=>[e,e.date,e.time,e.dbl,e.dblAuto]);
+  const restore=sn=>sn.forEach(([e,d,t,k,a])=>{e.date=d;e.time=t;if(k)e.dbl=k;else delete e.dbl;if(a)e.dblAuto=a;else delete e.dblAuto});
+  const sameDay=(A,d)=>runD&&((A.date<runD)!==(d<runD));
+  const partClash=(A,date)=>{const ia=resolveIds(A);return S.plan.events.some(x=>x!==A&&x.type==='rehearsal'&&x.date===date&&resolveIds(x).some(i=>ia.includes(i)))};
+  const attempt=c=>{
+    const A=c.A,B=c.B,ds=[A.date,B?B.date:c.d],sn=snap(ds),sc0=planScore();
+    if(c.kind==='swap'){const sa=[A.date,A.time],sb=[B.date,B.time];leaveDouble(A);leaveDouble(B);A.date=sb[0];A.time=sb[1];B.date=sa[0];B.time=sa[1]}
+    else if(c.kind==='join'){leaveDouble(A);A.date=B.date;A.time=B.time}
+    else{leaveDouble(A);A.date=c.d;A.time=fmtT(start0+c.used)}
+    fixDouble(A);if(B&&c.kind==='swap')fixDouble(B);
+    let fit=true;
+    if(!(c.kind==='swap'&&evLen(A)===evLen(B)))ds.forEach(d=>{if(dayOk(d)){if(!retime(d))fit=false}else if(c.kind!=='move'&&d===ds[1]&&c.kind==='swap')fit=false});
+    if(fit&&(clash(A)||(B&&c.kind==='swap'&&clash(B))))fit=false;
+    if(fit)ds.forEach(d=>{if(dayUnits(d).reduce((q,u)=>q+u.len,0)>L)fit=false});
+    if(!fit||planScore()>=sc0-0.01){restore(sn);return false}
+    return true;
+  };
   const t0=performance.now();
   for(let pass=0;pass<3;pass++){
     let moved=false;
     const bad=pool().filter(e=>evPct(e)>0).sort((x,y)=>cost(y)-cost(x));
     for(const A of bad){
-      if(performance.now()-t0>400)return;
+      if(performance.now()-t0>500)return;
       if(!elig(A)||evPct(A)<=0)continue;
-      let best=null;
+      const cands=[],c0=cost(A),ia=resolveIds(A),pa=people(A);
+      const tryAt=(d,t)=>{const sa=[A.date,A.time];A.date=d;A.time=t;const c=cost(A);A.date=sa[0];A.time=sa[1];return c};
       for(const B of pool()){
-        if(B===A||B.date===A.date)continue;
-        if(runD&&((A.date<runD)!==(B.date<runD)))continue;
-        const ia=resolveIds(A),ib=resolveIds(B);
-        if(S.plan.events.some(x=>x!==B&&x.type==='rehearsal'&&x.date===B.date&&resolveIds(x).some(i=>ia.includes(i))))continue;
-        if(S.plan.events.some(x=>x!==A&&x.type==='rehearsal'&&x.date===A.date&&resolveIds(x).some(i=>ib.includes(i))))continue;
-        const before=cost(A)+cost(B),sa=[A.date,A.time],sb=[B.date,B.time];
-        A.date=sb[0];A.time=sb[1];B.date=sa[0];B.time=sa[1];
-        const gain=before-(cost(A)+cost(B));
-        A.date=sa[0];A.time=sa[1];B.date=sb[0];B.time=sb[1];
-        if(gain>0.05&&(!best||gain>best.gain))best={B,gain};
+        if(B===A||B.date===A.date||sameDay(A,B.date)||sameDay(B,A.date))continue;
+        if(partClash(A,B.date)&&!S.plan.events.every(x=>x===B||!(x.type==='rehearsal'&&x.date===B.date&&resolveIds(x).some(i=>ia.includes(i)))))continue;
+        /* swap places */
+        const sa=[A.date,A.time],sb=[B.date,B.time],before=c0+cost(B);
+        A.date=sb[0];A.time=sb[1];B.date=sa[0];B.time=sa[1];const gain=before-(cost(A)+cost(B));A.date=sa[0];A.time=sa[1];B.date=sb[0];B.time=sb[1];
+        if(gain>0.05)cands.push({kind:'swap',A,B,gain});
+        /* simultaneous with B: nobody needed in both, a room that allows it, and not longer than B's slot */
+        if(evLen(A)<=evLen(B)&&dayDoublesOk(B)&&!eventParticipants(B).some(i=>pa.has(i))&&!(S.plan.events.some(x=>x!==B&&x.dbl&&x.dbl===B.dbl&&eventParticipants(x).some(i=>pa.has(i))))&&S.plan.events.filter(x=>x.dbl&&B.dbl&&x.dbl===B.dbl).length<2){
+          const g2=c0-tryAt(B.date,B.time);if(g2>0.05)cands.push({kind:'join',A,B,gain:g2-0.01})}
       }
-      /* or the rehearsal moves to a day that still has room, when nobody required is away there */
-      let mv=null;
-      if(!best||best.gain<cost(A)-0.05)for(const d of dates){
-        if(d===A.date||(runD&&((A.date<runD)!==(d<runD))))continue;
-        const ev=dayEvs(d);if(!ev.every(elig))continue;
-        const used=ev.reduce((q,x)=>q+evLen(x),0);if(used+evLen(A)>L)continue;
-        const ia=resolveIds(A);if(ev.some(x=>resolveIds(x).some(i=>ia.includes(i))))continue;
-        const sa=[A.date,A.time];A.date=d;A.time=fmtT(start0+used);
-        const after=cost(A);A.date=sa[0];A.time=sa[1];
-        const gain=cost(A)-after;
-        if(gain>0.05&&(!mv||gain>mv.gain)&&(!best||gain>best.gain))mv={d,gain,used};
-      }
-      if(mv){
-        const od=A.date,snap=S.plan.events.filter(e=>e.date===od||e.date===mv.d).map(e=>[e,e.date,e.time]),sc0=planScore();
-        A.date=mv.d;A.time=fmtT(start0+mv.used);
-        const okR=dayEvs(od).every(elig)&&retime(od);
-        if(!okR||planScore()>=sc0-0.01)snap.forEach(([e,d,t])=>{e.date=d;e.time=t});else moved=true;
-        continue;
-      }
-      if(!best)continue;
-      const B=best.B,snap=S.plan.events.filter(e=>e.date===A.date||e.date===B.date).map(e=>[e,e.date,e.time]),sc0=planScore();
-      const sa=[A.date,A.time],sb=[B.date,B.time];
-      A.date=sb[0];A.time=sb[1];B.date=sa[0];B.time=sa[1];
-      let fits=true;
-      if(evLen(A)!==evLen(B)){const days=[A.date,B.date];if(days.every(d=>dayEvs(d).every(elig)))fits=days.every(retime);else fits=false}
-      if(!fits||planScore()>=sc0-0.01)snap.forEach(([e,d,t])=>{e.date=d;e.time=t});else moved=true;
+      for(const d of dates){
+        if(d===A.date||sameDay(A,d)||!dayOk(d))continue;
+        const u=used(d);if(u+evLen(A)>L)continue;
+        if(S.plan.events.some(x=>x!==A&&x.type==='rehearsal'&&x.date===d&&resolveIds(x).some(i=>ia.includes(i))))continue;
+        const g3=c0-tryAt(d,fmtT(start0+u));if(g3>0.05)cands.push({kind:'move',A,d,used:u,gain:g3-0.02})}
+      cands.sort((x,y)=>y.gain-x.gain);
+      for(const c of cands.slice(0,6)){if(attempt(c)){moved=true;break}}
     }
     if(!moved)break;
   }
+}
+const dayDoublesOk=e=>slotDoubles(e);
+/* two rehearsals that overlap in time, with nobody needed in both and a room that allows it, are a double: shown side by side. A double whose halves no longer overlap is two single rehearsals again. */
+function fixDouble(ev){
+  if(ev.type!=='rehearsal'||ev.auto||!ev.time||ev.mode==='full'){leaveDouble(ev);return}
+  const s0=toMin(ev.time),e0=s0+evLen(ev);
+  const ov=S.plan.events.filter(x=>x!==ev&&x.type==='rehearsal'&&!x.auto&&x.date===ev.date&&x.time&&x.mode!=='full'&&toMin(x.time)<e0&&s0<toMin(x.time)+evLen(x));
+  if(ev.dbl&&!ov.some(x=>x.dbl===ev.dbl))leaveDouble(ev);
+  if(ev.dbl||!ov.length)return;
+  const me=new Set(eventParticipants(ev));
+  if(ov.some(x=>eventParticipants(x).some(i=>me.has(i))||((x.loc||'')===(ev.loc||'')&&!slotDoubles(ev))))return;
+  const ks=[...new Set(ov.map(x=>x.dbl).filter(Boolean))];
+  if(ks.length>1||(ks.length===1&&S.plan.events.filter(x=>x.dbl===ks[0]).length>=2))return;
+  const k=ks[0]||uid('d');ev.dbl=k;ov.forEach(x=>{if(!x.dbl)x.dbl=k});
 }
 function suggestPlan(opt){PLANNING=true;try{return suggestPlanCore(opt)}finally{PLANNING=false}}
 function suggestPlanCore(opt){
@@ -2868,7 +2888,7 @@ function suggestPlanCore(opt){
     });
   });
   S.plan.events.forEach(e=>{delete e.par});
-  improveBySwaps(runD,dates);
+  if(!SKIP_IMPROVE)improveBySwaps(runD,dates);
   assignAssistants(rnd);
   order.forEach(x=>{const got=gotBy[x.s.id]||0;if(x.need-got>=(MINLEN-0.01)/L)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
   S.plan.events.forEach(e=>{if(!keptIds.has(e.id)&&e.type==='rehearsal'&&!e.auto&&!e.frz){e.sug=true;delete e.hand}});
@@ -2882,19 +2902,30 @@ async function suggestPlanBest(ms){
   if(ui.sugBusy)return null;
   const plan0=S.plan,orig=clone(S.plan.events);
   ui.sugBusy=true;render();await new Promise(r=>setTimeout(r,40));
-  let best=null,runs=0;const t0=performance.now();
+  let best=null,runs=0;const t0=performance.now(),tops=[];
+  /* many orders are tried quickly, without the trading step; the few best are then rebuilt with it (the same order gives the same plan), and the best of those is kept */
   try{
+    SKIP_IMPROVE=true;
     for(let s=0;;s++){
       if(S.plan!==plan0)return null; /* the plan was replaced by an update from somebody else */
       S.plan.events=clone(orig);
       const g=suggestPlan(s?{seed:s}:undefined);
-      if(!g){best=null;break}
+      if(!g){tops.length=0;break}
       runs++;
-      if(!best||g.score<best.sugg.score-1e-9)best={events:clone(S.plan.events),sugg:clone(S.plan.sugg)};
-      if(performance.now()-t0>=ms||runs>=1000)break;
+      tops.push({s,score:g.score});tops.sort((x,y)=>x.score-y.score);if(tops.length>3)tops.pop();
+      if(performance.now()-t0>=ms*0.6||runs>=1000)break;
       await new Promise(r=>setTimeout(r,0));
     }
-  }finally{ui.sugBusy=false}
+    SKIP_IMPROVE=false;
+    for(const t of tops){
+      if(S.plan!==plan0)return null;
+      S.plan.events=clone(orig);
+      const g=suggestPlan(t.s?{seed:t.s}:undefined);
+      if(!g)continue;
+      if(!best||g.score<best.sugg.score-1e-9)best={events:clone(S.plan.events),sugg:clone(S.plan.sugg)};
+      await new Promise(r=>setTimeout(r,0));
+    }
+  }finally{ui.sugBusy=false;SKIP_IMPROVE=false}
   if(S.plan!==plan0)return null;
   if(!best){S.plan.events=orig;render();return null}
   S.plan.events=best.events;S.plan.sugg=best.sugg;S.plan.sugg.runs=runs;S.plan.sugg.sig=planSig();
@@ -3332,6 +3363,32 @@ function newEventDraft(date,time){
 /* a double: a second part rehearsed at the same time in another room */
 /* what makes an event what it is, without the marks the planner keeps */
 function evSig(x){const IGN=new Set(['id','sug','src','dbl','par','dblAuto','adNone','hand']);return JSON.stringify(Object.keys(x).filter(k=>!IGN.has(k)&&x[k]!==''&&x[k]!==undefined).sort().map(k=>[k,x[k]]))}
+/* moving an event to run at the same time as others: can it, for the people required, and if not, which start or length would work */
+function fitInfo(ev){
+  if(ev.type!=='rehearsal'||!ev.time||ev.mode==='full'||ev.auto)return null;
+  const L0=evLen(ev),others=S.plan.events.filter(x=>x.id!==ev.id&&x.type==='rehearsal'&&!x.auto&&x.date===ev.date&&x.time&&x.mode!=='full');
+  if(!others.length)return null;
+  const mine=new Set(eventParticipants(ev)),v=venueByName(ev.loc),roomOff=v?v.double===false:!dayDoubles(ev.date);
+  const clashAt=(t,len)=>others.filter(x=>{const xs=toMin(x.time);return t<xs+evLen(x)&&xs<t+len}).map(x=>({x,both:eventParticipants(x).filter(i=>mine.has(i)),room:roomOff&&(x.loc||'').toLowerCase()===(ev.loc||'').toLowerCase()}));
+  const cur=clashAt(toMin(ev.time),L0);
+  if(!cur.length)return {state:'alone'};
+  const bad=cur.filter(c=>c.both.length||c.room);
+  if(!bad.length)return {state:'ok',with:cur.map(c=>c.x)};
+  const w0=toMin(S.plan.rehStart||'19:00'),lo=Math.min(w0,toMin(ev.time)),hi=Math.max(w0+rehLen(),toMin(ev.time)+L0),t0=toMin(ev.time),opts=[];
+  const best=len=>{let b=null;for(let t=lo;t+len<=hi;t+=5){if(t===t0&&len===L0)continue;const c=clashAt(t,len);if(c.some(q=>q.both.length||q.room))continue;const d=Math.abs(t-t0);if(!b||d<b.d)b={t,len,d,with:c.map(q=>q.x)}}return b};
+  const same=best(L0);if(same)opts.push(same);
+  for(let len=L0-5;len>=MINLEN&&!opts.length;len-=5){const b=best(len);if(b){opts.push(b);break}}
+  return {state:'bad',bad,opts};
+}
+function fitHTML(ev){
+  const f=fitInfo(ev);if(!f||f.state==='alone')return '';
+  const nm=x=>`<b dir="auto">${esc(contentLabel(x))}</b>`;
+  if(f.state==='ok')return `<div class="note ok small" role="status">Can run at the same time as ${f.with.map(nm).join(', ')}: nobody required is needed in both. It will be shown as a double, side by side.</div>`;
+  const why=f.bad.map(c=>`${nm(c.x)}: ${c.both.length?esc(c.both.map(i=>(S.people[i]||{}).name).filter(Boolean).slice(0,4).join(', '))+(c.both.length>4?' …':'')+' needed in both':'the room fits one rehearsal at a time'}`).join('; ');
+  const btn=o=>`<button type="button" class="btn sm" data-act="ev-fit" data-t="${fmtT(o.t)}" data-l="${o.len}">${fmtT(o.t)}–${fmtT(o.t+o.len)} · ${o.len} min${o.len<evLen(ev)?' (shorter)':''} ${o.with.length?'· at the same time as '+o.with.map(x=>esc(contentLabel(x))).join(', ')+', as a double':'· on its own'}</button>`;
+  return `<div class="note warn small" role="status">Cannot run at the same time as the rehearsal(s) here: ${why}.${f.opts.length?' These would work on this day:':' No other start or length on this day avoids it.'}${f.opts.length?`<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${f.opts.map(btn).join('')}</div>`:''}</div>`;
+}
+function evFitRefresh(){const el=$('#evFit');if(!el||!ui.evDraft)return;try{const ev=readEvForm();ev.id=ev.id||'__new';el.innerHTML=fitHTML(ev)}catch(x){}}
 function evSibling(dr){return dr&&dr.id&&dr.dbl?S.plan.events.find(x=>x.dbl===dr.dbl&&x.id!==dr.id)||null:null}
 function doubleBoxHTML(dr,sc){
   const sib=evSibling(dr),locked=!!sib&&!(sib.mode==='pick'&&sib.ids.length===1);
@@ -3363,6 +3420,7 @@ function evForm(){
       <label class="f">End time<input type="time" id="ev-end" step="300" value="${esc(endTimeOf(dr.time||S.plan.rehStart||'19:00',dr.len||rehLen()))}"></label>
       <label class="f">Length (minutes, at least 30)<input type="number" id="ev-len" min="30" max="720" step="5" value="${dr.len||''}" placeholder="${rehLen()}"></label>
       <label class="f">Location (optional)<input type="text" id="ev-loc" dir="auto" list="venueList" value="${esc(dr.loc)}"></label><datalist id="venueList">${dblCfg().venues.map(v=>`<option value="${esc(v.name)}">`).join('')}</datalist>
+      <div id="evFit" style="grid-column:1/-1" aria-live="polite">${fitHTML(Object.assign({},dr,{id:dr.id||'__new'}))}</div>
       ${setd?'':`<label class="f">Work on (scenes and songs)<select id="ev-work"><option value="">The whole part, all kinds</option>${WORK_ORDER.map(k=>`<option value="${k}" ${dr.work===k?'selected':''}>${WORK[k].name}</option>`).join('')}</select></label>`}
       <label class="f" style="grid-column:1/-1">Notes (optional)<textarea id="ev-note" dir="auto" rows="3" maxlength="1000" placeholder="Anything people should know about this event">${esc(dr.note||'')}</textarea></label>
       ${(()=>{const pe=dr.id?S.plan.events.find(x=>x.id===dr.id):null;return full&&pe&&pe.type==='rehearsal'&&!pe.auto&&(pe.sug||pe.frz)?`<label class="f" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="ev-frz" ${pe.frz?'checked':''}><span><b>Freeze this event</b> <span class="small muted">The next suggested plan keeps it as it is and works around it, like an event added by hand.</span></span></label>`:''})()}
@@ -4908,6 +4966,7 @@ document.addEventListener('click',e=>{
     case 'edit-event':{
       const ev=S.plan.events.find(x=>x.id===d.id);if(!ev||!canEditEvent(ev))break;
       ui.sel=ev.date;ui.evDraft=clone(ev);ui.evDraft.ids=ui.evDraft.ids||[];{const sib=evSibling(ev);if(sib&&sib.mode==='pick'&&sib.ids.length===1){ui.evDraft.dpart=sib.ids[0];ui.evDraft.dwork=sib.work||'';ui.evDraft.dloc=sib.loc||'';ui.evDraft.dnote=sib.note||'';ui.evDraft.dad=sib.ad||'';ui.evDraft.dmgr=sib.mgr||''}}ui.confirm=null;render();break}
+    case 'ev-fit':{const t=$('#ev-time'),l=$('#ev-len'),en=$('#ev-end');if(t)t.value=d.t;if(l)l.value=(+d.l===rehLen()?'':d.l);if(en)en.value=endTimeOf(d.t,+d.l);evFitRefresh();break}
     case 'cancel-event':ui.evDraft=null;render();break;
     case 'tbd-add-parts':{const dr=ui.evDraft;if(!dr)break;const ids=[...document.querySelectorAll('input[name=tbdparts]:checked')].map(i=>i.value);const set=new Set(dr.people||[]);ids.forEach(id=>partPeople(id).forEach(p=>set.add(p)));dr.people=[...set];document.querySelectorAll('input[name=tbdparts]').forEach(i=>{i.checked=false});const dt=document.querySelector('details.tbdpick');if(dt)dt.open=false;tbdRefresh();break}
     case 'excl-rm':{const dr=ui.evDraft;if(!dr)break;dr.exclude=(dr.exclude||[]).filter(x=>x!==d.id);tbdRefresh();break}
@@ -4993,7 +5052,7 @@ document.addEventListener('click',e=>{
     case 'comp-open':ui.comp=d.id;render();break;
     case 'comp-close':ui.comp=null;render();break;
     case 'comp-decline':{if(!isProducer())break;(S.plan.compDecl=S.plan.compDecl||{})[d.id]=Date.now();ui.comp=null;commit();break}
-    case 'comp-approve':{if(!isProducer())break;const e=S.plan.events.find(x=>x.id===d.id);if(!e)break;const was=e.date,sw=d.b?S.plan.events.find(x=>x.id===d.b):null;const wt=e.time;if(sw){sw.date=was;sw.time=wt;leaveDouble(sw)}e.date=d.d;if(d.t)e.time=d.t;leaveDouble(e);if(S.plan.compDecl)delete S.plan.compDecl[e.id];ui.comp=null;commit();break}
+    case 'comp-approve':{if(!isProducer())break;const e=S.plan.events.find(x=>x.id===d.id);if(!e)break;const was=e.date,sw=d.b?S.plan.events.find(x=>x.id===d.b):null;const wt=e.time;if(sw){sw.date=was;sw.time=wt;leaveDouble(sw)}e.date=d.d;if(d.t)e.time=d.t;leaveDouble(e);fixDouble(e);if(sw)fixDouble(sw);if(S.plan.compDecl)delete S.plan.compDecl[e.id];ui.comp=null;commit();break}
     case 'freeze-range':{if(!isProducer()||!ui.frFrom||!ui.frTo||ui.frTo<ui.frFrom)break;const fr=S.plan.frozenRanges=S.plan.frozenRanges||[],k=ui.frFrom+'>'+ui.frTo;if(!fr.includes(k))fr.push(k);ui.frFrom=ui.frTo='';commit();break}
     case 'unfreeze-range':{if(!isProducer())break;S.plan.frozenRanges=(S.plan.frozenRanges||[]).filter(x=>x!==d.r);commit();break}
     case 'freeze-ev':{const e=S.plan.events.find(x=>x.id===d.id);if(!e||!(isProducer()||cosOwns(e)))break;freezeEvent(e,!e.frz);commit();break}
@@ -5125,6 +5184,7 @@ document.addEventListener('focusout',e=>{
 });
 /* ---------- form and field changes ---------- */
 document.addEventListener('change',e=>{
+  if(e.target.closest&&e.target.closest('#evForm'))setTimeout(evFitRefresh,0);
   const el=e.target;
   if(el.id==='orchFile'&&el.files[0]){
     if(!orchManage())return;
@@ -5242,6 +5302,7 @@ document.addEventListener('change',e=>{
   if(el.closest&&el.closest('#evForm'))updateConf();
 });
 document.addEventListener('input',e=>{
+  if(e.target.closest&&e.target.closest('#evForm'))setTimeout(evFitRefresh,0);
   const t=e.target,m={'f-name':'name','f-phone':'phone','f-email':'email','f-other':'other'};
   if(m[t.id])ui.form[m[t.id]]=t.value;
   else if(t.id==='st-part')ui.staffDraft.part=t.value;
@@ -5324,6 +5385,7 @@ document.addEventListener('submit',e=>{
       else if(ev.frz&&o.sug)evGroup(o).forEach(x=>{if(x.id!==o.id){delete x.sug;x.frz=true}}); /* the double goes with it */
     }
     if(i>=0)S.plan.events[i]=ev;else S.plan.events.push(ev);
+    fixDouble(ev); /* at the same time as another rehearsal, with nobody needed in both: it is shown as a double */
     ui.evDraft=null;ui.sel=ev.date;try{assignAssistants(Math.random)}catch(x){}commit();
   }
 });
