@@ -432,7 +432,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 94. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 95. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1701,6 +1701,8 @@ function charsCellHTML(s,names){
 const rehLen=()=>+S.plan.rehLen||120;
 /* a frozen day keeps its events when a new plan is suggested: nothing on it is changed and nothing is added to it */
 /* one event can be frozen on its own: it then counts as a fact, like an event added by hand, and the next plan is built around it (frz). A frozen event is no longer a suggestion; unfreezing makes it one again. Events rehearsed at the same time as it (a double) go with it. */
+/* being a double only means two events share a slot: each is still its own event. When one is moved to another day or time it leaves the double, and the other stays where it was */
+function leaveDouble(e){const k=e.dbl;if(!k)return;delete e.dbl;delete e.dblAuto;const rest=S.plan.events.filter(x=>x!==e&&x.dbl===k);if(rest.length===1){delete rest[0].dbl;delete rest[0].dblAuto}}
 const evGroup=e=>S.plan.events.filter(x=>x.id===e.id||(e.dbl&&x.dbl===e.dbl));
 function freezeEvent(e,on){evGroup(e).forEach(x=>{if(on){delete x.sug;x.frz=true}else{delete x.frz;x.sug=true}})}
 const freezableEvents=()=>S.plan.events.filter(e=>e.type==='rehearsal'&&!e.auto&&e.mode!=='full'&&(e.sug||e.frz)&&!(e.sug&&frozenDate(e.date))).sort((a,b)=>(a.date+(a.time||'')<b.date+(b.time||'')?-1:1));
@@ -3497,7 +3499,7 @@ function attEffects(){
 }
 /* the cheapest way to make up for a harmed event: move it (with its double) to another planned rehearsal day at the same time. The harmed members must be free there, fewer people may miss it than now, nobody required may be in another rehearsal then, and the order vocal, choreo, acting of its parts is kept. Cost: people missing first, then a part twice on a day, then how far it moves. An event made by hand or frozen costs more to move. */
 function compFor(e,harmIds){
-  const g=evGroup(e),today=iso(new Date()),run=actRunDate();
+  const g=[e],today=iso(new Date()),run=actRunDate();
   const idsOf=gr=>[...new Set(gr.flatMap(x=>eventParticipants(x)))];
   const ids=idsOf(g),L=evLen(e),t=toMin(e.time);
   const here=absentOn(ids,e.date,e.time,L),hereIds=new Set(here.map(x=>x.id));
@@ -3528,7 +3530,7 @@ function compFor(e,harmIds){
     /* the evening is taken: swap places with another rehearsal of that day (each takes the other's start), if both fit and nobody is in two places */
     const seen=new Set(),end=w0+rehLen();
     S.plan.events.filter(x=>x.date===d&&x.type==='rehearsal'&&x.time&&x.mode!=='full'&&!g.includes(x)).forEach(B0=>{
-      if(seen.has(B0.id))return;const bg=evGroup(B0);bg.forEach(x=>seen.add(x.id));
+      if(seen.has(B0.id))return;const bg=[B0];bg.forEach(x=>seen.add(x.id));
       if(bg.some(x=>frozenDate(x.date)||x.mode==='full'||!x.time||x.type!=='rehearsal'))return;
       const tA=bg[0].time,tB=e.time,LB=evLen(bg[0]);
       if(toMin(tA)+L>end||toMin(tB)+LB>end)return;
@@ -4991,7 +4993,7 @@ document.addEventListener('click',e=>{
     case 'comp-open':ui.comp=d.id;render();break;
     case 'comp-close':ui.comp=null;render();break;
     case 'comp-decline':{if(!isProducer())break;(S.plan.compDecl=S.plan.compDecl||{})[d.id]=Date.now();ui.comp=null;commit();break}
-    case 'comp-approve':{if(!isProducer())break;const e=S.plan.events.find(x=>x.id===d.id);if(!e)break;const was=e.date,sw=d.b?S.plan.events.find(x=>x.id===d.b):null;const wt=e.time;if(sw)evGroup(sw).forEach(x=>{x.date=was;x.time=wt});evGroup(e).forEach(x=>{x.date=d.d;if(d.t)x.time=d.t});if(S.plan.compDecl)delete S.plan.compDecl[e.id];ui.comp=null;commit();break}
+    case 'comp-approve':{if(!isProducer())break;const e=S.plan.events.find(x=>x.id===d.id);if(!e)break;const was=e.date,sw=d.b?S.plan.events.find(x=>x.id===d.b):null;const wt=e.time;if(sw){sw.date=was;sw.time=wt;leaveDouble(sw)}e.date=d.d;if(d.t)e.time=d.t;leaveDouble(e);if(S.plan.compDecl)delete S.plan.compDecl[e.id];ui.comp=null;commit();break}
     case 'freeze-range':{if(!isProducer()||!ui.frFrom||!ui.frTo||ui.frTo<ui.frFrom)break;const fr=S.plan.frozenRanges=S.plan.frozenRanges||[],k=ui.frFrom+'>'+ui.frTo;if(!fr.includes(k))fr.push(k);ui.frFrom=ui.frTo='';commit();break}
     case 'unfreeze-range':{if(!isProducer())break;S.plan.frozenRanges=(S.plan.frozenRanges||[]).filter(x=>x!==d.r);commit();break}
     case 'freeze-ev':{const e=S.plan.events.find(x=>x.id===d.id);if(!e||!(isProducer()||cosOwns(e)))break;freezeEvent(e,!e.frz);commit();break}
@@ -5283,17 +5285,22 @@ document.addEventListener('submit',e=>{
     if(ev.mode==='range'&&(!ev.from||!ev.to))err='Choose where the range starts and ends.';
     if(ev.mode==='section'&&!ev.sec)err='Choose a section.';
     if(!err)err=timeErr(ev.time,ev.len||rehLen());
-    const dpart=ev.type==='setday'?'':ev.dpart,dwork=ev.dwork,dloc=ev.dloc,dnote=ev.dnote,dad=ev.dad,dmgr=ev.dmgr;delete ev.dpart;delete ev.dwork;delete ev.dloc;delete ev.dnote;delete ev.dad;delete ev.dmgr;
-    const sib=ev.dbl?S.plan.events.find(x=>x.dbl===ev.dbl&&x.id!==ev.id):null;
+    let dpart=ev.type==='setday'?'':ev.dpart;const dwork=ev.dwork,dloc=ev.dloc,dnote=ev.dnote,dad=ev.dad,dmgr=ev.dmgr;delete ev.dpart;delete ev.dwork;delete ev.dloc;delete ev.dnote;delete ev.dad;delete ev.dmgr;
+    let sib=ev.dbl?S.plan.events.find(x=>x.dbl===ev.dbl&&x.id!==ev.id):null;
+    /* moved to another day or time: this event leaves the double, and the other half stays where it is */
+    if(!err&&prevEv&&sib&&(prevEv.date!==ev.date||prevEv.time!==ev.time)){
+      if(sib.mode==='pick'&&sib.ids.length===1&&dpart===sib.ids[0])dpart='';
+      leaveDouble(S.plan.events.find(x=>x.id===ev.id)||ev);delete ev.dbl;sib=null;
+    }
     const sibLocked=!!sib&&!(sib.mode==='pick'&&sib.ids.length===1);
     let partner=null;
     if(!err&&!sibLocked&&dpart){
       if(!ev.time)err='Set a time to rehearse two parts at once.';
       else if(resolveIds(ev).includes(dpart))err='The second part is already in this rehearsal. Choose another part.';
       else{
-        partner={...(sib||{}),id:sib?sib.id:uid('e'),date:ev.date,type:ev.type,mode:'pick',ids:[dpart],from:'',to:'',sec:'',time:ev.time,len:ev.len,loc:dloc||ev.loc,mgr:dmgr||'',work:dwork};
+        partner={...(sib||{}),id:sib?sib.id:uid('e'),date:ev.date,type:ev.type,mode:'pick',ids:[dpart],from:'',to:'',sec:'',time:ev.time,len:sib?sib.len:ev.len,loc:dloc||ev.loc,mgr:dmgr||'',work:dwork};
         if(dnote)partner.note=dnote;else delete partner.note;if(dad)partner.ad=dad;else delete partner.ad;
-        if(!ev.len)delete partner.len;delete partner.auto;
+        if(!partner.len)delete partner.len;delete partner.auto;
         /* the second part is its own event: by hand only when it was changed, like the first */
         if(!(sib&&sib.sug&&evSig(sib)===evSig(partner)))delete partner.sug;else partner.sug=true;
         const sameRoom=(partner.loc||'').toLowerCase()===(ev.loc||'').toLowerCase();
