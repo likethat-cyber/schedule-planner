@@ -434,7 +434,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-15 · 106. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-15 · 107. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -4720,6 +4720,21 @@ function pubCfg(){
   };
 }
 const tagC0=e=>e.kind==='uni'?'t-uni':e.kind==='orch'?'t-orch':'t-'+(EVT[e.type]?e.type:'rehearsal');
+/* The published list shows one line per part and kind of work on a day: pieces of the same part that touch or overlap (including halves of different doubles) read as one long rehearsal, and separate stretches of the same part share one line. */
+function pubGroupDay(evs){
+  const gs=[];
+  evs.slice().sort((a,b)=>(a.time||'').localeCompare(b.time||'')).forEach(e=>{
+    const g=e.time&&gs.find(x=>x.time&&x.kind===e.kind&&x.title===e.title&&(x.loc||'')===(e.loc||'')&&x.type===e.type);
+    if(!g){gs.push({...e,ids:[e.id],who:[...e.who],ranges:e.time?[[toMin(e.time),toMin(e.time)+e.len]]:[],parts:[e]});return}
+    g.ids.push(e.id);g.parts.push(e);g.who=[...new Set([...g.who,...e.who])];
+    const s0=toMin(e.time),e0=s0+e.len,r=g.ranges;let hit=r.find(x=>s0<=x[1]&&e0>=x[0]);
+    if(hit){hit[0]=Math.min(hit[0],s0);hit[1]=Math.max(hit[1],e0)}else r.push([s0,e0]);
+    r.sort((x,y)=>x[0]-y[0]);
+    for(let i=1;i<r.length;i++)if(r[i][0]<=r[i-1][1]){r[i-1][1]=Math.max(r[i-1][1],r[i][1]);r.splice(i,1);i--}
+    g.time=fmtT(r[0][0]);g.len=r[0][1]-r[0][0];
+  });
+  return gs;
+}
 function tabCalendar(){
   const L=pubLayers(),mg=canManage()||orchManage(),pub=S.plan.pub||{};
   const nothing=!pub.cast&&!pub.orch;
@@ -4731,7 +4746,7 @@ function tabCalendar(){
     const parts=q&&q.parts&&q.parts.length?q.parts.map(x=>`<div class="small" dir="auto"><b>${esc(x.t)}</b>${x.inst.length?` · Instructor: ${esc(x.inst.join(', '))}`:''}${x.roles.map(r=>`<div style="margin-left:12px"><span class="${r.sup?'muted':''}">${esc(r.r)}${r.sup?' <i>(supporting)</i>':''}</span>${r.p.length?': '+esc(r.p.join(', ')):' <span class="muted">· not assigned</span>'}</div>`).join('')}</div>`).join(''):'';
     const names=[...new Set(e.who)].map(pname).filter(Boolean).sort((a,b)=>a.localeCompare(b));
     return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?'<div class="small"><b>★ You are required</b></div>':''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span></div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${esc(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${esc(names.join(', '))}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
-  const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${byDate[d].sort((a,b)=>(a.time||'').localeCompare(b.time||'')).map(e=>{const open=!!(ui.pubOpen&&ui.pubOpen[e.id]);return `<div class="small" style="padding:3px 0;${e.who.includes(ui.me)?'font-weight:600':''}"><button type="button" class="linkish" data-act="o-pub-open" data-id="${esc(e.id)}" aria-expanded="${open}" style="all:unset;cursor:pointer;display:block;width:100%" title="${open?'Hide the details':'Show who is required, the notes and more'}"><span aria-hidden="true">${open?'▾':'▸'}</span> <span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${esc(e.time||'All day')}${e.time?'–'+esc(fmtT(toMin(e.time)+e.len)):''} · <span dir="auto">${esc(e.title)}</span>${e.who.includes(ui.me)?' · <b>★ you are needed</b>':''}</button>${open?detail(e):''}</div>`}).join('')}</div>`).join('');
+  const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${pubGroupDay(byDate[d]).map(e=>{const open=!!(ui.pubOpen&&ui.pubOpen[e.id]);return `<div class="small" style="padding:3px 0;${e.who.includes(ui.me)?'font-weight:600':''}"><button type="button" class="linkish" data-act="o-pub-open" data-id="${esc(e.id)}" aria-expanded="${open}" style="all:unset;cursor:pointer;display:block;width:100%" title="${open?'Hide the details':'Show who is required, the notes and more'}"><span aria-hidden="true">${open?'▾':'▸'}</span> <span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${e.ranges&&e.ranges.length?esc(e.ranges.map(r=>fmtT(r[0])+'–'+fmtT(r[1])).join(', ')):'All day'} · <span dir="auto">${esc(e.title)}</span>${e.who.includes(ui.me)?' · <b>★ you are needed</b>':''}</button>${open?detail({...e.parts[0],who:e.who}):''}</div>`}).join('')}</div>`).join('');
   const lay=(k,t)=>`<label class="pick"><input type="checkbox" data-o="layer" data-k="${k}" ${L[k]?'checked':''}><span>${t}</span></label>`;
   return `<div class="card"><div class="row between"><div><h2>Calendar</h2><p class="muted small">The latest published schedule of the production. Choose which schedules to show.</p></div>
     <div class="row">${isProducer()?`<button class="btn pri" data-act="o-publish" data-sp="cast">Publish cast schedule</button>`:''}${orchProducer()?`<button class="btn pri" data-act="o-publish" data-sp="orch">Publish orchestra schedule</button>`:''}</div></div>
