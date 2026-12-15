@@ -432,7 +432,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-14 · 104. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-15 · 105. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1984,7 +1984,7 @@ function currentView(){
   if(ui.view==='producer'&&!menu().includes(ui.tab))ui.tab='calendar';
   if(ui.view==='signup'&&!(ui.editPerson&&canEditPerson(S.people[ui.editPerson])))ui.view='avail';
   if(ui.view==='signup')return viewSignup();
-  return ui.view==='people'?viewPeople():ui.view==='producer'?viewProducer():viewAvail();
+  return peopleBanner()+(ui.view==='people'?viewPeople():ui.view==='producer'?viewProducer():viewAvail());
 }
 let rendering=false;
 function render(){
@@ -2005,6 +2005,52 @@ function renderNow(){
   const wb=document.querySelector('.wk-body');if(wb)wb.scrollTop=ui.wkScroll;
 }
 
+/* ---------- banner for producers: people have changed ---------- */
+/* What each producer last confirmed is kept in their own person record, per production, so the banner follows them from one device to another. It shows who signed up, left, changed positions or changed availability since then. */
+const _hash=t=>{let h=0;for(let i=0;i<t.length;i++)h=(Math.imul(h,31)+t.charCodeAt(i))|0;return (h>>>0).toString(36)};
+function peopleSnapshot(){
+  const o={};
+  members().forEach(p=>{o[p.id]={n:p.name||'',p:posOf(p).slice().sort(),l:_hash(JSON.stringify(p.limits||p.avail||[]))}});
+  return o;
+}
+function peopleChanges(){
+  const m=me(),base=m&&m.seen&&m.seen[ui.prod];if(!base)return null;
+  const now=peopleSnapshot(),out=[];
+  Object.keys(now).forEach(id=>{
+    if(id===m.id)return;
+    const a=base[id],b=now[id];
+    if(!a){out.push({k:'new',id,t:`<b>${esc(b.n)}</b> signed up${b.p.length?' as '+esc(b.p.slice(0,4).join(', '))+(b.p.length>4?' …':''):''}`});return}
+    const add=b.p.filter(x=>!a.p.includes(x)),del=a.p.filter(x=>!b.p.includes(x));
+    if(add.length||del.length)out.push({k:'roles',id,t:`<b>${esc(b.n)}</b> changed positions${add.length?': added '+esc(add.slice(0,4).join(', ')):''}${del.length?(add.length?'; ':': ')+'removed '+esc(del.slice(0,4).join(', ')):''}`});
+    if(a.l!==b.l)out.push({k:'avail',id,t:`<b>${esc(b.n)}</b> changed availability`});
+    if(a.n!==b.n)out.push({k:'name',id,t:`<b>${esc(a.n)}</b> is now called <b>${esc(b.n)}</b>`});
+  });
+  Object.keys(base).forEach(id=>{if(id!==m.id&&!now[id])out.push({k:'left',id,t:`<b>${esc(base[id].n)}</b> is no longer in the production`})});
+  return out;
+}
+async function peopleSeen(){
+  const m=me();if(!m||!ui.prod)return;
+  const q=clone(m);q.seen=q.seen||{};q.seen[ui.prod]=peopleSnapshot();
+  await savePerson(q);
+}
+function peopleBanner(){
+  if(!isProducer())return '';
+  const m=me();
+  if(!(m.seen&&m.seen[ui.prod])){
+    /* the first time a producer opens the production: what is there now is the starting point, no banner */
+    ui._seenInit=ui._seenInit||{};
+    if(!ui._seenInit[ui.prod]){ui._seenInit[ui.prod]=true;setTimeout(()=>{peopleSeen().then(render)},0)}
+    return '';
+  }
+  const ch=peopleChanges();if(!ch||!ch.length)return '';
+  const planned=S.plan&&S.plan.events&&S.plan.events.some(e=>e.sug);
+  const nNew=ch.filter(c=>c.k==='new').length;
+  const head=ch.length===1?'1 change in people':ch.length+' changes in people';
+  return `<div class="note warn" role="status" id="peopleBanner" style="margin-bottom:12px"><div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;align-items:flex-start"><div style="min-width:0;flex:1 1 320px"><b>${head} since you last confirmed</b>${nNew?` · ${nNew} new sign-up${nNew===1?'':'s'}`:''}
+    <ul style="margin:6px 0 0;padding-left:18px">${ch.slice(0,6).map(c=>`<li>${c.t}</li>`).join('')}${ch.length>6?`<li class="muted">and ${ch.length-6} more</li>`:''}</ul>
+    ${planned?'<div class="small" style="margin-top:6px">The suggested plan was made before these changes. Press <b>Suggest a plan</b> again to take them into account.</div>':''}</div>
+    <div class="row" style="gap:8px;flex:0 0 auto"><button class="btn sm" data-act="ppl-review">Review in People</button><button class="btn sm pri" data-act="ppl-seen">Got it</button></div></div></div>`;
+}
 /* ---------- log in, sign up, productions ---------- */
 const RESTRICTED=n=>isProd(n);
 /* a producer gives the Producer role; so does someone who signed up as a producer, and anyone when the production has none yet */
@@ -5050,6 +5096,8 @@ document.addEventListener('click',e=>{
     case 'tbd-rm':{const dr=ui.evDraft;if(!dr)break;dr.people=(dr.people||[]).filter(x=>x!==d.id);tbdRefresh();break}
     case 'ask-del':readLimForm();ui.confirm=d.id;render();break;
     case 'no-confirm':ui.confirm=null;render();break;
+    case 'ppl-review':ui.view='people';render();break;
+    case 'ppl-seen':peopleSeen().then(render);break;
     case 'hist-no':ui.histConfirm=null;ui.histOpen=true;render();break;
     case 'hist-restore':{if(!isProducer())break;const h=(S.plan.hist||[]).find(x=>x.id===d.id);if(!h)break;ui.histOpen=true;
       if(ui.histConfirm!==d.id){ui.histConfirm=d.id;render();break}
