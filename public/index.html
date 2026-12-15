@@ -374,6 +374,8 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 .evgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start}
 .evgrid>.evone{grid-column:1/-1}
 .evgrid>.evpair{display:contents}
+.evgrid>.evlanes{grid-column:1/-1;display:grid;gap:8px;align-items:start}
+.evlane{display:grid;gap:8px;min-width:0;align-content:start}
 .evgrid .evsub{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--soft)}
 .evgrid .evone .evsub{border:0;border-top:0;background:transparent;padding:0}
 .ev2{display:block!important;padding:8px 10px!important}
@@ -432,7 +434,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-15 · 105. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-15 · 106. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2540,16 +2542,21 @@ let PLANNING=false,SKIP_IMPROVE=false;
 /* the same part and kind of work rehearsed back to back on one day is one long rehearsal, not two events */
 function mergeSameParts(){
   const key=e=>[(resolveIds(e)||[]).slice().sort().join('|'),e.work||'',(e.loc||'').toLowerCase(),e.type].join('#');
-  const ok=e=>e.type==='rehearsal'&&e.sug&&!e.frz&&!e.hand&&!e.auto&&!e.dbl&&e.time&&e.mode==='pick';
+  const ok=e=>e.type==='rehearsal'&&e.sug&&!e.frz&&!e.hand&&!e.auto&&e.time&&e.mode==='pick';
   const byDay={};S.plan.events.filter(ok).forEach(e=>(byDay[e.date]=byDay[e.date]||[]).push(e));
-  const gone=new Set();
+  const gone=new Set(),touched=new Set();
   Object.values(byDay).forEach(ev=>{
     ev.sort((x,y)=>toMin(x.time)-toMin(y.time));
     for(let i=0;i<ev.length;i++){const x=ev[i];if(gone.has(x.id))continue;
       for(let j=i+1;j<ev.length;j++){const y=ev[j];if(gone.has(y.id)||key(x)!==key(y))continue;
-        if(toMin(x.time)+evLen(x)===toMin(y.time)){x.len=evLen(x)+evLen(y);gone.add(y.id);j=i}}}
+        if(toMin(x.time)+evLen(x)!==toMin(y.time))continue;
+        /* the part runs on through the slot of y: whatever was beside y is now beside the longer rehearsal, in the same double group */
+        if(y.dbl){const k=x.dbl||y.dbl;S.plan.events.forEach(m=>{if(m!==y&&m.dbl===y.dbl)m.dbl=k});x.dbl=k;touched.add(k)}
+        else if(x.dbl)touched.add(x.dbl);
+        x.len=evLen(x)+evLen(y);gone.add(y.id);j=i}}
   });
   if(gone.size)S.plan.events=S.plan.events.filter(e=>!gone.has(e.id));
+  touched.forEach(k=>{const g=S.plan.events.filter(e=>e.dbl===k);if(g.length<2)g.forEach(e=>{delete e.dbl;delete e.dblAuto})});
 }
 /* Before the plan is shown, and after the greedy placement: a rehearsal placed where required people are away is traded with another planned rehearsal,
    moved to a day with room, or made simultaneous with a rehearsal on a day where those people are free, whenever that lowers the share of missing people overall
@@ -2567,7 +2574,7 @@ function improveBySwaps(runD,dates){
   const clash=e=>{const me=people(e);return S.plan.events.some(x=>x!==e&&x.type==='rehearsal'&&!x.auto&&x.date===e.date&&x.time&&x.mode!=='full'&&ovl(e,x)&&(hardShare(e,x)||((x.loc||'')===(e.loc||'')&&!slotDoubles(e))))};
   const dayUnits=d=>{const ev=S.plan.events.filter(e=>e.date===d&&e.type==='rehearsal'&&e.time&&!e.auto&&e.mode!=='full').sort((x,y)=>toMin(x.time)-toMin(y.time)||(x.id<y.id?-1:1)),us=[];
     ev.forEach(e=>{const u=e.dbl&&us.find(q=>q.dbl===e.dbl);if(u){u.evs.push(e);u.len=Math.max(u.len,evLen(e))}else us.push({dbl:e.dbl||'',evs:[e],len:evLen(e)})});return us};
-  const dayOk=d=>dayUnits(d).every(u=>u.evs.every(elig));
+  const dayOk=d=>dayUnits(d).every(u=>u.evs.every(elig)&&u.evs.every(e=>e.time===u.evs[0].time)); /* a day with a part running through other parts' slots is left as it is */
   const used=d=>dayUnits(d).reduce((q,u)=>q+u.len,0);
   const retime=d=>{const us=dayUnits(d);let t=Math.min(start0,...us.flatMap(u=>u.evs.map(e=>toMin(e.time))));us.forEach(u=>{u.evs.forEach(e=>{e.time=fmtT(t)});t+=u.len});return t-start0<=L};
   const snap=ds=>S.plan.events.filter(e=>ds.includes(e.date)).map(e=>[e,e.date,e.time,e.dbl,e.dblAuto]);
@@ -3325,9 +3332,9 @@ function evRowHTML(e,prod,sub){
   const ins=ins0+adn;
   const byPart=e.actrun||(e.type==='rehearsal'&&e.mode!=='full');
   const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}`:`<b>${EVT[e.type].name}</b>`;
-  const ms0=missOf(e),hz=evHeat(e),chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${hz}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${partCount(e).out?partCount(e).out+' of '+partCount(e).all+' participants unavailable':(cf.some(x=>x.id===e.ad)&&!eventInstructors(e).some(x=>cf.some(c=>c.id===x.p.id))?'assistant director unavailable':'instructor unavailable')}</span>`:''}${evBadges(e)}${(!sub||sub==='seq')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
+  const ms0=missOf(e),hz=evHeat(e),chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${hz}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${partCount(e).out?partCount(e).out+' of '+partCount(e).all+' participants unavailable':(cf.some(x=>x.id===e.ad)&&!eventInstructors(e).some(x=>cf.some(c=>c.id===x.p.id))?'assistant director unavailable':'instructor unavailable')}</span>`:''}${evBadges(e)}${(!sub||sub==='seq'||sub==='lane')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
   const sec=`${sub||byPart?`<div class="small muted" dir="auto">${[byPart&&!sub?(e.actrun?'Run':'Rehearsal'):'',e.loc?esc(e.loc):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${ins}</div>`}`;
-  const btns=can?`<div class="evtools"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}" title="Edit this event" aria-label="Edit">${sub===true?'✎':'✎ Edit'}</button>${(prod||cosOwns(e))&&e.type==='rehearsal'&&!e.auto&&(e.sug||e.frz)?`<button class="btn sm" data-act="freeze-ev" data-id="${e.id}" title="${e.frz?'Unfreeze: make it a suggestion again, the next plan may move it':'Freeze: the next plan keeps this event as it is and works around it'}" aria-label="${e.frz?'Unfreeze':'Freeze'}">${e.frz?'Unfreeze':'❄'}</button>`:''}${(prod||cosOwns(e))?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}" title="Delete this event" aria-label="Delete">🗑</button>`):''}</div>`:'';
+  const btns=can?`<div class="evtools"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}" title="Edit this event" aria-label="Edit">${sub===true||sub==='lane'?'✎':'✎ Edit'}</button>${(prod||cosOwns(e))&&e.type==='rehearsal'&&!e.auto&&(e.sug||e.frz)?`<button class="btn sm" data-act="freeze-ev" data-id="${e.id}" title="${e.frz?'Unfreeze: make it a suggestion again, the next plan may move it':'Freeze: the next plan keeps this event as it is and works around it'}" aria-label="${e.frz?'Unfreeze':'Freeze'}">${e.frz?'Unfreeze':'❄'}</button>`:''}${(prod||cosOwns(e))?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}" title="Delete this event" aria-label="Delete">🗑</button>`):''}</div>`:'';
   const gc=`<a href="${esc(gcalLink(e))}" target="_blank" rel="noopener" title="Add to Google Calendar">＋ Google Calendar</a>`;
   return `<div class="${sub?'evsub':'evrow'} ev2 ${cf.length?'bad h'+hz:''} ${fo?'focus':''}" data-ev="${e.id}"><div class="evtop"><div class="evhead">${head}${chips}</div>${btns}</div><div style="min-width:0">
       ${sec.replace(/^(<div[^>]*>)([\s\S]*)<\/div>$/,(m,o,c)=>o+c+(c.trim()?' · ':'')+gc+'</div>')}
@@ -3361,7 +3368,10 @@ function evRowsHTML(evs,prod,fixed){
     const st=Math.min(...rh.map(x=>toMin(x.time)),...fixed.map(x=>x.a)),en=Math.max(...rh.map(x=>toMin(x.time)+evLen(x)),...fixed.map(x=>x.b)),bad=rh.some(x=>eventConflicts(x).length);
     out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} part${rh.length===1?'':'s'}</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${prod?shW:''}<div class="evgrid">${(()=>{const seen=new Set(),sl=[];rh.forEach(x=>{if(seen.has(x.id))return;const g=x.dbl?rh.filter(y=>y.dbl===x.dbl):[x];g.forEach(y=>seen.add(y.id));sl.push(g)});
       /* parts worked on at the same time sit side by side; a part on its own is as wide as the two together */
-      return sl.map(g=>g.length>1?`<div class="evpair">${g.map(y=>`<div class="evcell">${evRowHTML(y,prod,true)}</div>`).join('')}</div>`:`<div class="evone">${evRowHTML(g[0],prod,'seq')}</div>`).join('')})()}</div></div>`);
+      return sl.map(g=>{if(g.length<2)return `<div class="evone">${evRowHTML(g[0],prod,'seq')}</div>`;
+        /* a part that runs through several slots of other parts stays one event in its own column; the others follow one another in the next column */
+        const lanes=[];g.slice().sort((a,b)=>toMin(a.time)-toMin(b.time)).forEach(y=>{const ln=lanes.find(l=>toMin(l[l.length-1].time)+evLen(l[l.length-1])<=toMin(y.time));if(ln)ln.push(y);else lanes.push([y])});
+        return `<div class="evlanes" style="grid-template-columns:repeat(${lanes.length},minmax(0,1fr))">${lanes.map(l=>`<div class="evlane">${l.map(y=>`<div class="evcell">${evRowHTML(y,prod,'lane')}</div>`).join('')}</div>`).join('')}</div>`}).join('')})()}</div></div>`);
   }
   evs.forEach(e=>{
     if(done.has(e.id))return;
@@ -3475,6 +3485,7 @@ function sharedNeed(a,b){
   const ia=snInfo(a),ib=snInfo(b),A=new Set(ia.ps),ids=ib.ps.filter(i=>A.has(i));
   if(!ids.length)return {hard:[],soft:[]};
   if(!a.time||!b.time)return {hard:ids,soft:[]};
+  if(toMin(a.time)>=toMin(b.time)+evLen(b)||toMin(b.time)>=toMin(a.time)+evLen(a))return {hard:[],soft:[]}; /* one after the other: nobody is in two places */
   const ta=ia.tm||(ia.tm=evTierMap(a)),tb=ib.tm||(ib.tm=evTierMap(b)),la=evLen(a),lb=evLen(b),sa=toMin(a.time),sb=toMin(b.time),union=Math.max(sa+la,sb+lb)-Math.min(sa,sb);
   const w=t=>t==='inst'?1:tierW(t||'core'),hard=[],soft=[];
   ids.forEach(i=>{const na=w(ta[i])*la,nb=w(tb[i])*lb;if((w(ta[i])<1||w(tb[i])<1)&&na+nb<=union+1e-9)soft.push({id:i,na,nb});else hard.push(i)});
