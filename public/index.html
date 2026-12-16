@@ -434,7 +434,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-16 · 109. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-16 · 110. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -4305,9 +4305,14 @@ function suggestOrch0(){
   if(!dates.length){out.flags.push('No rehearsal date is left: the days, the period and the conductor’s availability leave nothing free.');o.sugg=out;return out}
   const cap=Math.max(1,Math.floor(orchLen()/orchSongMin()));
   let nR=Math.ceil(U.length/cap);
-  const rate=orchRate(),weeks=new Set(dates.map(weekOf)).size;
-  if(rate){const want=Math.max(1,Math.round(weeks*rate));
-    if(want<nR){out.flags.push(`At ${rateTxt(rate)} the period has room for ${want} rehearsal${want===1?'':'s'}, which fit ${want*cap} of the ${U.length} song rehearsals the songs need. Planned ${want}; the rest is left out. Raise the rate or make the rehearsals longer to plan all of it.`);nR=want;U.length=Math.min(U.length,want*cap)}
+  let rateLimited=false;
+  /* rehearsals already on the calendar (by hand, published, unified) stay and count towards the rate */
+  const exist=[...o.events.map(e=>e.date),...S.plan.events.filter(e=>e.uni&&e.type==='rehearsal').map(e=>e.date)].filter(d=>d>=iso(new Date())&&orchDayOk(d));
+  const rate=orchRate(),weeks=new Set([...dates,...exist].map(weekOf)).size;
+  if(exist.length)out.flags.push(`${exist.length} rehearsal${exist.length===1?'':'s'} already on the calendar (by hand or published) ${exist.length===1?'is':'are'} kept and count towards the rate.`);
+  if(rate){const total=Math.max(1,Math.round(weeks*rate)),want=Math.max(0,total-exist.length);
+    if(!want){out.flags.push(`At ${rateTxt(rate)} the period has room for ${total} rehearsal${total===1?'':'s'}, and the calendar already has ${exist.length}. Nothing was added: change the rate, or delete rehearsals first.`);o.sugg=out;return out}
+    if(want<nR){out.flags.push(`At ${rateTxt(rate)} the period has room for ${want} rehearsal${want===1?'':'s'}, which fit ${want*cap} of the ${U.length} song rehearsals the songs need. Planned ${want}; the rest is left out. Raise the rate or make the rehearsals longer to plan all of it.`);rateLimited=true;nR=want;U.length=Math.min(U.length,want*cap)}
     else nR=Math.min(want,U.length)}
   if(nR>dates.length){nR=dates.length;out.flags.push(`There is room for ${nR*cap} of the ${U.length} song rehearsals. Add rehearsal days, or make the rehearsals longer.`)}
   const maxSize=Math.min(U.length,Math.max(cap,Math.ceil(U.length/nR)));
@@ -4316,7 +4321,7 @@ function suggestOrch0(){
   const uniS=ids=>{const u=new Set();ids.forEach(i=>instS.get(i).forEach(x=>u.add(x)));return u};
   const instS=new Map();U.forEach(id=>{if(!instS.has(id))instS.set(id,new Set(inst(id)))});
   const clashMemo=new Map(),clashN=g=>{if(!multiPlayers().length)return 0;const k=g.join('|');let v=clashMemo.get(k);if(v==null){v=instClash(g.map(id=>instS.get(id))).length;clashMemo.set(k,v)}return v};
-  const gcost=(a,b)=>{const g=U.slice(a,b);if(new Set(g).size<g.length)return 1e6;const un=uniS(g);let c=0;g.forEach(id=>{c+=un.size-instS.get(id).size});const ideal=U.length/nR;return c+0.2*Math.pow(g.length-ideal,2)+4*clashN(g)};
+  const gcost=(a,b)=>{const g=U.slice(a,b);if(new Set(g).size<g.length)return 1e6;const un=uniS(g);let c=0;g.forEach(id=>{c+=un.size-instS.get(id).size});const ideal=U.length/nR;return c+0.2*Math.pow(g.length-ideal,2)+12*clashN(g)};
   const N=U.length,dp=Array.from({length:nR+1},()=>Array(N+1).fill(Infinity)),bk=Array.from({length:nR+1},()=>Array(N+1).fill(0));
   dp[0][0]=0;
   for(let k=1;k<=nR;k++)for(let j=k;j<=N;j++)for(let i=Math.max(k-1,j-maxSize);i<j;i++){const v=dp[k-1][i]+gcost(i,j);if(v<dp[k][j]){dp[k][j]=v;bk[k][j]=i}}
@@ -4325,7 +4330,7 @@ function suggestOrch0(){
   else{for(let i=0;i<N;i+=cap)groups.push(U.slice(i,i+cap))}
   /* players with two instruments: trade songs between rehearsals while that leaves fewer of them carrying two (the script order is kept as far as possible) */
   if(multiPlayers().length&&groups.some(g=>clashN(g)>0)){
-    const gc=g=>{const un=uniS(g);let c=4*clashN(g);g.forEach(id=>{c+=un.size-instS.get(id).size});return c};
+    const gc=g=>{const un=uniS(g);let c=12*clashN(g);g.forEach(id=>{c+=un.size-instS.get(id).size});return c};
     const ord=id=>order.get(id)||0;
     for(let pass=0;pass<4;pass++){let ch=false;
       for(let a=0;a<groups.length;a++)for(let b=a+1;b<groups.length;b++)for(let i=0;i<groups[a].length;i++)for(let j=0;j<groups[b].length;j++){
@@ -4333,14 +4338,19 @@ function suggestOrch0(){
         const A=groups[a].slice(),B=groups[b].slice();A[i]=y;B[j]=x;
         const before=gc(groups[a])+gc(groups[b]),after=gc(A)+gc(B)+0.15*(Math.abs(ord(x)-ord(y)));
         if(after<before-1e-9){groups[a]=A;groups[b]=B;ch=true}}
+      /* or move a song to a rehearsal that has room for it */
+      for(let a=0;a<groups.length;a++)for(let b=0;b<groups.length;b++){if(a===b)continue;
+        for(let i=0;i<groups[a].length&&groups[a].length>1;i++){const x=groups[a][i];if(groups[b].length>=maxSize||groups[b].includes(x))continue;
+          const A=groups[a].filter((_,k)=>k!==i),B=groups[b].concat(x);
+          if(gc(A)+gc(B)+0.15*Math.abs(ord(x)-ord(groups[b][0]))<gc(groups[a])+gc(groups[b])-1e-9){groups[a]=A;groups[b]=B;ch=true;break}}}
       if(!ch)break}
     groups.sort((p,q)=>p.reduce((t,id)=>t+ord(id),0)/p.length-q.reduce((t,id)=>t+ord(id),0)/q.length);
   }
   /* give the groups dates: fewest missing players, spread across the period, near the script order */
   const D=dates.length,G=groups.length,used=new Set(),assign=[];
   const target=i=>G<=1?Math.floor((D-1)/2):Math.round(i*(D-1)/(G-1));
-  const gapW=rate&&rate<1?Math.max(2,Math.round(1/rate)):0; /* with less than one a week, rehearsals keep that many weeks apart */
-  const cost=(i,j,asg)=>{let c=10*groupMiss(groups[i],dates[j])+(groupDead(groups[i],dates[j])?1e5:0)+0.4*Math.abs(j-target(i));asg.forEach((jj,ii)=>{if(ii<i&&jj>j)c+=0.8;if(ii>i&&jj<j)c+=0.8;if(rate&&rate<=1&&ii!==i&&jj>=0&&weekOf(dates[jj])===weekOf(dates[j]))c+=15;if(gapW&&ii!==i&&jj>=0&&Math.abs(Math.round((parseISO(dates[jj])-parseISO(dates[j]))/6048e5))<gapW)c+=60});return c};
+  const gapW=rate&&rate<1?Math.max(2,Math.round(1/rate)):0,exW=exist.map(weekOf); /* with less than one a week, rehearsals keep that many weeks apart */
+  const cost=(i,j,asg)=>{let c=10*groupMiss(groups[i],dates[j])+(gapW?500*exW.filter(w=>Math.abs(Math.round((parseISO(w)-parseISO(weekOf(dates[j])))/6048e5))<gapW).length:0)+(groupDead(groups[i],dates[j])?1e5:0)+0.4*Math.abs(j-target(i));asg.forEach((jj,ii)=>{if(ii<i&&jj>j)c+=0.8;if(ii>i&&jj<j)c+=0.8;if(rate&&rate<=1&&ii!==i&&jj>=0&&weekOf(dates[jj])===weekOf(dates[j]))c+=15;if(gapW&&ii!==i&&jj>=0&&Math.abs(Math.round((parseISO(weekOf(dates[jj]))-parseISO(weekOf(dates[j])))/6048e5))<gapW)c+=500});return c};
   for(let i=0;i<G;i++){let bj=-1,bc=Infinity;for(let j=0;j<D;j++){if(used.has(j))continue;const c=cost(i,j,assign);if(c<bc){bc=c;bj=j}}assign[i]=bj;used.add(bj)}
   for(let pass=0;pass<3;pass++){let ch=false;for(let a=0;a<G;a++)for(let b=a+1;b<G;b++){
     const cur=cost(a,assign[a],assign)+cost(b,assign[b],assign),t=assign.slice();t[a]=assign[b];t[b]=assign[a];
@@ -4352,7 +4362,7 @@ function suggestOrch0(){
     out.events.push({id:uid('o'),date,time:orchStart(),songs:[...new Set(songsOrd)],auto:true,sug:true});
   });
   out.events.sort((a,b)=>a.date.localeCompare(b.date));
-  out.events.forEach(e=>{const k=instClash(evInstSets(e));if(k.length)out.flags.push(`${fmtDate(e.date,{weekday:'short',day:'numeric',month:'short'})}: ${k.map(x=>x.p.name+' would need '+x.ins.join(' and ')).join('; ')}. Rehearse these songs apart if you can.`)});
+  out.events.forEach(e=>{const k=instClash(evInstSets(e));if(k.length)out.flags.push(`${fmtDate(e.date,{weekday:'short',day:'numeric',month:'short'})}: ${k.map(x=>x.p.name+' needs '+x.ins.join(' and ')).join('; ')}. They share a rehearsal because ${rateLimited?'the rehearsal rate leaves too few rehearsals to keep them apart':'there are not enough free rehearsal days to keep them apart'}.`)});
   out.events.forEach(e=>{const c=orchConflicts(e);if(c.length)out.flags.push(`${fmtDate(e.date,{weekday:'short',day:'numeric',month:'short'})}: ${c.length} unavailable (${c.map(p=>p.name).join(', ')}).`)});
   out.events.forEach(e=>o.events.push(e));o.sugg={flags:out.flags,at:out.at};return out;
 }
@@ -4711,7 +4721,7 @@ function orchConfHTML(ev){
   const c=absentOn(ids,ev.date,ev.time,orchEvLen(ev));
   let h=!ids.length?'<p class="small muted">Availability is checked once players have joined.</p>':c.length?`<div class="note warn small"><b>${c.length} of ${ids.length} unavailable:</b> ${nm(c)}</div>`:'';
   if(ev.uni&&ui.oev&&!ui.oev.uniEv){try{const cc=eventParticipants({date:ev.date,time:ev.time,len:ev.len,mode:ev.songs.length?'pick':'full',ids:ev.songs,uni:true,inst:ev.inst});const cf=absentOn(cc,ev.date,ev.time,orchEvLen(ev));if(cc.length&&cf.length)h=`<div class="note warn small"><b>Cast and orchestra: ${cf.length} of ${cc.length} unavailable:</b> ${nm(cf)}</div>`}catch(e){}}
-  try{if(!ev.uni){const k=instClash(evInstSets(ev));if(k.length)h+=`<div class="note warn small"><b>Two instruments for one player:</b> ${clashTxt(k)}. A player should bring one instrument to a rehearsal: split these songs, or take an instrument out of the list.</div>`}}catch(e){}
+  try{if(!ev.uni){const k=instClash(evInstSets(ev));if(k.length)h+=`<div class="note warn small"><b>Two instruments for one player:</b> ${clashTxt(k)}.</div>`}}catch(e){}
   if(ev.date&&!orchDayOk(ev.date))h+='<div class="note warn small">This day is not in a rehearsal period of the orchestra. The planner only suggests rehearsals in the rehearsal and run periods.</div>';
   return h+moveImpactHTML(ev,'orch');
 }
