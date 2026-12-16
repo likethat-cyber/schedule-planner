@@ -434,7 +434,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-16 · 108. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-16 · 109. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -4255,8 +4255,9 @@ function groupMiss(songIds,date){
 }
 const groupDead=(ids,date)=>{groupMiss(ids,date);return groupMiss.dead};
 /* players who play more than one instrument: a rehearsal should ask each of them for one instrument only (nobody carries two to the same rehearsal) */
-let _mpSig='',_mp=[];
+let _mpSig='',_mp=[],_mpFix=false;
 function multiPlayers(){
+  if(_mpFix)return _mp; /* while the planner runs the people do not change */
   const L=instList(),sig=L.join('|')+'#'+members().map(p=>p.id+':'+posOf(p).join(',')).join(';');
   if(sig===_mpSig)return _mp;
   const by=new Map();L.forEach(i=>peopleFor(i).forEach(p=>{const m=by.get(p.id)||{p,ins:[]};m.ins.push(i);by.set(p.id,m)}));
@@ -4287,6 +4288,10 @@ function orchRetime(oldS,oldL){
 }
 const rateTxt=r=>r>=2?r+' a week':r===1?'one a week':'one every '+Math.round(1/r)+' weeks';
 function suggestOrch(){
+  _mpSig='';multiPlayers();_mpFix=true;
+  try{return suggestOrch0()}finally{_mpFix=false}
+}
+function suggestOrch0(){
   const o=S.plan.orch,fr=S.plan.frame,out={events:[],flags:[],at:new Date().toISOString()};
   o.events=o.events.filter(e=>!e.sug); /* a new suggestion replaces the previous one */
   if(!fr.first||!fr.last){out.flags.push('Set the first rehearsal and the last performance in the Production Setting first.');o.sugg=out;return out}
@@ -4302,15 +4307,16 @@ function suggestOrch(){
   let nR=Math.ceil(U.length/cap);
   const rate=orchRate(),weeks=new Set(dates.map(weekOf)).size;
   if(rate){const want=Math.max(1,Math.round(weeks*rate));
-    if(want<nR)out.flags.push(`At ${rateTxt(rate)} the period has room for ${want} rehearsal${want===1?'':'s'}, but the songs need ${nR}. Planned ${nR}: raise the rate or make the rehearsals longer.`);
+    if(want<nR){out.flags.push(`At ${rateTxt(rate)} the period has room for ${want} rehearsal${want===1?'':'s'}, which fit ${want*cap} of the ${U.length} song rehearsals the songs need. Planned ${want}; the rest is left out. Raise the rate or make the rehearsals longer to plan all of it.`);nR=want;U.length=Math.min(U.length,want*cap)}
     else nR=Math.min(want,U.length)}
   if(nR>dates.length){nR=dates.length;out.flags.push(`There is room for ${nR*cap} of the ${U.length} song rehearsals. Add rehearsal days, or make the rehearsals longer.`)}
   const maxSize=Math.min(U.length,Math.max(cap,Math.ceil(U.length/nR)));
   /* group the songs in script order; songs that need the same instruments go together */
   const inst=id=>songInst(id),uni=ids=>{const u=new Set();ids.forEach(i=>inst(i).forEach(x=>u.add(x)));return u};
+  const uniS=ids=>{const u=new Set();ids.forEach(i=>instS.get(i).forEach(x=>u.add(x)));return u};
   const instS=new Map();U.forEach(id=>{if(!instS.has(id))instS.set(id,new Set(inst(id)))});
-  const clashN=g=>multiPlayers().length?instClash(g.map(id=>instS.get(id))).length:0;
-  const gcost=(a,b)=>{const g=U.slice(a,b);if(new Set(g).size<g.length)return 1e6;const un=uni(g);let c=0;g.forEach(id=>{c+=un.size-inst(id).length});const ideal=U.length/nR;return c+0.2*Math.pow(g.length-ideal,2)+4*clashN(g)};
+  const clashMemo=new Map(),clashN=g=>{if(!multiPlayers().length)return 0;const k=g.join('|');let v=clashMemo.get(k);if(v==null){v=instClash(g.map(id=>instS.get(id))).length;clashMemo.set(k,v)}return v};
+  const gcost=(a,b)=>{const g=U.slice(a,b);if(new Set(g).size<g.length)return 1e6;const un=uniS(g);let c=0;g.forEach(id=>{c+=un.size-instS.get(id).size});const ideal=U.length/nR;return c+0.2*Math.pow(g.length-ideal,2)+4*clashN(g)};
   const N=U.length,dp=Array.from({length:nR+1},()=>Array(N+1).fill(Infinity)),bk=Array.from({length:nR+1},()=>Array(N+1).fill(0));
   dp[0][0]=0;
   for(let k=1;k<=nR;k++)for(let j=k;j<=N;j++)for(let i=Math.max(k-1,j-maxSize);i<j;i++){const v=dp[k-1][i]+gcost(i,j);if(v<dp[k][j]){dp[k][j]=v;bk[k][j]=i}}
@@ -4319,7 +4325,7 @@ function suggestOrch(){
   else{for(let i=0;i<N;i+=cap)groups.push(U.slice(i,i+cap))}
   /* players with two instruments: trade songs between rehearsals while that leaves fewer of them carrying two (the script order is kept as far as possible) */
   if(multiPlayers().length&&groups.some(g=>clashN(g)>0)){
-    const gc=g=>{const un=uni(g);let c=4*clashN(g);g.forEach(id=>{c+=un.size-inst(id).length});return c};
+    const gc=g=>{const un=uniS(g);let c=4*clashN(g);g.forEach(id=>{c+=un.size-instS.get(id).size});return c};
     const ord=id=>order.get(id)||0;
     for(let pass=0;pass<4;pass++){let ch=false;
       for(let a=0;a<groups.length;a++)for(let b=a+1;b<groups.length;b++)for(let i=0;i<groups[a].length;i++)for(let j=0;j<groups[b].length;j++){
@@ -4333,7 +4339,8 @@ function suggestOrch(){
   /* give the groups dates: fewest missing players, spread across the period, near the script order */
   const D=dates.length,G=groups.length,used=new Set(),assign=[];
   const target=i=>G<=1?Math.floor((D-1)/2):Math.round(i*(D-1)/(G-1));
-  const cost=(i,j,asg)=>{let c=10*groupMiss(groups[i],dates[j])+(groupDead(groups[i],dates[j])?1e5:0)+0.4*Math.abs(j-target(i));asg.forEach((jj,ii)=>{if(ii<i&&jj>j)c+=0.8;if(ii>i&&jj<j)c+=0.8;if(rate&&rate<=1&&ii!==i&&jj>=0&&weekOf(dates[jj])===weekOf(dates[j]))c+=15});return c};
+  const gapW=rate&&rate<1?Math.max(2,Math.round(1/rate)):0; /* with less than one a week, rehearsals keep that many weeks apart */
+  const cost=(i,j,asg)=>{let c=10*groupMiss(groups[i],dates[j])+(groupDead(groups[i],dates[j])?1e5:0)+0.4*Math.abs(j-target(i));asg.forEach((jj,ii)=>{if(ii<i&&jj>j)c+=0.8;if(ii>i&&jj<j)c+=0.8;if(rate&&rate<=1&&ii!==i&&jj>=0&&weekOf(dates[jj])===weekOf(dates[j]))c+=15;if(gapW&&ii!==i&&jj>=0&&Math.abs(Math.round((parseISO(dates[jj])-parseISO(dates[j]))/6048e5))<gapW)c+=60});return c};
   for(let i=0;i<G;i++){let bj=-1,bc=Infinity;for(let j=0;j<D;j++){if(used.has(j))continue;const c=cost(i,j,assign);if(c<bc){bc=c;bj=j}}assign[i]=bj;used.add(bj)}
   for(let pass=0;pass<3;pass++){let ch=false;for(let a=0;a<G;a++)for(let b=a+1;b<G;b++){
     const cur=cost(a,assign[a],assign)+cost(b,assign[b],assign),t=assign.slice();t[a]=assign[b];t[b]=assign[a];
@@ -4624,7 +4631,8 @@ function orchRehTable(){
 function orchPlannerCard(){
   const sg0=S.plan.orch.sugg,sev=S.plan.orch.events.filter(e=>e.sug),sg=sg0||sev.length?{flags:(sg0&&sg0.flags)||[],events:sev}:null;
   return `<div class="card"><div class="row between"><div><h2>Plan the rehearsals</h2><p class="muted small">Puts the songs in the script order across the rehearsal days, so that the fewest players are missing. A rehearsal gets songs with the same instruments.</p></div>
-    <div class="row"><button class="btn pri" data-act="o-suggest">Suggest a plan</button></div></div>
+    <div class="row"><button class="btn pri" data-act="o-suggest" ${ui.orchBusy?'disabled':''}>${ui.orchBusy?'<span class="spin" aria-hidden="true"></span> Finding the best plan…':'Suggest a plan'}</button></div></div>
+    <span class="small muted" role="status">${ui.orchBusy?'Placing the songs and choosing the days, this can take a few seconds.':(ui.orchErr?`<span style="color:var(--bad,#b42318)">${esc(ui.orchErr)}</span>`:'')}</span>
     <p class="small muted">The suggestion is put in the calendar below (dashed) and in the table. Edit it there, then press Publish so it appears in the Calendar tab. Players who play several instruments are asked for one instrument per rehearsal where the songs allow it.</p>
     ${sg?sg.flags.map(f=>`<div class="note warn small">${esc(f)}</div>`).join(''):''}${orchRehTable()}</div>`;
 }
@@ -4857,7 +4865,8 @@ function tabCalendar(){
 /* ---------------- actions ---------------- */
 function orchAct(a,d){
   switch(a){
-    case 'o-suggest':if(!orchManage())return true;suggestOrch();released.add('orch');commit();return true;
+    case 'o-suggest':{if(!orchManage()||ui.orchBusy)return true;ui.orchBusy=true;ui.orchErr='';render();
+      setTimeout(()=>{try{suggestOrch();released.add('orch')}catch(err){ui.orchErr='Something went wrong while planning ('+(err&&err.message||err)+'). Nothing was changed.'}ui.orchBusy=false;commit()},40);return true}
     case 'o-inst':{if(!ui.edit.orch||!orchManage())return true;const p=S.plan.orch.parts[d.s]=S.plan.orch.parts[d.s]||{},cur=songInst(d.s),nx=instList().filter(x=>cur.includes(x)?x!==d.i:x===d.i);
       if(nx.length===instList().length)delete p.inst;else p.inst=nx;render();return true}
     case 'o-addinst':{if(!ui.edit.orch||!orchProducer())return true;const i=$('#o-newinst'),v=i?i.value.trim().replace(/\s+/g,' '):'';if(!v)return true;
