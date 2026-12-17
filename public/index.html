@@ -434,7 +434,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-16 · 110. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-17 · 111. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1017,7 +1017,7 @@ function parseMatrix(sheets,o){
       if(listCol<0&&i>tc&&/משתתפ|participants/.test(hl(i))&&!/סה"?כ|סהכ|סך|total|count/.test(hl(i)))listCol=i;
     }
     if(o&&o.list!=null)listCol=o.list;
-    const numCol=(()=>{for(let i=0;i<tc;i++)if(i!==nameCol&&body.filter(x=>/^\d+$/.test(String(x.r[i]||'').trim())).length>=3)return i;return -1})();
+    const numCol=o&&o.num!=null&&o.num!==-3?(o.num>=0?o.num:-1):(()=>{for(let i=0;i<tc;i++)if(i!==nameCol&&body.filter(x=>/^\d+$/.test(String(x.r[i]||'').trim())).length>=3)return i;return -1})();
     const picCol=(()=>{for(let i=0;i<tc;i++)if(i!==nameCol&&i!==numCol&&body.filter(x=>/^(?:תמונה|scene|picture)\b/i.test(String(x.r[i]||'').trim())).length>=2)return i;return -1})();
     const isActRow=r=>/^(?:act|מערכה)\b/i.test(String(r[nameCol]||'').trim())&&!typesOf(r[tc]).length&&!r.some((c,i)=>i>tc&&c!==undefined&&String(c).trim());
     const partRows=body.filter(x=>String(x.r[nameCol]||'').trim()&&!isActRow(x.r));
@@ -1087,6 +1087,7 @@ function parseMatrix(sheets,o){
     const groups={};
     parts.forEach(s=>s.parts.forEach(n=>{groups[n]=(groups[n]||0)+1}));
     const cands=characters.map(c=>({name:c.name,scenes:groups[c.name]||0,lines:groups[c.name]||0,strong:true}));
+    if(o&&o.num===-2)parts.forEach((x,i)=>{x.num=String(i+1)}); /* numbered here, in the order of the sheet */
     return {title:'',scenes:parts,cands,groups:{},pages:0,sections:secs,missing:[],extraSections:[],matrix:true,characters,cols:{mode:'matrix',sheet:si,hdr:hr,name:nameCol,type:tc,from:chars[0].col,to:chars[chars.length-1].col,list:listCol},
       stats:{chars:characters.length,he:characters.filter(c=>c.he).length,ens:parts.filter(s=>s.ens.length).length,maybe:parts.filter(s=>s.maybe.length).length,noType:parts.filter(s=>!s.types.length).length,noSec:parts.filter(s=>!s.sec).length}};
   }
@@ -1114,7 +1115,7 @@ function parsePartsSheets(sheets,o){
   if(o&&o.name!=null)nameCol=o.name;
   if(o&&o.list!=null)partsCol=o.list;
   const secCol=findHead(/^(?:מקטע|section)$/);
-  const numCol=tc>0&&rows.filter(r=>/^\d+(?:\.\d+)*\.?$/.test(String(r[tc-1]||'').trim())).length>=3?tc-1:-1;
+  const numCol=o&&o.num!=null&&o.num!==-3?(o.num>=0?o.num:-1):tc>0&&rows.filter(r=>/^\d+(?:\.\d+)*\.?$/.test(String(r[tc-1]||'').trim())).length>=3?tc-1:-1;
   const scenes=[],hdrOnly=new Set();
   rows.forEach((r,ri)=>{
     let ty=tc>=0?typeOf(r[tc]):'';
@@ -1181,6 +1182,7 @@ function parsePartsSheets(sheets,o){
   Object.keys(groups).forEach(k=>{canon[k]=Object.entries(groups[k].names).sort((a,b)=>b[1]-a[1]||a[0].length-b[0].length)[0][0]});
   scenes.forEach(s=>{const seen=new Set();s.parts=[];s.raw.forEach(n=>{const k=charKey(n),c=canon[k];if(!seen.has(k)){seen.add(k);s.parts.push(c)}});delete s.raw});
   const cands=Object.keys(groups).map(k=>({name:canon[k],scenes:groups[k].scenes,lines:groups[k].scenes,strong:true})).sort((a,b)=>b.scenes-a.scenes||a.name.localeCompare(b.name));
+  if(o&&o.num===-2)scenes.forEach((x,i)=>{x.num=String(i+1)});
   return {title:'',scenes,cands,groups:{},pages:0,sections:secs.map(s=>({name:s.name,cofName:s.cofName})),missing,extraSections:extra,cols:{mode:'list',sheet:si0,hdr:o&&o.hdr!=null?o.hdr:0,name:nameCol,type:tc,list:partsCol}};
 }
 
@@ -4363,7 +4365,6 @@ function suggestOrch0(){
   });
   out.events.sort((a,b)=>a.date.localeCompare(b.date));
   out.events.forEach(e=>{const k=instClash(evInstSets(e));if(k.length)out.flags.push(`${fmtDate(e.date,{weekday:'short',day:'numeric',month:'short'})}: ${k.map(x=>x.p.name+' needs '+x.ins.join(' and ')).join('; ')}. They share a rehearsal because ${rateLimited?'the rehearsal rate leaves too few rehearsals to keep them apart':'there are not enough free rehearsal days to keep them apart'}.`)});
-  out.events.forEach(e=>{const c=orchConflicts(e);if(c.length)out.flags.push(`${fmtDate(e.date,{weekday:'short',day:'numeric',month:'short'})}: ${c.length} unavailable (${c.map(p=>p.name).join(', ')}).`)});
   out.events.forEach(e=>o.events.push(e));o.sugg={flags:out.flags,at:out.at};return out;
 }
 
@@ -5064,6 +5065,7 @@ function colsCard(){
       ${sel('hdr','Row with the column titles',Array.from({length:Math.min(10,Math.max(1,sh.rows.length))},(_,i)=>`<option value="${i}" ${hdr===i?'selected':''}>Row ${i+1}</option>`).join(''),'Parts are read from the rows below it.')}
       ${sel('name','Part names',cols(o.name))}
       ${sel('type','Type (song, scene…)',cols(o.type,'No type column'),'Rows with no recognised type are read as a plain “Part”.')}
+      ${sel('num','Part number (#)',`<option value="-3" ${o.num==null||o.num===-3?'selected':''}>Find it automatically</option><option value="-2" ${o.num===-2?'selected':''}>Number the rows here (1, 2, 3…)</option><option value="-1" ${o.num===-1?'selected':''}>No numbers</option>`+Array.from({length:w},(_,i)=>opt(i,o.num)).join(''),'Take the numbers from a column of the file, or let the planner number the parts in the order of the sheet.')}
       ${sel('mode','Participants are given as',`<option value="matrix" ${o.mode==='matrix'?'selected':''}>A column for each character, marked in the part’s row</option><option value="list" ${o.mode==='list'?'selected':''}>One column listing the names, separated by commas</option>`)}
       ${o.mode==='matrix'?sel('from','First character column',cols(o.from))+sel('to','Last character column',cols(o.to)):sel('list','Participants column',cols(o.list))}
     </div>
