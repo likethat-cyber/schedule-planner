@@ -434,7 +434,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-19 · 113. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-19 · 114. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -4915,13 +4915,13 @@ function pubRel(e){
       (x.roles||[]).forEach(r=>{if((r.p||[]).some(n=>n===m.name||n===m.name+' (assistant)'))add(r.r,'p')})});
     if(q.ad===m.name)add('Assistant director','i');
   }
-  if(!out.length)add(e.kind==='cast'?'Cast':'Everyone','p');
+  if(!out.length)add('','p'); /* needed, but not in a particular role (a whole-cast event, say) */
   return out;
 }
 /* the viewer's own roles in the published schedule, for the filters of the Calendar page */
 function pubMyRoles(){
   const roles=new Set(),as=new Set();
-  pubAll().forEach(e=>pubRel(e).forEach(x=>{roles.add(x.role);as.add(x.as)}));
+  pubAll().forEach(e=>pubRel(e).forEach(x=>{if(x.role)roles.add(x.role);as.add(x.as)}));
   return {roles:[...roles].sort((a,b)=>a.localeCompare(b)),both:as.size>1};
 }
 function pubVisible(){const L=pubLayers(),fr=ui.pubRole||'',fa=ui.pubAs||'';
