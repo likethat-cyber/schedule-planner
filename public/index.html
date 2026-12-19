@@ -434,7 +434,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-19 · 117. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-19 · 118. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1888,8 +1888,9 @@ function canUsePlan(){const m=me();return !!m&&S.plan.events.some(e=>e.mode!=='f
 function menu(){
   const prod=isProducer(),staff=canManage(),out=['calendar'];
   if(prod||canUsePlan())out.push('plan');
-  if(staff)out.push('script');
-  if(prod)out.push('sections','cast');
+  out.push('script'); /* the list of parts is open to everyone; only those who can allocate time may edit it */
+  if(prod)out.push('sections');
+  out.push('cast'); /* everyone may look; only producers edit */
   if(inOrchSpace())out.push('orch');
   out.push('people','avail','role');
   return out;
@@ -2444,24 +2445,34 @@ function tabSections(){
 
 /* ---------- cast tab: the characters of the production and who plays them ---------- */
 function tabCast(){
+  const ro=!isProducer(); /* everyone may look; only producers edit */
   const roles=roleList(),open=roles.filter(r=>!peopleFor(r.name).length).length;
   const ppl=members().sort((a,b)=>a.name.localeCompare(b.name));
   const rows=roles.map(r=>{
     const who=peopleFor(r.name);
     const free=ppl.filter(p=>!posOf(p).some(x=>x.toLowerCase()===r.name.toLowerCase()));
+    if(ro)return `<tr><td style="min-width:150px" dir="auto"><b>${esc(r.name)}</b></td><td dir="auto" style="min-width:130px">${esc(r.he)||'<span class="muted">—</span>'}</td>
+      <td class="c">${r.scenes}${r.ens?`<div class="small muted">+${r.ens} as ensemble</div>`:''}</td>
+      <td style="min-width:240px"><div class="chips">${who.length?who.map(p=>`<span class="chip acc" dir="auto">${esc(p.name)}</span>`).join(''):'<span class="chip warn">Not cast yet</span>'}</div></td></tr>`;
     return `<tr><td style="min-width:150px"><input type="text" dir="auto" data-act="char-name" data-n="${esc(r.name)}" value="${esc(r.name)}" aria-label="Character name"></td>
       <td style="min-width:130px"><input type="text" dir="auto" data-act="char-he" data-n="${esc(r.name)}" value="${esc(r.he)}" placeholder="Hebrew name" aria-label="Hebrew name of ${esc(r.name)}"></td>
       <td class="c">${r.scenes}${r.ens?`<div class="small muted">+${r.ens} as ensemble</div>`:''}</td>
       <td style="min-width:240px"><div class="chips">${who.length?who.map(p=>`<span class="chip acc" dir="auto">${esc(p.name)}<button type="button" class="chipx" data-act="char-unassign" data-n="${esc(r.name)}" data-id="${p.id}" aria-label="Take ${esc(p.name)} off ${esc(r.name)}">×</button></span>`).join(''):'<span class="chip warn">Not cast yet</span>'}</div>
         ${free.length?`<select data-act="char-assign" data-n="${esc(r.name)}" aria-label="Cast someone as ${esc(r.name)}" style="margin-top:6px"><option value="">Cast someone…</option>${free.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>`:''}</td>
       <td>${!r.scenes&&!r.ens?`<button class="btn sm danger" data-act="char-del" data-n="${esc(r.name)}">Remove</button>`:''}</td></tr>`}).join('');
+  const secs=sections();
+  const secRows=secs.map(sec=>{const cp=cofPerson(sec),n=sectionScenes(sec.id).length;
+    return `<tr><td dir="auto"><b>${esc(sec.name)}</b></td><td dir="auto">${cp?esc(cp.name):(sec.cofName?esc(sec.cofName)+' <span class="muted small">· no account yet</span>':'<span class="muted">Not chosen yet</span>')}</td><td class="c">${n}</td></tr>`}).join('');
+  const secCard=`<div class="card"><div><h2>Sections</h2><p class="muted small">Each section groups parts that belong together and has a Chief of Section (COS) who leads its rehearsals.${isProducer()?' Producers change sections in the Sections tab.':''}</p></div>
+    ${secs.length?`<div class="tblwrap"><table class="tbl"><thead><tr><th>Section</th><th>Chief of Section (COS)</th><th>Parts</th></tr></thead><tbody>${secRows}</tbody></table></div>`:'<div class="empty"><b>No sections yet</b><span class="muted small">Producers add sections in the Sections tab.</span></div>'}</div>`;
   const crew=[...DEFAULT_POS,...BTS_POS,...ART_POS,...ORCH_POS,ASSIST_POS].filter(n=>DEFAULT_POS.includes(n)||peopleFor(n).length).map(n=>{const w=peopleFor(n);return `<tr><td><b>${esc(n)}</b></td><td dir="auto">${w.length?esc(w.map(p=>p.name).join(', ')):'<span class="muted">No one yet</span>'}</td></tr>`}).join('');
-  return `<div class="card"><div><h2>Characters</h2><p class="muted small">The characters of this production. They are the roles people choose when they sign up, so each person who picks one appears under “Played by”. You can also cast someone here. ${roles.length} characters${roles.length?`, ${open} not cast yet`:''}.</p></div>
-    <form id="charForm" class="row" style="flex-wrap:nowrap" novalidate><input type="text" id="charNew" dir="auto" placeholder="Add a character" aria-label="New character"><button class="btn pri" type="submit" style="white-space:nowrap">Add character</button></form>
-    <div class="err" role="alert">${esc(ui.charMsg)}</div>
-    ${roles.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>Character</th><th>Hebrew name</th><th>Parts</th><th>Played by</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
-      :`<div class="empty"><b>No characters yet</b><span class="muted small">Upload the script or a list of parts in the Script tab, or add characters above.</span></div>`}</div>
-  <div class="card"><div><h2>Behind the scenes</h2><p class="muted small">Producers can edit anyone’s positions in People.</p></div>
+  return `<div class="card"><div><h2>Characters</h2><p class="muted small">The characters of this production. They are the roles people choose when they sign up, so each person who picks one appears under “Played by”.${ro?'':' You can also cast someone here.'} ${roles.length} characters${roles.length?`, ${open} not cast yet`:''}.</p></div>
+    ${ro?'':`<form id="charForm" class="row" style="flex-wrap:nowrap" novalidate><input type="text" id="charNew" dir="auto" placeholder="Add a character" aria-label="New character"><button class="btn pri" type="submit" style="white-space:nowrap">Add character</button></form>
+    <div class="err" role="alert">${esc(ui.charMsg)}</div>`}
+    ${roles.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>Character</th><th>Hebrew name</th><th>Parts</th><th>Played by</th>${ro?'':'<th></th>'}</tr></thead><tbody>${rows}</tbody></table></div>`
+      :`<div class="empty"><b>No characters yet</b><span class="muted small">Upload the script or a list of parts in the Script tab${ro?'':', or add characters above'}.</span></div>`}</div>
+  ${secCard}
+  <div class="card"><div><h2>Behind the scenes</h2><p class="muted small">${ro?'Who holds each position.':'Producers can edit anyone’s positions in People.'}</p></div>
     <div class="tblwrap"><table class="tbl"><thead><tr><th>Position</th><th>People</th></tr></thead><tbody>${crew}</tbody></table></div></div>`;
 }
 /* a part the plan could not place, so it has to be scheduled by hand */
@@ -3454,7 +3465,7 @@ function tabParts(){
       <td class="c" title="${esc(castTip(s))}"><b>${castN(s)}</b></td>
       <td class="small" dir="auto" style="min-width:230px">${charsCellHTML(s)}</td>
       <td class="stcell">${can?staffCell(s):staffNames(s)}</td></tr>`}).join('');
-  return `<div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and People</h2><p class="muted small">${mine.length?`You are Chief of Section for <b dir="auto">${esc(mine.map(x=>x.name).join(', '))}</b>. You teach the rehearsals of ${mine.length>1?'these sections':'this section'} yourself unless you choose instructors for a part, which hands that part over. Other parts are read only.`:'You are not assigned to a section yet, so you can only look. Ask a producer to choose you as Chief of Section.'}</p></div>${mine.length?editBar('parts'):''}</div>
+  return `<div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and People</h2><p class="muted small">${mine.length?`You are Chief of Section for <b dir="auto">${esc(mine.map(x=>x.name).join(', '))}</b>. You teach the rehearsals of ${mine.length>1?'these sections':'this section'} yourself unless you choose instructors for a part, which hands that part over. Other parts are read only.`:'The parts of this production, their sections and instructors. This list is read only for you: only producers and Chiefs of Section change it.'}</p></div>${mine.length?editBar('parts'):''}</div>
     <datalist id="partList">${PART_SUGGEST.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
     ${sc.length?pfBar():''}
     ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>Type</th><th>Part</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="The number of roles listed for the part">Roles</th><th>Characters</th><th>Instructors</th></tr></thead><tbody>${rows}</tbody></table></div>`
