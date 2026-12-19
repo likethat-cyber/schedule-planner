@@ -434,7 +434,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-17 · 112. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-19 · 113. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -4925,7 +4925,7 @@ function pubMyRoles(){
   return {roles:[...roles].sort((a,b)=>a.localeCompare(b)),both:as.size>1};
 }
 function pubVisible(){const L=pubLayers(),fr=ui.pubRole||'',fa=ui.pubAs||'';
-  return pubAll().filter(e=>e.kind==='uni'?L.uni:e.kind==='orch'?L.orch:L.cast).filter(e=>{if(!fr&&!fa)return true;return pubRel(e).some(x=>(!fr||x.role===fr)&&(!fa||x.as===fa))})}
+  return pubAll().filter(e=>e.kind==='uni'?L.uni:e.kind==='orch'?L.orch:L.cast).filter(e=>{if(!fr&&!fa)return true;return pubRel(e).some(x=>(!fr||fr==='*'||x.role===fr)&&(!fa||x.as===fa))})}
 const pubOn=d=>pubVisible().filter(e=>e.date===d).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
 function limitCount(d){
   const mg=canManage()||orchManage(),ps=mg?members():[me()].filter(Boolean);
@@ -4971,8 +4971,8 @@ function tabCalendar(){
   const lay=(k,t)=>`<label class="pick"><input type="checkbox" data-o="layer" data-k="${k}" ${L[k]?'checked':''}><span>${t}</span></label>`;
   return `<div class="card"><div class="row between"><div><h2>Calendar</h2><p class="muted small">The latest published schedule of the production. Choose which schedules to show.</p></div>
     <div class="row">${isProducer()?`<button class="btn pri" data-act="o-publish" data-sp="cast">Publish cast schedule</button>`:''}${orchProducer()?`<button class="btn pri" data-act="o-publish" data-sp="orch">Publish orchestra schedule</button>`:''}</div></div>
-    ${(()=>{const my=pubMyRoles();if(!me()||(my.roles.length<2&&!my.both))return '';
-      return `<div class="row" data-keep style="gap:16px;flex-wrap:wrap;align-items:end">${my.roles.length>1?`<label class="f" style="min-width:170px">My role<select data-o="pubrole"><option value="">All my roles</option>${my.roles.map(r=>`<option value="${esc(r)}" ${ui.pubRole===r?'selected':''}>${esc(r)}</option>`).join('')}</select></label>`:''}${my.both?`<label class="f" style="min-width:170px">Needed as<select data-o="pubas"><option value="">Participant or instructor</option><option value="p" ${ui.pubAs==='p'?'selected':''}>Participant</option><option value="i" ${ui.pubAs==='i'?'selected':''}>Instructor</option></select></label>`:''}${ui.pubRole||ui.pubAs?'<button type="button" class="btn sm" data-act="o-pfilter-clear">Show everything</button>':''}<span class="small muted">${ui.pubRole||ui.pubAs?'Only the events where you are needed in this role are shown.':'Choose a role to see only the events that need you in it.'}</span></div>`})()}
+    ${(()=>{const my=pubMyRoles();if(!me()||!my.roles.length)return '';
+      return `<div class="row" data-keep style="gap:16px;flex-wrap:wrap;align-items:end"><label class="f" style="min-width:190px">Show<select data-o="pubrole"><option value="">Everyone’s events</option><option value="*" ${ui.pubRole==='*'?'selected':''}>Only the events I’m needed in</option>${my.roles.length>1?`<optgroup label="Only as…">${my.roles.map(r=>`<option value="${esc(r)}" ${ui.pubRole===r?'selected':''}>${esc(r)}</option>`).join('')}</optgroup>`:''}</select></label>${my.both?`<label class="f" style="min-width:170px">Needed as<select data-o="pubas"><option value="">As a participant or an instructor</option><option value="p" ${ui.pubAs==='p'?'selected':''}>Participant</option><option value="i" ${ui.pubAs==='i'?'selected':''}>Instructor</option></select></label>`:''}${ui.pubRole||ui.pubAs?'<button type="button" class="btn sm" data-act="o-pfilter-clear">Show everything</button>':''}<span class="small muted">${ui.pubRole||ui.pubAs?'Only the events where you are needed are shown.':'All events are shown. Choose “Only the events I’m needed in” to see just yours.'}</span></div>`})()}
     <div class="row" style="gap:16px;flex-wrap:wrap">${lay('cast','Cast')}${lay('orch','Orchestra')}${lay('uni','Unified events')}${lay('lim',mg?'Limitations of members':'My limitations')}</div>
     <p class="small muted">Cast: ${orchPubLine('cast')} · Orchestra: ${orchPubLine('orch')}${(isProducer()||orchProducer())&&ui.cloud?` · Publishing also updates everybody's ${CAL_NAME} (their own calendar app) within a day.`:''}</p>
     ${nothing?`<div class="note warn">Nothing is published yet. ${isProducer()||orchProducer()?'Press Publish when the plan is ready, so that everybody sees it here.':'The producers publish the schedule here when it is ready.'}</div>`:''}</div>
