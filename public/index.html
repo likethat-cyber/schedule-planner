@@ -434,7 +434,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-19 · 115. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-19 · 116. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2561,6 +2561,19 @@ function planSig(){
 /* Suggest a plan. Big parts first (most required people), one session at a time, on the day where the most required people are free.
    What the producers made or edited by hand stays; earlier suggestions and untouched planned days are replaced. */
 /* how good the current suggestion is: time not placed first, then people missing, then the number of rehearsals that miss somebody */
+/* concentrated work: nobody waits through other parts between two of their own (idle time, in rehearsals), and a part's kind of work is done in as few sessions as it needs (extra sessions) */
+function concMetrics(){
+  const evs=S.plan.events.filter(e=>e.sug&&e.type==='rehearsal'&&e.time&&e.mode==='pick'),L=rehLen(),capMin=Math.max(MINLEN,Math.min(120,L-MINLEN));
+  const dayP={},grp={};
+  evs.forEach(e=>{
+    const a=toMin(e.time),b=a+evLen(e),dd=dayP[e.date]=dayP[e.date]||{};
+    eventParticipants(e).forEach(id=>{const r=dd[id]||(dd[id]={s:a,e:b,t:0});r.s=Math.min(r.s,a);r.e=Math.max(r.e,b);r.t+=b-a});
+    const k=(e.ids||[]).slice().sort().join('|')+'|'+(e.work||''),g=grp[k]||(grp[k]={d:new Set(),len:0});g.d.add(e.date);g.len+=workLen(e);
+  });
+  let idle=0;Object.values(dayP).forEach(dd=>Object.values(dd).forEach(r=>{idle+=Math.max(0,r.e-r.s-r.t)}));
+  let extra=0;Object.values(grp).forEach(g=>{extra+=Math.max(0,g.d.size-Math.max(1,Math.ceil(g.len/capMin-1e-9)))});
+  return {idle:idle/L,extra};
+}
 function planScore(){
   const g=S.plan.sugg||{},leftU=(g.left||[]).reduce((a,x)=>a+Math.max(0,x.need-x.got),0);
   let miss=0;S.plan.events.filter(e=>e.sug&&e.type==='rehearsal').forEach(e=>{const cf=eventConflicts(e).length,n=eventParticipants(e).length||1;miss+=workLen(e)/rehLen()*evPct(e)});
@@ -2573,7 +2586,8 @@ function planScore(){
   });
   /* somebody who misses several rehearsals of the same part */
   let rep=0;Object.values(byPart).forEach(a=>{const c={};a.forEach(ev=>eventConflicts(ev).forEach(p=>{c[p.id]=(c[p.id]||0)+1}));Object.values(c).forEach(n=>{if(n>1)rep+=n-1})});
-  return Math.round((leftU*1000+miss*100+viol*3+rep*4+(g.conflicts||0)*2+(g.instConflicts||0)*20)*1000)/1000;
+  const cm=concMetrics();
+  return Math.round((leftU*1000+miss*100+viol*3+rep*4+(g.conflicts||0)*2+(g.instConflicts||0)*20+cm.idle*10+cm.extra*15)*1000)/1000;
 }
 function assignAssistants(rnd){
   /* every rehearsal gets a directing assistant who is free then. The same assistant keeps coming to the same part, and the load is kept even between the assistants, relative to the days each of them can come */
@@ -2699,8 +2713,44 @@ function improveBySwaps(runD,dates){
       cands.sort((x,y)=>y.gain-x.gain);
       for(const c of cands.slice(0,6)){if(attempt(c)){moved=true;break}}
     }
+    /* concentrate: the pieces of one part's kind of work that sit on different days come together on one day, when there is room for it and nothing else gets worse */
+    if(performance.now()-t0<900){
+      const by={};pool().filter(e=>!e.dbl).forEach(e=>{const k=resolveIds(e).slice().sort().join('|')+'|'+(e.work||'');(by[k]=by[k]||[]).push(e)});
+      for(const k in by){const g=by[k];if(g.length<2)continue;
+        for(const A of g.slice().sort((x,y)=>evLen(x)-evLen(y))){
+          if(!elig(A))continue;
+          for(const B of g.slice().sort((x,y)=>evLen(y)-evLen(x))){
+            if(B===A||B.date===A.date||!elig(B))continue;
+            const d=B.date;if(!dayOk(d)||sameDay(A,d)||!dayAllowsEv(d,A,dm))continue;
+            const u=used(d);if(u+evLen(A)>lenD(d))continue;
+            if(attempt({kind:'move',A,d,used:u})){moved=true;break}}}}
+    }
     if(!moved)break;
   }
+}
+/* the order of a day's rehearsals: the one where the fewest people wait between their own parts */
+function tidyDays(dates){
+  dates.forEach(d=>{
+    const ev=S.plan.events.filter(e=>e.date===d&&e.type==='rehearsal'&&e.time&&!e.auto&&e.mode!=='full').sort((x,y)=>toMin(x.time)-toMin(y.time)||(x.id<y.id?-1:1));
+    if(ev.length<3||ev.some(e=>!e.sug||e.frz||e.hand))return;
+    const us=[];ev.forEach(e=>{const u=e.dbl&&us.find(q=>q.dbl===e.dbl);if(u){u.evs.push(e);u.len=Math.max(u.len,evLen(e))}else us.push({dbl:e.dbl||'',evs:[e],len:evLen(e)})});
+    if(us.length<3||us.length>7)return;
+    if(us.some(u=>u.evs.some(e=>e.time!==u.evs[0].time)))return;
+    const t0=toMin(us[0].evs[0].time);
+    if(us.slice(0,-1).some((u,i)=>toMin(us[i+1].evs[0].time)-toMin(u.evs[0].time)!==u.len))return; /* a break or a gap in the evening is left as it is */
+    const pp=us.map(u=>u.evs.map(e=>new Set(eventParticipants(e)))),ids=us.map(u=>new Set(u.evs.flatMap(resolveIds))),wk=us.map(u=>u.evs[0].work||'');
+    const orderOk=perm=>{for(let i=0;i<perm.length;i++)for(let j=i+1;j<perm.length;j++){const a=perm[i],b=perm[j];if(wk[a]&&wk[b]&&wk[a]!==wk[b]&&[...ids[a]].some(x=>ids[b].has(x))&&WORK_ORDER.indexOf(wk[a])>WORK_ORDER.indexOf(wk[b]))return false}return true};
+    const idleOf=perm=>{const r={};let t=0;perm.forEach(i=>{const a=t,b=t+us[i].len;pp[i].forEach(set=>set.forEach(id=>{const o=r[id]||(r[id]={s:a,e:b,t:0});o.s=Math.min(o.s,a);o.e=Math.max(o.e,b);o.t+=b-a}));t=b});return Object.values(r).reduce((q,o)=>q+Math.max(0,o.e-o.s-o.t),0)};
+    const cur=us.map((_,i)=>i),base=idleOf(cur),perms=[];
+    const go=(a,rest)=>{if(!rest.length){perms.push(a);return}rest.forEach((x,k)=>go(a.concat(x),rest.filter((_,j)=>j!==k)))};go([],cur);
+    const cands=perms.filter(orderOk).map(pm=>({pm,v:idleOf(pm)})).filter(c=>c.v<base-0.5).sort((x,y)=>x.v-y.v);
+    const snap=ev.map(e=>[e,e.time]),sc0=planScore();
+    for(const c of cands.slice(0,3)){
+      let t=t0;c.pm.forEach(i=>{us[i].evs.forEach(e=>{e.time=fmtT(t)});t+=us[i].len});
+      if(planScore()<sc0-0.01)return;
+      snap.forEach(([e,tm])=>{e.time=tm});
+    }
+  });
 }
 const dayDoublesOk=e=>slotDoubles(e);
 /* two rehearsals that overlap in time, with nobody needed in both and a room that allows it, are a double: shown side by side. A double whose halves no longer overlap is two single rehearsals again. */
@@ -3038,7 +3088,7 @@ function suggestPlanCore(opt){
   S.plan.events.forEach(e=>{delete e.par});
   /* these two only polish the plan: if either fails for any reason, the plan as placed is kept */
   {const keep=clone(S.plan.events);try{mergeSameParts()}catch(err){S.plan.events=keep;try{console.error(err)}catch(x){}}}
-  if(!SKIP_IMPROVE){const keep=clone(S.plan.events);try{improveBySwaps(runD,dates)}catch(err){S.plan.events=keep;try{console.error(err)}catch(x){}}}
+  if(!SKIP_IMPROVE){const keep=clone(S.plan.events);try{improveBySwaps(runD,dates);tidyDays(dates);mergeSameParts()}catch(err){S.plan.events=keep;try{console.error(err)}catch(x){}}}
   assignAssistants(rnd);
   order.forEach(x=>{const got=gotBy[x.s.id]||0;if(x.need-got>=(MINLEN-0.01)/L)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
   S.plan.events.forEach(e=>{if(!keptIds.has(e.id)&&e.type==='rehearsal'&&!e.auto&&!e.frz){e.sug=true;delete e.hand}});
