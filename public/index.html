@@ -434,7 +434,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-19 · 118. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-20 · 119. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3164,24 +3164,38 @@ function planMetrics(evs,g){
 function recordPlan(kind){
   const h=S.plan.hist=Array.isArray(S.plan.hist)?S.plan.hist:[];
   h.unshift({id:uid('h'),at:Date.now(),kind:kind||'plan',events:clone(S.plan.events),left:clone((S.plan.sugg&&S.plan.sugg.left)||[]),m:planMetrics(S.plan.events,S.plan.sugg)});
-  while(h.length>15)h.pop();
-  /* the plan document has a size limit: the oldest entries go first */
-  try{while(h.length>1&&JSON.stringify(S.plan).length>1.3e6)h.pop()}catch(x){}
+  /* the list keeps the last 15 plans that were not saved; a saved plan stays until the user removes it */
+  const dropOld=()=>{for(let i=h.length-1;i>0;i--)if(!h[i].saved){h.splice(i,1);return true}return false};
+  while(h.filter(x=>!x.saved).length>15&&dropOld());
+  /* the plan document has a size limit: the oldest unsaved entries go first */
+  try{while(JSON.stringify(S.plan).length>1.3e6&&dropOld());}catch(x){}
 }
 function planHistHTML(){
   if(!isProducer())return '';
   const h=S.plan.hist||[];
   if(!h.length)return '';
-  const now=planMetrics(S.plan.events,S.plan.sugg),all=h.map(x=>x.m),mx=Math.max(0.001,now.miss,...all.map(x=>x.miss)),bestMiss=Math.min(...all.map(x=>x.miss));
+  /* the figures of each plan: measured against the availability as it is now (the default, so the plans can be compared fairly), or as they were recorded when the plan was made */
+  const hist=ui.histMode==='hist',metr=x=>hist?x.m:planMetrics(x.events,{left:x.left});
+  const M=new Map(h.map(x=>[x,metr(x)]));
+  const now=planMetrics(S.plan.events,S.plan.sugg),all=[...M.values()],mx=Math.max(0.001,now.miss,...all.map(x=>x.miss)),bestMiss=Math.min(...all.map(x=>x.miss));
   const bar=v=>`<span aria-hidden="true" style="display:inline-block;height:6px;width:${Math.round(v/mx*60)}px;border-radius:3px;background:var(--accent);margin-left:6px;vertical-align:middle"></span>`;
   const when=t=>{try{return new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}catch(x){return ''}};
-  const row=(label,m,act,cls)=>`<tr class="${cls||''}"><td>${label}</td><td><b>${r2(m.miss)}</b>${bar(m.miss)}${act&&m.miss===bestMiss?' <span class="chip ok" title="The least content missed of the saved plans">★ best fit</span>':''}</td><td>${r2(m.hrs)} h</td><td>${m.hit} of ${m.n}</td><td>${Math.round(m.worst*100)}%</td><td>${r2(m.lunits)}${m.lparts?` <span class="small muted">(${m.lparts} part${m.lparts===1?'':'s'})</span>`:''}</td><td>${r2(m.lhours)} h</td><td>${act||''}</td></tr>`;
-  return `<details class="groupbox" id="planHist" ${ui.histOpen?'open':''} style="gap:8px"><summary><b>Plan history</b> <span class="small muted">· the last ${h.length} plan${h.length===1?'':'s'} made, to compare and go back to</span></summary>
+  const row=(label,m,act,cls)=>`<tr class="${cls||''}"><td>${label}</td><td><b>${r2(m.miss)}</b>${bar(m.miss)}${cls==='h'&&m.miss===bestMiss?' <span class="chip ok" title="The least content missed of the plans in this list">★ best fit</span>':''}</td><td>${r2(m.hrs)} h</td><td>${m.hit} of ${m.n}</td><td>${Math.round(m.worst*100)}%</td><td>${r2(m.lunits)}${m.lparts?` <span class="small muted">(${m.lparts} part${m.lparts===1?'':'s'})</span>`:''}</td><td>${r2(m.lhours)} h</td><td style="white-space:nowrap">${act||''}</td></tr>`;
+  const label=x=>`${when(x.at)}${x.kind==='restore'?' <span class="chip">before restore</span>':''}`;
+  const acts=x=>(ui.histConfirm===x.id?`<button class="btn sm danger" data-act="hist-restore" data-id="${x.id}">Confirm restore</button> <button class="btn sm" data-act="hist-no">Keep current</button>`:`<button class="btn sm" data-act="hist-restore" data-id="${x.id}">Restore</button>`)+(x.saved?` <button class="btn sm" data-act="hist-unsave" data-id="${x.id}" title="Take it off the saved list. It then counts among the last 15 plans and is dropped when it gets old">Unsave</button>`:` <button class="btn sm" data-act="hist-save" data-id="${x.id}" title="Keep this plan for later, even after more than 15 plans were made">Save</button>`);
+  const head=`<thead><tr><th>Plan</th><th title="Sum over all rehearsals of the share of content missed. Lower is better.">Content missed</th><th title="The same, weighted by the length of each rehearsal">Hours missed</th><th title="Rehearsals where somebody required is unavailable">Rehearsals affected</th><th title="The rehearsal with the most missed">Worst</th><th title="Rehearsals still left to schedule">Rehearsals left</th><th>Time left</th><th></th></tr></thead>`;
+  const normal=h.filter(x=>!x.saved),saved=h.filter(x=>x.saved);
+  const seg=(k,t)=>`<button type="button" class="btn sm${(hist?'hist':'now')===k?' pri':''}" data-act="hist-mode" data-m="${k}" aria-pressed="${(hist?'hist':'now')===k}">${t}</button>`;
+  return `<details class="groupbox" id="planHist" ${ui.histOpen?'open':''} style="gap:8px"><summary><b>Plan history</b> <span class="small muted">· the last ${normal.length} plan${normal.length===1?'':'s'} made${saved.length?`, and ${saved.length} saved`:''}, to compare and go back to</span></summary>
     <p class="small muted">Content missed adds up, for every rehearsal, the share of it that unavailable people take away: someone who is 30% of one rehearsal and a second rehearsal that misses 15% make 0.45. The lower, the better the plan fits availability. Restoring a plan replaces the events as they are now; the current state is saved in this list first.</p>
-    <div class="tblwrap scroll"><table class="tbl"><thead><tr><th>Plan</th><th title="Sum over all rehearsals of the share of content missed. Lower is better.">Content missed</th><th title="The same, weighted by the length of each rehearsal">Hours missed</th><th title="Rehearsals where somebody required is unavailable">Rehearsals affected</th><th title="The rehearsal with the most missed">Worst</th><th title="Rehearsals still left to schedule">Rehearsals left</th><th>Time left</th><th></th></tr></thead><tbody>
-    ${row('<b>Now</b>',now,'','')}
-    ${h.map(x=>row(`${when(x.at)}${x.kind==='restore'?' <span class="chip">before restore</span>':''}`,x.m,ui.histConfirm===x.id?`<button class="btn sm danger" data-act="hist-restore" data-id="${x.id}">Confirm restore</button> <button class="btn sm" data-act="hist-no">Keep current</button>`:`<button class="btn sm" data-act="hist-restore" data-id="${x.id}">Restore</button>`,'')).join('')}
-    </tbody></table></div></details>`;
+    <div class="row" style="align-items:center;gap:6px"><span class="small muted">Metrics</span>${seg('now','Up-to-date availability')}${seg('hist','Historical')}<button type="button" class="btn sm" data-act="hist-help" aria-expanded="${!!ui.histHelp}" aria-label="What are historical metrics?" title="Historical metrics are the ones attributed to a plan in its original circumstances. Press for more.">?</button></div>
+    ${ui.histHelp?`<div class="note small" role="status"><b>Up-to-date availability</b> measures every plan’s events against the availability map as it is today, so the plans can be compared fairly. <b>Historical</b> shows the metrics attributed to each plan in its original circumstances: the availability, allocations and events at the time it was made. They can differ from today’s figures when availability changed since. “Rehearsals left” and “Time left” are always as recorded when the plan was made.</div>`:''}
+    <div class="tblwrap scroll"><table class="tbl">${head}<tbody>
+    ${row('<b>Now</b>',now,`<button class="btn sm" data-act="hist-save-now" title="Keep the plan as it is now for later">Save this plan</button>`,'')}
+    ${normal.map(x=>row(label(x),M.get(x),acts(x),'h')).join('')}
+    </tbody></table></div>
+    ${saved.length?`<details id="planSaved" ${ui.savedOpen?'open':''} style="margin-top:6px"><summary><b>Saved plans (${saved.length})</b> <span class="small muted">· kept until you unsave them</span></summary>
+      <div class="tblwrap scroll"><table class="tbl">${head}<tbody>${saved.map(x=>row(label(x),M.get(x),acts(x),'h')).join('')}</tbody></table></div></details>`:''}</details>`;
 }
 /* ---------- Google Calendar: a .ics file (Google Calendar imports it), or one event at a time through a link ---------- */
 const icsEsc=t=>String(t==null?'':t).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
@@ -5429,6 +5443,11 @@ document.addEventListener('click',e=>{
     case 'no-confirm':ui.confirm=null;render();break;
     case 'ppl-review':ui.view='people';render();break;
     case 'ppl-seen':peopleSeen().then(render);break;
+    case 'hist-mode':ui.histMode=d.m==='hist'?'hist':'now';ui.histOpen=true;render();break;
+    case 'hist-help':ui.histHelp=!ui.histHelp;ui.histOpen=true;render();break;
+    case 'hist-save':{if(!isProducer())break;const x=(S.plan.hist||[]).find(v=>v.id===d.id);if(!x)break;x.saved=true;ui.histOpen=true;commit();break}
+    case 'hist-unsave':{if(!isProducer())break;const x=(S.plan.hist||[]).find(v=>v.id===d.id);if(!x)break;delete x.saved;ui.histOpen=true;commit();break}
+    case 'hist-save-now':{if(!isProducer())break;recordPlan('saved');const x=(S.plan.hist||[])[0];if(x)x.saved=true;ui.histOpen=true;commit();break}
     case 'hist-no':ui.histConfirm=null;ui.histOpen=true;render();break;
     case 'hist-restore':{if(!isProducer())break;const h=(S.plan.hist||[]).find(x=>x.id===d.id);if(!h)break;ui.histOpen=true;
       if(ui.histConfirm!==d.id){ui.histConfirm=d.id;render();break}
@@ -5647,7 +5666,7 @@ document.addEventListener('focusout',e=>{
   }
 });
 /* ---------- form and field changes ---------- */
-document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='planHist')ui.histOpen=e.target.open},true);
+document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='planHist')ui.histOpen=e.target.open;if(e.target&&e.target.id==='planSaved')ui.savedOpen=e.target.open},true);
 document.addEventListener('change',e=>{
   if(e.target.closest&&e.target.closest('#evForm'))setTimeout(evFitRefresh,0);
   const el=e.target;
