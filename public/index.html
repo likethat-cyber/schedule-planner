@@ -1,7 +1,14 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<style>:root{color-scheme:light}body{margin:0}[hidden]{display:none!important}img{max-width:100%}</style>
+<style>:root{color-scheme:light}body{margin:0}[hidden]{display:none!important}img{max-width:100%}
+.swt{display:inline-flex;align-items:center;gap:8px;border:0;background:none;padding:2px 0;font:inherit;color:inherit;cursor:pointer}
+.swt-track{position:relative;width:38px;height:22px;border-radius:11px;background:var(--muted);transition:background .15s;flex:none}
+.swt-knob{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.35);transition:transform .15s}
+.swt[aria-checked=true] .swt-track{background:var(--accent)}
+.swt[aria-checked=true] .swt-knob{transform:translateX(16px)}
+.swt:focus-visible .swt-track{outline:2px solid var(--accent);outline-offset:2px}
+</style>
 <title>Rehearsal Planner</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -434,7 +441,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-20 · 119. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-20 · 120. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3185,10 +3192,9 @@ function planHistHTML(){
   const acts=x=>(ui.histConfirm===x.id?`<button class="btn sm danger" data-act="hist-restore" data-id="${x.id}">Confirm restore</button> <button class="btn sm" data-act="hist-no">Keep current</button>`:`<button class="btn sm" data-act="hist-restore" data-id="${x.id}">Restore</button>`)+(x.saved?` <button class="btn sm" data-act="hist-unsave" data-id="${x.id}" title="Take it off the saved list. It then counts among the last 15 plans and is dropped when it gets old">Unsave</button>`:` <button class="btn sm" data-act="hist-save" data-id="${x.id}" title="Keep this plan for later, even after more than 15 plans were made">Save</button>`);
   const head=`<thead><tr><th>Plan</th><th title="Sum over all rehearsals of the share of content missed. Lower is better.">Content missed</th><th title="The same, weighted by the length of each rehearsal">Hours missed</th><th title="Rehearsals where somebody required is unavailable">Rehearsals affected</th><th title="The rehearsal with the most missed">Worst</th><th title="Rehearsals still left to schedule">Rehearsals left</th><th>Time left</th><th></th></tr></thead>`;
   const normal=h.filter(x=>!x.saved),saved=h.filter(x=>x.saved);
-  const seg=(k,t)=>`<button type="button" class="btn sm${(hist?'hist':'now')===k?' pri':''}" data-act="hist-mode" data-m="${k}" aria-pressed="${(hist?'hist':'now')===k}">${t}</button>`;
   return `<details class="groupbox" id="planHist" ${ui.histOpen?'open':''} style="gap:8px"><summary><b>Plan history</b> <span class="small muted">· the last ${normal.length} plan${normal.length===1?'':'s'} made${saved.length?`, and ${saved.length} saved`:''}, to compare and go back to</span></summary>
     <p class="small muted">Content missed adds up, for every rehearsal, the share of it that unavailable people take away: someone who is 30% of one rehearsal and a second rehearsal that misses 15% make 0.45. The lower, the better the plan fits availability. Restoring a plan replaces the events as they are now; the current state is saved in this list first.</p>
-    <div class="row" style="align-items:center;gap:6px"><span class="small muted">Metrics</span>${seg('now','Up-to-date availability')}${seg('hist','Historical')}<button type="button" class="btn sm" data-act="hist-help" aria-expanded="${!!ui.histHelp}" aria-label="What are historical metrics?" title="Historical metrics are the ones attributed to a plan in its original circumstances. Press for more.">?</button></div>
+    <div class="row" style="align-items:center;gap:8px"><button type="button" class="swt" role="switch" aria-checked="${hist}" data-act="hist-mode" data-m="${hist?'now':'hist'}"><span class="swt-track" aria-hidden="true"><span class="swt-knob"></span></span><span>Historical metrics</span></button><span class="small muted">${hist?'As recorded when each plan was made':'Measured against today’s availability'}</span><button type="button" class="btn sm" data-act="hist-help" aria-expanded="${!!ui.histHelp}" aria-label="What are historical metrics?" title="Historical metrics are the ones attributed to a plan in its original circumstances. Press for more.">?</button></div>
     ${ui.histHelp?`<div class="note small" role="status"><b>Up-to-date availability</b> measures every plan’s events against the availability map as it is today, so the plans can be compared fairly. <b>Historical</b> shows the metrics attributed to each plan in its original circumstances: the availability, allocations and events at the time it was made. They can differ from today’s figures when availability changed since. “Rehearsals left” and “Time left” are always as recorded when the plan was made.</div>`:''}
     <div class="tblwrap scroll"><table class="tbl">${head}<tbody>
     ${row('<b>Now</b>',now,`<button class="btn sm" data-act="hist-save-now" title="Keep the plan as it is now for later">Save this plan</button>`,'')}
