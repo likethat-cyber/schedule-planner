@@ -441,7 +441,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 121. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 122. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1815,7 +1815,8 @@ const WORK_W={vocal:4,choreo:3,acting:3};
 /* a part's rehearsals divided between its work types, in quarters of a rehearsal, vocal first */
 function workSplit(s,units){
   /* a part with its time chosen per type is divided the way the producers chose; otherwise 4 : 3 : 3 between the types the part has */
-  const at=(S.plan.allocT||{})[s.id],typed=at?WORK_ORDER.filter(t=>+at[t]>0):[];
+  /* time left over for a kind of work the part no longer has does not count */
+  const at=(S.plan.allocT||{})[s.id],typed=at?WORK_ORDER.filter(t=>workOf(s).includes(t)&&+at[t]>0):[];
   const W=typed.length?Object.fromEntries(typed.map(t=>[t,+at[t]])):WORK_W;
   const ts=typed.length?typed:workOf(s),R=24,q=Math.round(units*R),tot=ts.reduce((a,t)=>a+W[t],0);
   const raw=ts.map(t=>q*W[t]/tot),fl=raw.map(Math.floor);let rest=q-fl.reduce((a,b)=>a+b,0);
@@ -1826,11 +1827,14 @@ function workSplit(s,units){
 const workOfLabel=txt=>{const s=String(txt||'');if(/vocal|sing|music|voice|שיר|ווקאל|מוזיק/i.test(s))return 'vocal';if(/chor|danc|move|כוריאו|תנוע|ריקוד/i.test(s))return 'choreo';if(/act|direct|stag|dialog|drama|משחק|בימוי|במאי/i.test(s))return 'acting';return null};
 /* the time of a part chosen per type: the total is always the sum of the types */
 const allocTypes=s=>{const a=(S.plan.allocT||{})[s.id];return a?workOf(s):null};
-function setAllocT(s,t,u){const T=S.plan.allocT=S.plan.allocT||{},a=T[s.id]=T[s.id]||{};a[t]=Math.max(0,Math.round(u*1000)/1000);S.plan.alloc[s.id]=Math.round(WORK_ORDER.reduce((x,k)=>x+(+a[k]||0),0)*1000)/1000}
+function setAllocT(s,t,u){const T=S.plan.allocT=S.plan.allocT||{},a=T[s.id]=T[s.id]||{};a[t]=Math.max(0,Math.round(u*1000)/1000);S.plan.alloc[s.id]=Math.round(workOf(s).reduce((x,k)=>x+(+a[k]||0),0)*1000)/1000}
 /* a part with no allocation yet: a song of up to 5 characters takes 2 rehearsals, a song of 6 or more takes 3, anything else 1 */
 const defaultUnits=s=>isSong(s)?((s.parts||[]).length>=6?3:2):1;
 const hasAlloc=s=>S.plan.alloc[s.id]!==undefined&&S.plan.alloc[s.id]!=='';
-const unitsOf=s=>hasAlloc(s)?+S.plan.alloc[s.id]||0:defaultUnits(s);
+/* a part with its time chosen per type needs the sum of the kinds of work it has now: time kept for a kind it no longer has is not part of it */
+const unitsOf=s=>{if(!hasAlloc(s))return defaultUnits(s);const at=(S.plan.allocT||{})[s.id];if(at){const sum=workOf(s).reduce((a,t)=>a+(+at[t]||0),0);if(sum>0)return Math.round(sum*1000)/1000}return +S.plan.alloc[s.id]||0};
+/* the stored total follows the kinds of work a part has: what was kept for one it no longer has is dropped */
+function pruneAllocT(){const T=S.plan.allocT;if(!T)return;scenes().forEach(x=>{const at=T[x.id];if(!at)return;const w=workOf(x);let ch=false;WORK_ORDER.forEach(t=>{if(!w.includes(t)&&+at[t]>0){at[t]=0;ch=true}});if(ch){const sum=Math.round(w.reduce((a,t)=>a+(+at[t]||0),0)*1000)/1000;if(sum>0)S.plan.alloc[x.id]=sum}})}
 /* groups of parts: worked on together in the same rehearsals. A group needs the sum of its parts' rehearsals, or only as many as its longest part when it is squeezed. */
 const groups=()=>{const ids=new Set(scenes().map(s=>s.id));return (S.plan.groups||[]).map(g=>({...g,ids:(g.ids||[]).filter(i=>ids.has(i))})).filter(g=>g.ids.length>=2)};
 /* a producer groups any parts; a Chief of Section only parts of their own sections */
@@ -2003,7 +2007,7 @@ function positionOptions(){
 /* how a role takes part in one kind of work: 'req' (needed), 'sup' (supporting) or 'none' (not in it). Per-type marks live in s.rw[role][work]; otherwise the part-wide supporting mark decides. With no kind of work named, the strongest of the three counts. */
 const RW_RANK={req:2,sup:1,none:0};
 /* the kinds of work a part has: those it is set to, plus any it was given time for */
-function partWorks(s){const at=(S.plan.allocT||{})[s.id],t=at?WORK_ORDER.filter(k=>+at[k]>0):[];return WORK_ORDER.filter(k=>workOf(s).includes(k)||t.includes(k))}
+function partWorks(s){return WORK_ORDER.filter(k=>workOf(s).includes(k))}
 /* where nothing was marked, a role starts as required (or supporting) in the kinds of work the part has, and "not in it" in the rest: a part with only acting starts with acting alone */
 function roleBase(s,r,work){return work&&WORK[work]&&!partWorks(s).includes(work)?'none':(s.third||[]).includes(r)?'sup':'req'}
 function roleStat(s,r,work){
@@ -2572,7 +2576,7 @@ function liveSugg(){
   return {made:evs.length,conflicts,instConflicts,left,at:g.at,sig:g.sig};
 }
 function planSig(){
-  const raw=JSON.stringify(['alg72',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,S.plan.dbl,S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify(['alg73',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,S.plan.dbl,S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -2789,6 +2793,7 @@ function fixDouble(ev,lenient){
 function suggestPlan(opt){PLANNING=true;SN_CACHE=new Map();try{return suggestPlanCore(opt)}finally{PLANNING=false;SN_CACHE=null}}
 function suggestPlanCore(opt){
   opt=opt||{};let rs=(opt.seed||0)>>>0;const rnd=()=>{rs=(rs+0x6D2B79F5)>>>0;let t=rs;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296},noise=opt.seed?(opt.noise===undefined?60:opt.noise):0;
+  pruneAllocT();
   const runD=actRunDate(),dates=plannedDates().filter(d=>d!==runD&&!frozenDate(d)),sc=scenes();
   if(!dates.length||!sc.length)return null;
   const L=rehLen(),start0=toMin(S.plan.rehStart||'19:00'),venue=(defVenue()||{}).name||'',BRK=brkMin(),WARM=warmMin(),cnt={};
@@ -5439,7 +5444,7 @@ document.addEventListener('click',e=>{
       if(!nx.length)break;
       const def=workDefault(sc);
       if(nx.length===def.length&&nx.every(x=>def.includes(x)))delete sc.work;else sc.work=nx;
-      commit();break}
+      pruneAllocT();commit();break}
     case 'goto-event':{
       const ev=S.plan.events.find(x=>x.id===d.id);if(!ev)break;
       ui.sel=ev.date;ui.focusEv=ev.id;ui.evDraft=null;ui.confirm=null;ui.cal.prod.cur=ev.date;render();
