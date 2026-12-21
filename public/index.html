@@ -441,7 +441,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 124. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 125. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2617,6 +2617,11 @@ function concMetrics(){
 /* concentration only breaks ties: it is never traded against availability or the other scores */
 function concScore(){const cm=concMetrics();return cm.idle*10+cm.extra*15}
 function betterPlan(a0,c0){const a=planScore();if(a<a0-0.01)return true;return a<=a0+1e-6&&concScore()<c0-1e-6}
+/* how many suggested rehearsals have an instructor (or the directing assistant) who cannot come at their time, counted from the plan as it is now */
+function instBadCount(){
+  let n=0;S.plan.events.forEach(e=>{if(!e.sug||e.type!=='rehearsal'||!e.time)return;const ids=eventInstructors(e).map(i=>i.p.id);if(e.ad&&S.people[e.ad])ids.push(e.ad);if(ids.length&&unavailable(ids,e.date,toMin(e.time),toMin(e.time)+evLen(e),false).length)n++});
+  return n;
+}
 function planScore(){
   const g=S.plan.sugg||{},leftU=(g.left||[]).reduce((a,x)=>a+Math.max(0,x.need-x.got),0);
   let miss=0;S.plan.events.filter(e=>e.sug&&e.type==='rehearsal').forEach(e=>{const cf=eventConflicts(e).length,n=eventParticipants(e).length||1;miss+=workLen(e)/rehLen()*evPct(e)});
@@ -2629,7 +2634,7 @@ function planScore(){
   });
   /* somebody who misses several rehearsals of the same part */
   let rep=0;Object.values(byPart).forEach(a=>{const c={};a.forEach(ev=>eventConflicts(ev).forEach(p=>{c[p.id]=(c[p.id]||0)+1}));Object.values(c).forEach(n=>{if(n>1)rep+=n-1})});
-  return Math.round((leftU*1000+miss*100+viol*3+rep*4+(g.conflicts||0)*2+(g.instConflicts||0)*20)*1000)/1000;
+  return Math.round((leftU*1000+miss*100+viol*3+rep*4+(g.conflicts||0)*2+instBadCount()*20)*1000)/1000;
 }
 function assignAssistants(rnd){
   /* every rehearsal gets a directing assistant who is free then. The same assistant keeps coming to the same part, and the load is kept even between the assistants, relative to the days each of them can come */
@@ -3193,6 +3198,12 @@ function planMetrics(evs,g){
   return {n:rs.length,miss:Math.round(miss*1000)/1000,hrs:Math.round(hrs*100)/100,worst:Math.round(worst*1000)/1000,hit,lparts:left.length,lunits:Math.round(lu*100)/100,lhours:Math.round(lu*L/60*100)/100};
 }
 /* the same figures measured against the allocation as it is now: time a part has beyond its current allocation is surplus and is not counted as content (each of its rehearsals counts in proportion to what is still allocated), the time left is worked out from today's allocation, and the missed hours are also given as a share of all the allocated time */
+/* the share of a rehearsal missed for the plan's figures: the participants who cannot come, and also the instructors: one instructor of one who cannot come takes the whole rehearsal away */
+function evMissM(ev){
+  const q=evPct(ev),tm=evTierMap(ev),inst=Object.keys(tm).filter(i=>tm[i]==='inst');if(!inst.length)return q;
+  const cf=new Set(eventConflicts(ev).map(p=>p.id)),out=inst.filter(i=>cf.has(i)).length;
+  return Math.max(q,out/inst.length);
+}
 function planMetricsCur(evs,then){
   const L=rehLen(),rs=(evs||[]).filter(e=>e.type==='rehearsal'&&!e.auto&&e.time&&e.mode!=='full'),sc=scenes(),need={};
   sc.forEach(x=>{need[x.id]=unitsOf(x)});
@@ -3201,7 +3212,7 @@ function planMetricsCur(evs,then){
   const cut=id=>{const g=got[id]||0,nd=need[id];if(!(id in need))return 0;const th=then&&id in then?+then[id]||0:null,over=g-nd;if(th!==null)return Math.max(0,Math.min(over,th-nd));return over>0.5?over:0};
   const fac=id=>{const g=got[id]||0,c=cut(id);return c>0&&g>0?Math.max(0,g-c)/g:1};
   let miss=0,hrs=0,worst=0,hit=0,n=0;
-  rs.forEach(e=>{const ids=resolveIds(e),f=ids.length?ids.reduce((a,i)=>a+fac(i),0)/ids.length:1;if(f<=0.0001)return;n++;const q=evPct(e)*f;miss+=q;hrs+=q*evLen(e)/60;if(q>worst)worst=q;if(q>0.0001)hit++});
+  rs.forEach(e=>{const ids=resolveIds(e),f=ids.length?ids.reduce((a,i)=>a+fac(i),0)/ids.length:1;if(f<=0.0001)return;n++;const q=evMissM(e)*f;miss+=q;hrs+=q*evLen(e)/60;if(q>worst)worst=q;if(q>0.0001)hit++});
   const left=[];let lu=0,over=0,tot=0;
   sc.forEach(x=>{const nd=need[x.id],g=got[x.id]||0;tot+=nd;if(nd-g>=(MINLEN-0.01)/L){left.push(x.id);lu+=nd-g}over+=cut(x.id)});
   return {n,miss:Math.round(miss*1000)/1000,hrs:Math.round(hrs*100)/100,worst:Math.round(worst*1000)/1000,hit,lparts:left.length,lunits:Math.round(lu*100)/100,lhours:Math.round(lu*L/60*100)/100,over:Math.round(over*L/60*100)/100,tot:Math.round(tot*L/60*100)/100};
@@ -3233,7 +3244,7 @@ function planHistHTML(){
   return `<details class="groupbox" id="planHist" ${ui.histOpen?'open':''} style="gap:8px"><summary><b>Plan history</b> <span class="small muted">· the last ${normal.length} plan${normal.length===1?'':'s'} made${saved.length?`, and ${saved.length} saved`:''}, to compare and go back to</span></summary>
     <p class="small muted">Content missed adds up, for every rehearsal, the share of it that unavailable people take away: someone who is 30% of one rehearsal and a second rehearsal that misses 15% make 0.45. The lower, the better the plan fits availability. Restoring a plan replaces the events as they are now; the current state is saved in this list first.</p>
     <div class="row" style="align-items:center;gap:8px"><button type="button" class="swt" role="switch" aria-checked="${hist}" data-act="hist-mode" data-m="${hist?'now':'hist'}"><span class="swt-track" aria-hidden="true"><span class="swt-knob"></span></span><span>Historical metrics</span></button><span class="small muted">${hist?'As recorded when each plan was made':'Measured against today’s availability'}</span><button type="button" class="btn sm" data-act="hist-help" aria-expanded="${!!ui.histHelp}" aria-label="What are historical metrics?" title="Historical metrics are the ones attributed to a plan in its original circumstances. Press for more.">?</button></div>
-    ${ui.histHelp?`<div class="note small" role="status"><b>Up-to-date availability</b> measures every plan’s events against the availability map and the allocations as they are today, so the plans can be compared fairly: time a part has beyond its current allocation is shown as “over” and not counted as content, “Time left” follows today’s allocation, and the hours missed are also given as a share of all the allocated time. <b>Historical</b> shows the metrics attributed to each plan in its original circumstances: the availability, allocations and events at the time it was made. They can differ from today’s figures when availability changed since. Its “Rehearsals left” and “Time left” are as recorded then.</div>`:''}
+    ${ui.histHelp?`<div class="note small" role="status"><b>Up-to-date availability</b> measures every plan’s events against the availability map and the allocations as they are today, so the plans can be compared fairly: time a part has beyond its current allocation is shown as “over” and not counted as content, “Time left” follows today’s allocation, and the hours missed are also given as a share of all the allocated time. An instructor who cannot come takes away that rehearsal (all of it when there is one instructor). <b>Historical</b> shows the metrics attributed to each plan in its original circumstances: the availability, allocations and events at the time it was made. They can differ from today’s figures when availability changed since. Its “Rehearsals left” and “Time left” are as recorded then.</div>`:''}
     <div class="tblwrap scroll"><table class="tbl">${head}<tbody>
     ${row('<b>Now</b>',now,`<button class="btn sm" data-act="hist-save-now" title="Keep the plan as it is now for later">Save this plan</button>`,'')}
     ${normal.map(x=>row(label(x),M.get(x),acts(x),'h')).join('')}
