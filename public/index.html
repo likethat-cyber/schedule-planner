@@ -447,7 +447,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 132. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 133. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1434,7 +1434,7 @@ function watchPlan(){
     if(ui.planReady&&(pendingSave||anyEdit())){
       if(lastRemote)S.plan=merge3(normPlan(lastRemote),S.plan,theirs);
       lastRemote=clone(theirs);
-      if(!anyEdit())refresh(true);
+      if(!anyEdit())refresh(true);else refreshHist();
       return;
     }
     lastRemote=clone(theirs);
@@ -2081,8 +2081,13 @@ function refresh(remote){
   const m=metrics();if(remote||lastCap===null)lastCap=m.cap;
   if(remote&&ui.view==='signup'&&!formPristine())return;
   if(remote&&ui.view==='avail'&&ui.limDraft)return;
-  if(remote&&document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))return;
+  if(remote&&document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)){refreshHist();return}
   render();
+}
+/* while somebody is typing the page is not re-drawn, but the plan history table only shows figures, so it is brought up to date on its own: availability or allocations changed by somebody else show at once */
+function refreshHist(){
+  try{const d=document.getElementById('planHist');if(!d||!isProducer()||d.contains(document.activeElement))return;
+    const t=document.createElement('div');t.innerHTML=planHistHTML();const n=t.firstElementChild;if(n)d.replaceWith(n)}catch(e){}
 }
 function renderHead(){
   const m=ui.ready?me():null,nav=$('#nav'),who=$('#who');
@@ -3278,7 +3283,7 @@ function planHistHTML(){
   const normal=h.filter(x=>!x.saved),saved=h.filter(x=>x.saved);
   return `<details class="groupbox" id="planHist" ${ui.histOpen?'open':''} style="gap:8px"><summary><b>Plan history</b> <span class="small muted">· the last ${normal.length} plan${normal.length===1?'':'s'} made${saved.length?`, and ${saved.length} saved`:''}, to compare and go back to</span></summary>
     <p class="small muted">Content missed adds up, for every rehearsal, the share of it that unavailable people take away: someone who is 30% of one rehearsal and a second rehearsal that misses 15% make 0.45. The lower, the better the plan fits availability. Restoring a plan brings back its suggested rehearsals; events made by hand or frozen (and their notes) stay as they are now. The current state is saved in this list first.</p>${ui.histNote?`<div class="note warn small" role="status">${esc(ui.histNote)}</div>`:''}
-    <div class="row" style="align-items:center;gap:8px"><button type="button" class="swt" role="switch" aria-checked="${hist}" data-act="hist-mode" data-m="${hist?'now':'hist'}"><span class="swt-track" aria-hidden="true"><span class="swt-knob"></span></span><span>Historical metrics</span></button><span class="small muted">${hist?'As recorded when each plan was made':'Measured against today’s availability'}</span><button type="button" class="btn sm" data-act="hist-help" aria-expanded="${!!ui.histHelp}" aria-label="What are historical metrics?" title="Historical metrics are the ones attributed to a plan in its original circumstances. Press for more.">?</button></div>
+    <div class="row" style="align-items:center;gap:8px"><button type="button" class="swt" role="switch" aria-checked="${hist}" data-act="hist-mode" data-m="${hist?'now':'hist'}"><span class="swt-track" aria-hidden="true"><span class="swt-knob"></span></span><span>Historical metrics</span></button><span class="small muted">${hist?'As recorded when each plan was made':'Measured against today’s availability and allocations, calculated at '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}</span><button type="button" class="btn sm" data-act="hist-help" aria-expanded="${!!ui.histHelp}" aria-label="What are historical metrics?" title="Historical metrics are the ones attributed to a plan in its original circumstances. Press for more.">?</button></div>
     ${ui.histHelp?`<div class="note small" role="status"><b>Up-to-date availability</b> measures every plan’s events against the availability map and the allocations as they are today, so the plans can be compared fairly: time a part has beyond its current allocation is shown as “over” and not counted as content, “Time left” follows today’s allocation, and the hours missed are also given as a share of all the allocated time. An instructor who cannot come takes away that rehearsal (all of it when there is one instructor). <b>Historical</b> shows the metrics attributed to each plan in its original circumstances: the availability, allocations and events at the time it was made. They can differ from today’s figures when availability changed since. Its “Rehearsals left” and “Time left” are as recorded then.</div>`:''}
     <div class="tblwrap scroll"><table class="tbl">${head}<tbody>
     ${row('<b>Now</b>',now,`<button class="btn sm" data-act="hist-save-now" title="Keep the plan as it is now for later">Save this plan</button>`,'')}
