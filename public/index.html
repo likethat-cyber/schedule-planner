@@ -441,7 +441,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 125. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 126. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3242,7 +3242,7 @@ function planHistHTML(){
   const head=`<thead><tr><th>Plan</th><th title="Sum over all rehearsals of the share of content missed. Lower is better.">Content missed</th><th title="The same, weighted by the length of each rehearsal">Hours missed</th><th title="Rehearsals where somebody required is unavailable">Rehearsals affected</th><th title="The rehearsal with the most missed">Worst</th><th title="Rehearsals still left to schedule">Rehearsals left</th><th>Time left</th><th></th></tr></thead>`;
   const normal=h.filter(x=>!x.saved),saved=h.filter(x=>x.saved);
   return `<details class="groupbox" id="planHist" ${ui.histOpen?'open':''} style="gap:8px"><summary><b>Plan history</b> <span class="small muted">· the last ${normal.length} plan${normal.length===1?'':'s'} made${saved.length?`, and ${saved.length} saved`:''}, to compare and go back to</span></summary>
-    <p class="small muted">Content missed adds up, for every rehearsal, the share of it that unavailable people take away: someone who is 30% of one rehearsal and a second rehearsal that misses 15% make 0.45. The lower, the better the plan fits availability. Restoring a plan replaces the events as they are now; the current state is saved in this list first.</p>
+    <p class="small muted">Content missed adds up, for every rehearsal, the share of it that unavailable people take away: someone who is 30% of one rehearsal and a second rehearsal that misses 15% make 0.45. The lower, the better the plan fits availability. Restoring a plan brings back its suggested rehearsals; events made by hand or frozen (and their notes) stay as they are now. The current state is saved in this list first.</p>${ui.histNote?`<div class="note warn small" role="status">${esc(ui.histNote)}</div>`:''}
     <div class="row" style="align-items:center;gap:8px"><button type="button" class="swt" role="switch" aria-checked="${hist}" data-act="hist-mode" data-m="${hist?'now':'hist'}"><span class="swt-track" aria-hidden="true"><span class="swt-knob"></span></span><span>Historical metrics</span></button><span class="small muted">${hist?'As recorded when each plan was made':'Measured against today’s availability'}</span><button type="button" class="btn sm" data-act="hist-help" aria-expanded="${!!ui.histHelp}" aria-label="What are historical metrics?" title="Historical metrics are the ones attributed to a plan in its original circumstances. Press for more.">?</button></div>
     ${ui.histHelp?`<div class="note small" role="status"><b>Up-to-date availability</b> measures every plan’s events against the availability map and the allocations as they are today, so the plans can be compared fairly: time a part has beyond its current allocation is shown as “over” and not counted as content, “Time left” follows today’s allocation, and the hours missed are also given as a share of all the allocated time. An instructor who cannot come takes away that rehearsal (all of it when there is one instructor). <b>Historical</b> shows the metrics attributed to each plan in its original circumstances: the availability, allocations and events at the time it was made. They can differ from today’s figures when availability changed since. Its “Rehearsals left” and “Time left” are as recorded then.</div>`:''}
     <div class="tblwrap scroll"><table class="tbl">${head}<tbody>
@@ -3734,7 +3734,7 @@ function newEventDraft(date,time){
 }
 /* a double: a second part rehearsed at the same time in another room */
 /* what makes an event what it is, without the marks the planner keeps */
-function evSig(x){const IGN=new Set(['id','sug','src','dbl','par','dblAuto','adNone','hand']);return JSON.stringify(Object.keys(x).filter(k=>!IGN.has(k)&&x[k]!==''&&x[k]!==undefined).sort().map(k=>[k,x[k]]))}
+function evSig(x){const IGN=new Set(['id','sug','src','dbl','par','dblAuto','adNone','hand','locDef']);return JSON.stringify(Object.keys(x).filter(k=>!IGN.has(k)&&x[k]!==''&&x[k]!==undefined).sort().map(k=>[k,x[k]]))}
 /* A person who only supports is needed for part of an event, as long as their weight (a third for a supporting role). Needed in two events at the same time, they can attend each for its own part, as long as the two parts fit in the time the two events cover together. This is how manual changes are judged; the automatic planner still keeps such people out of overlapping rehearsals. */
 let SN_CACHE=null; /* while a plan is made the same parts are compared again and again: who they need is remembered for that one plan */
 const snInfo=e=>{if(!SN_CACHE)return {ps:eventParticipants(e),tm:null};const k=[resolveIds(e).join(','),e.work||'',e.mgr||'',e.ad||'',(e.people||[]).join(','),(e.exclude||[]).join(','),e.uni?1:0].join('|');let v=SN_CACHE.get(k);if(!v){v={ps:eventParticipants(e),tm:null};SN_CACHE.set(k,v)}return v};
@@ -5528,7 +5528,12 @@ document.addEventListener('click',e=>{
       ui.histConfirm=null;
       recordPlan('restore'); /* the state as it is now stays in the list */
       const snap=(S.plan.hist||[]).find(x=>x.id===h.id)||h;
-      S.plan.events=clone(snap.events);S.plan.sugg=Object.assign({},S.plan.sugg||{},{left:clone(snap.left),needBy:clone(snap.then||null),at:Date.now()});S.plan.sugg.sig=snap.sig||'old'; /* a restored plan was made for the data of its time: if availability, allocations or events differ now, it is shown as out of date */
+      /* only the suggested rehearsals go back: what was made by hand or frozen (with its notes) stays as it is now. A restored suggestion that would run at the same time as one of those, with somebody needed in both, is left out */
+      {const keep=S.plan.events.filter(e=>!e.sug),back=clone(snap.events).filter(e=>e.sug&&!e.auto);let out=0;
+       const clash=e=>e.time&&keep.some(k=>k.type==='rehearsal'&&k.time&&k.date===e.date&&toMin(k.time)<toMin(e.time)+evLen(e)&&toMin(e.time)<toMin(k.time)+evLen(k)&&eventParticipants(k).some(i=>eventParticipants(e).includes(i)));
+       const kept=back.filter(e=>{if(clash(e)){out++;return false}return true});
+       S.plan.events=[...keep,...kept];ui.histNote=out?out+' suggested rehearsal'+(out===1?'':'s')+' of the restored plan '+(out===1?'was':'were')+' left out: '+(out===1?'it':'they')+' would run at the same time as an event made by hand or frozen, with somebody needed in both.':''}
+      S.plan.sugg=Object.assign({},S.plan.sugg||{},{left:clone(snap.left),needBy:clone(snap.then||null),at:Date.now()});S.plan.sugg.sig=snap.sig||'old'; /* a restored plan was made for the data of its time: if availability, allocations or events differ now, it is shown as out of date */
       ui.sel=null;commit();break}
     case 'del-event':{const x=S.plan.events.find(v=>v.id===d.id);if(!isProducer()&&!cosOwns(x))break;if(x&&x.actrun){S.plan.actRun=S.plan.actRun||{date:'',off:false};S.plan.actRun.off=true}
       /* a deleted event only makes room: its day stays in the pool and is planned again. Only the days of events that people added are kept as they are */
@@ -5614,7 +5619,7 @@ document.addEventListener('click',e=>{
     case 'unfreeze-range':{if(!isProducer())break;S.plan.frozenRanges=(S.plan.frozenRanges||[]).filter(x=>x!==d.r);commit();break}
     case 'freeze-ev':{const e=S.plan.events.find(x=>x.id===d.id);if(!e||!(isProducer()||cosOwns(e)))break;freezeEvent(e,!e.frz);commit();break}
     case 'freeze-day':{if(!isProducer())break;const fd=S.plan.frozenDays=S.plan.frozenDays||[];const i=fd.indexOf(d.d);if(i>=0)fd.splice(i,1);else fd.push(d.d);commit();break}
-    case 'suggest-plan':{if(!isProducer())break;ui.sugErr='';suggestPlanBest(7000).then(g=>{if(!g){if(!ui.sugErr)ui.sugErr='The plan could not be made. Try again.';render()}}).catch(err=>{ui.sugBusy=false;ui.sugErr='Something went wrong while planning ('+(err&&err.message||err)+'). Nothing was changed; please tell the developer.';try{console.error(err)}catch(x){}render()});break}
+    case 'suggest-plan':{if(!isProducer())break;ui.sugErr='';ui.histNote='';suggestPlanBest(7000).then(g=>{if(!g){if(!ui.sugErr)ui.sugErr='The plan could not be made. Try again.';render()}}).catch(err=>{ui.sugBusy=false;ui.sugErr='Something went wrong while planning ('+(err&&err.message||err)+'). Nothing was changed; please tell the developer.';try{console.error(err)}catch(x){}render()});break}
     case 'add-scene':{
       if(!isProducer()||!ui.edit.parts)break;
       const sc=scenes(),sel=$('#add-at'),raw=d.at!==undefined?d.at:(sel?sel.value:''),at=raw===''?sc.length-1:Math.min(+raw,sc.length-1),prev=sc[at];
