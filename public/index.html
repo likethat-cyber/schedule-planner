@@ -389,7 +389,10 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 .ev2 .evtop{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}
 .ev2 .evhead{min-width:0;flex:1;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;line-height:1.25}
 .ev2 .evhead .chip{font-size:11px;padding:1px 8px}
-.ev2 .evtools{display:flex;gap:4px;flex:none}
+.ev2 .evtools{display:flex;gap:4px;flex:none;position:relative}
+.evmenu{position:absolute;right:0;top:100%;z-index:30;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:4px;display:flex;flex-direction:column;min-width:140px;white-space:nowrap}
+.evmenu button{border:0;background:transparent;text-align:left;padding:8px 12px;border-radius:7px;cursor:pointer;font:inherit;color:inherit}
+.evmenu button:hover{background:var(--soft)}.evmenu .danger{color:var(--bad)}
 .ev2 .evtools .btn{padding:3px 8px;font-size:12px}
 .ev2 .small{margin-top:2px}
 .ev2 .missline{margin-top:4px}
@@ -441,7 +444,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 130. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 131. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3620,7 +3623,11 @@ function evRowHTML(e,prod,sub){
   const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}`:`<b>${EVT[e.type].name}</b>`;
   const ms0=missOf(e),hz=evHeat(e),chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${hz}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${partCount(e).out?partCount(e).out+' of '+partCount(e).all+' participants unavailable':(cf.some(x=>x.id===e.ad)&&!eventInstructors(e).some(x=>cf.some(c=>c.id===x.p.id))?'assistant director unavailable':'instructor unavailable')}</span>`:''}${evBadges(e)}${prod&&!e.auto?pubChip(e.id):''}${(!sub||sub==='seq'||sub==='lane')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
   const sec=`${sub||byPart?`<div class="small muted" dir="auto">${[byPart&&!sub?(e.actrun?'Run':'Rehearsal'):'',e.loc?locShow(e):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+locShow(e):''}${ins}</div>`}`;
-  const btns=can?`<div class="evtools"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}" title="Edit this event" aria-label="Edit">${sub===true||sub==='lane'?'✎':'✎ Edit'}</button>${prod&&!e.auto&&pubStateOf(e.id)!=='same'&&pubStateOf(e.id)?`<button class="btn sm" data-act="pub-ev" data-id="${e.id}" title="Publish only this event: the rest of the published schedule stays as it is" aria-label="Publish this event">${sub===true||sub==='lane'?'⇧':'⇧ Publish'}</button>`:''}${(prod||cosOwns(e))&&e.type==='rehearsal'&&!e.auto&&(e.sug||e.frz)?`<button class="btn sm" data-act="freeze-ev" data-id="${e.id}" title="${e.frz?'Unfreeze: make it a suggestion again, the next plan may move it':'Freeze: the next plan keeps this event as it is and works around it'}" aria-label="${e.frz?'Unfreeze':'Freeze'}">${e.frz?'Unfreeze':'❄'}</button>`:''}${(prod||cosOwns(e))?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}" title="Delete this event" aria-label="Delete">🗑</button>`):''}</div>`:'';
+  const btns=can?(()=>{
+    /* one "options" button: Edit, Publish, Freeze and Delete are in its menu, so the card keeps its room in a narrow lane */
+    const open=ui.evMenu===e.id,pubS=prod&&!e.auto?pubStateOf(e.id):'',frz=(prod||cosOwns(e))&&e.type==='rehearsal'&&!e.auto&&(e.sug||e.frz),del=prod||cosOwns(e);
+    const it=(act,txt,tip,cls)=>`<button role="menuitem" ${cls?`class="${cls}" `:''}data-act="${act}" data-id="${e.id}"${tip?` title="${esc(tip)}"`:''}>${txt}</button>`;
+    return `<div class="evtools"><button class="kebab" data-act="ev-menu" data-id="${e.id}" aria-label="Options" aria-haspopup="menu" aria-expanded="${open}" title="Options">⋯</button>${open?`<div class="evmenu" role="menu">${it('edit-event','✎ Edit','Edit this event')}${pubS&&pubS!=='same'?it('pub-ev','⇧ Publish','Publish only this event: the rest of the published schedule stays as it is'):''}${frz?it('freeze-ev',e.frz?'Unfreeze':'❄ Freeze',e.frz?'Make it a suggestion again: the next plan may move it':'The next plan keeps this event as it is and works around it'):''}${del?(ui.confirm===e.id?it('del-event','Confirm delete','','danger'):it('ask-del','🗑 Delete','Delete this event','danger')):''}</div>`:''}</div>`})():'';
   const gc=`<a href="${esc(gcalLink(e))}" target="_blank" rel="noopener" title="Add to Google Calendar">＋ Google Calendar</a>`;
   return `<div class="${sub?'evsub':'evrow'} ev2 ${cf.length?'bad h'+hz:''} ${fo?'focus':''}" data-ev="${e.id}"><div class="evtop"><div class="evhead">${head}${chips}</div>${btns}</div><div style="min-width:0">
       ${sec.replace(/^(<div[^>]*>)([\s\S]*)<\/div>$/,(m,o,c)=>o+c+(c.trim()?' · ':'')+gc+'</div>')}
@@ -5463,10 +5470,11 @@ function prodDay(date){
 /* ---------- click handling ---------- */
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act]');
-  if(!el){if(ui.menuRow!==null&&!e.target.closest('.rowmenu')){ui.menuRow=null;render()}return}
+  if(!el){if(ui.menuRow!==null&&!e.target.closest('.rowmenu')){ui.menuRow=null;render()}if(ui.evMenu&&!e.target.closest('.evmenu')){if(ui.confirm===ui.evMenu)ui.confirm=null;ui.evMenu=null;render()}return}
   if(/^(INPUT|SELECT)$/.test(el.tagName))return;
   const a=el.dataset.act,d=el.dataset;
   if(ui.menuRow!==null&&a!=='row-menu'&&a!=='del-scene')ui.menuRow=null;
+  if(ui.evMenu&&a!=='ev-menu'&&a!=='ask-del'){if(ui.confirm===ui.evMenu&&a!=='del-event')ui.confirm=null;ui.evMenu=null}
   if(a&&a.startsWith('o-')&&orchAct(a,d))return;
   switch(a){
     case 'page':goPage(d.k);break;
@@ -5676,6 +5684,7 @@ document.addEventListener('click',e=>{
     case 'freeze-range':{if(!isProducer()||!ui.frFrom||!ui.frTo||ui.frTo<ui.frFrom)break;const fr=S.plan.frozenRanges=S.plan.frozenRanges||[],k=ui.frFrom+'>'+ui.frTo;if(!fr.includes(k))fr.push(k);ui.frFrom=ui.frTo='';commit();break}
     case 'unfreeze-range':{if(!isProducer())break;S.plan.frozenRanges=(S.plan.frozenRanges||[]).filter(x=>x!==d.r);commit();break}
     case 'freeze-ev':{const e=S.plan.events.find(x=>x.id===d.id);if(!e||!(isProducer()||cosOwns(e)))break;freezeEvent(e,!e.frz);commit();break}
+    case 'ev-menu':{ui.evMenu=ui.evMenu===d.id?null:d.id;if(!ui.evMenu&&ui.confirm===d.id)ui.confirm=null;render();break}
     case 'pub-ev':{publishEvent(d.id);break}
     case 'pub-day':{publishDay(d.sp==='orch'?'orch':'cast',d.d);break}
     case 'freeze-day':{if(!isProducer())break;const fd=S.plan.frozenDays=S.plan.frozenDays||[];const i=fd.indexOf(d.d);if(i>=0)fd.splice(i,1);else fd.push(d.d);commit();break}
