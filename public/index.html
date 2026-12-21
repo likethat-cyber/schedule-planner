@@ -441,7 +441,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 126. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 127. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1340,6 +1340,12 @@ function mergeVal(b,m,t,depth){
 function merge3(base,mine,theirs){
   const bb=base||{},out=Object.assign({},theirs||{});
   Object.keys(mine).forEach(k=>{const v=mergeVal(bb[k],mine[k],(theirs||{})[k],0);if(v!==undefined)out[k]=v});
+  /* an event somebody else added or changed, that is not a suggestion (by hand or frozen), is never lost because my copy did not have it: a new plan throws away the old suggestions, and must not take with it an event that was changed or added meanwhile */
+  const th=(theirs||{}).events;
+  if(Array.isArray(th)&&Array.isArray(out.events)){
+    const have=new Set(out.events.map(e=>e&&e.id)),bm=new Map(((bb.events)||[]).map(e=>[e&&e.id,e]));
+    th.forEach(e=>{if(e&&e.id&&!have.has(e.id)&&!e.sug&&!e.auto&&e.type==='rehearsal'&&!(bm.has(e.id)&&sameJ(bm.get(e.id),e)))out.events.push(e)});
+  }
   return out;
 }
 /* the plan as the shared store last had it: the version my changes are measured against */
