@@ -61,7 +61,7 @@ function buildFeed(prodId, events, now) {
     }
     const pre = e.kind === 'uni' ? '⊕ ' : e.kind === 'orch' ? 'Orch · ' : '';
     L.push('SUMMARY:' + icsEsc(pre + (e.title || 'Rehearsal')));
-    if (e.loc) L.push('LOCATION:' + icsEsc(e.loc));
+    if (e.loc) L.push('LOCATION:' + icsEsc(e.loc + (e.addr ? ', ' + e.addr : '')));
     if (e.note) L.push('DESCRIPTION:' + icsEsc(e.note));
     L.push('END:VEVENT');
   });

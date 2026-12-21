@@ -441,7 +441,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 122. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 123. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1854,7 +1854,25 @@ const groupName=g=>g.name||g.ids.map(i=>{const s=scenes().find(x=>x.id===i);retu
 const dblCfg=()=>{const d=S.plan.dbl||{};return {days:Array.isArray(d.days)?d.days:null,venues:Array.isArray(d.venues)?d.venues:[],venue:d.venue||''}};
 const venueByName=n=>{const t=String(n||'').trim().toLowerCase();return t?dblCfg().venues.find(v=>v.name.toLowerCase()===t)||null:null};
 const defVenue=()=>{const c=dblCfg();return c.venues.find(v=>v.id===c.venue)||null};
-const dayDoubles=date=>{const c=dblCfg();if(c.days&&!c.days.includes(parseISO(date).getDay()))return false;const v=defVenue();return v?v.double!==false:true};
+/* where a rehearsal on a date is held, and why: a location chosen for the day wins, then the default of its sub-period, then the default of its period (rehearsals, runs, performances), then the usual location */
+function locOn(date){
+  const c=S.plan.dbl||{},V=dblCfg().venues;if(!V.length||!date)return null;
+  const get=id=>V.find(v=>v.id===id)||null;
+  const rs=Object.values(c.locDays||{}).filter(r=>r&&r.from&&r.loc&&date>=r.from&&date<=(r.to||r.from)&&get(r.loc)).sort((a,b)=>b.from.localeCompare(a.from));
+  if(rs.length)return {v:get(rs[0].loc),def:false,why:'chosen for this day'};
+  const sub=subAtDate(date);if(sub&&sub.loc&&get(sub.loc))return {v:get(sub.loc),def:true,why:'default of '+(sub.name||'the sub-period')};
+  const t=S.plan.days&&S.plan.days[date],bp=c.byPeriod||{};if(t&&bp[t]&&get(bp[t]))return {v:get(bp[t]),def:true,why:'default of the '+((PERIODS[t]||{}).name||t)+' period'};
+  const u=get(c.venue);return u?{v:u,def:true,why:'the usual location'}:null;
+}
+const venueOn=d=>((locOn(d)||{}).v||{}).name||'';
+/* a location as shown: its name, its address, and a note when it is the default */
+const locAddr=e=>{const v=venueByName(e&&e.loc);return v&&v.address?v.address:''};
+const locShow=e=>e&&e.loc?`<span dir="auto">${esc(e.loc)}</span>${locAddr(e)?` <span dir="auto" class="muted">(${esc(locAddr(e))})</span>`:''}${e.locDef?` <span class="chip" title="${esc('This is the '+e.locDef)}">default</span>`:''}`:'';
+/* the last step of a plan: every suggested rehearsal gets the location of its day */
+function applyLocations(){
+  S.plan.events.forEach(e=>{if(!e.sug||e.frz||e.type!=='rehearsal')return;const r=locOn(e.date);if(r){e.loc=r.v.name;if(r.def)e.locDef=r.why;else delete e.locDef}else{delete e.locDef}});
+}
+const dayDoubles=date=>{const c=dblCfg();if(c.days&&!c.days.includes(parseISO(date).getDay()))return false;const v=(locOn(date)||{}).v||defVenue();return v?v.double!==false:true};
 /* a rehearsal held in a venue that fits one rehearsal at a time cannot have a partner there */
 const slotDoubles=e=>{const v=venueByName(e.loc);return v?v.double!==false:dayDoubles(e.date)};
 /* a part's allocation can be counted in rehearsals or in hours. A Chief of Section chooses for their section, a producer for the rest. It is stored in rehearsals. */
@@ -1954,7 +1972,7 @@ const SNAP={
 };
 const anyEdit=()=>Object.values(ui.edit).some(Boolean);
 function startEdit(k){if(ui.edit[k])return;ui.snap[k]=JSON.stringify(SNAP[k]());ui.edit[k]=true}
-function saveEdit(k){if(SNAP[k])Object.keys(SNAP[k]()).forEach(x=>released.add(x));ui.edit[k]=false;delete ui.snap[k];if(isProducer())syncPlanned();savePlan()}
+function saveEdit(k){if(SNAP[k])Object.keys(SNAP[k]()).forEach(x=>released.add(x));ui.edit[k]=false;delete ui.snap[k];if(isProducer()){syncPlanned();if(k==='frame'){try{applyLocations()}catch(x){}}}savePlan()}
 function cancelEdit(k){
   if(!ui.edit[k])return;
   const o=JSON.parse(ui.snap[k]);Object.assign(S.plan,o);
@@ -2576,7 +2594,7 @@ function liveSugg(){
   return {made:evs.length,conflicts,instConflicts,left,at:g.at,sig:g.sig};
 }
 function planSig(){
-  const raw=JSON.stringify(['alg73',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,S.plan.dbl,S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify(['alg73',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -2917,7 +2935,7 @@ function suggestPlanCore(opt){
   function put(b){
     const dbl=b.items.length>1?uid('d'):'';
     b.evs.forEach(({ev,r},k)=>{
-      const e={...ev,id:uid('e'),loc:venue,from:'',to:'',sec:'',sug:true,src:b.d};if(dbl)e.dbl=dbl;
+      const e={...ev,id:uid('e'),loc:venueOn(b.d),from:'',to:'',sec:'',sug:true,src:b.d};if(dbl)e.dbl=dbl;
       S.plan.events.push(e);made++;if(r.bad)conflicts++;if(r.ib)instC++;
       const x=b.items[k];noteMissed(x,r);if(hasSupport(x.s))coreN[x.s.id]=(coreN[x.s.id]||0)+1;(partDates[x.s.id]=partDates[x.s.id]||[]).push(b.d);if(x.t){const td=typeDates[x.s.id]=typeDates[x.s.id]||{};(td[x.t]=td[x.t]||[]).push(b.d)}lastIdx[x.s.id]=Math.max(lastIdx[x.s.id]||0,b.i);gotBy[x.s.id]=(gotBy[x.s.id]||0)+b.c;
     });
@@ -2946,7 +2964,7 @@ function suggestPlanCore(opt){
     if(pick<0)return false;
     const {ev,len,q}=pb,c=len/L,dbl=M.dbl||uid('d');noteMissed(q,pb.r);
     if(!M.dbl){M.dbl=dbl;if(!M.sug)M.dblAuto=true}
-    S.plan.events.push({...ev,id:uid('e'),loc:M.loc||venue,from:'',to:'',sec:'',sug:true,src:M.date,dbl,par:true});made++;
+    S.plan.events.push({...ev,id:uid('e'),loc:M.loc||venueOn(M.date),from:'',to:'',sec:'',sug:true,src:M.date,dbl,par:true});made++;
     if(hasSupport(q.s))coreN[q.s.id]=(coreN[q.s.id]||0)+1;
     (partDates[q.s.id]=partDates[q.s.id]||[]).push(M.date);if(q.t){const td=typeDates[q.s.id]=typeDates[q.s.id]||{};(td[q.t]=td[q.t]||[]).push(M.date)}
     gotBy[q.s.id]=(gotBy[q.s.id]||0)+c;
@@ -3115,6 +3133,7 @@ function suggestPlanCore(opt){
   {const keep=clone(S.plan.events);try{mergeSameParts()}catch(err){S.plan.events=keep;try{console.error(err)}catch(x){}}}
   if(!SKIP_IMPROVE){const keep=clone(S.plan.events);try{improveBySwaps(runD,dates);tidyDays(dates);mergeSameParts()}catch(err){S.plan.events=keep;try{console.error(err)}catch(x){}}}
   assignAssistants(rnd);
+  applyLocations(); /* the last step: the locations of the days go in, the default ones marked */
   order.forEach(x=>{const got=gotBy[x.s.id]||0;if(x.need-got>=(MINLEN-0.01)/L)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
   S.plan.events.forEach(e=>{if(!keptIds.has(e.id)&&e.type==='rehearsal'&&!e.auto&&!e.frz){e.sug=true;delete e.hand}});
   S.plan.sugg={at:Date.now(),sig:planSig(),made,conflicts,instConflicts:instC,left,need:needAll,needBy:Object.fromEntries(order.map(x=>[x.s.id,Math.round(x.need*1000)/1000])),days:dates.length};
@@ -3247,7 +3266,7 @@ function buildICS(mine){
   const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Rehearsal Planner//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:'+icsEsc(pn)];
   evs.forEach(e=>{const t=evSpan(e);
     L.push('BEGIN:VEVENT','UID:'+e.id+'.'+ui.prod+'@rehearsal-planner','DTSTAMP:'+stamp,t.allDay?'DTSTART;VALUE=DATE:'+t.a:'DTSTART:'+t.a,t.allDay?'DTEND;VALUE=DATE:'+t.b:'DTEND:'+t.b,'SUMMARY:'+icsEsc(evTitle(e)));
-    if(e.loc)L.push('LOCATION:'+icsEsc(e.loc));
+    if(e.loc)L.push('LOCATION:'+icsEsc(e.loc+(locAddr(e)?', '+locAddr(e):'')));
     L.push('DESCRIPTION:'+icsEsc(evDescr(e)),'END:VEVENT')});
   L.push('END:VCALENDAR');
   return {text:L.map(icsFold).join('\r\n')+'\r\n',n:evs.length};
@@ -3431,9 +3450,22 @@ function doublesHTML(){
   return `<div class="groupbox" id="dblSet" style="gap:10px;border-top:1px solid var(--line);padding-top:12px"><div><b>Doubles</b><p class="small muted">A double is two parts rehearsed at the same time in two rooms. The plan uses them whenever two parts need different people. A rehearsal that should be on its own can be edited in its event. A venue that fits one rehearsal at a time stops doubles there.</p></div>
     <div class="f"><span>Days with doubles</span><div class="chips"><label class="pick"><input type="radio" name="dbl-days" value="all" ${some?'':'checked'}><span>Every rehearsal day</span></label><label class="pick"><input type="radio" name="dbl-days" value="some" ${some?'checked':''}><span>Only certain days of the week</span></label></div>
       ${some?`<div class="chips">${DOW.map((x,i)=>`<label class="pick"><input type="checkbox" name="dbl-day" value="${i}" ${c.days.includes(i)?'checked':''}><span>${x}</span></label>`).join('')}</div><p class="small muted">The other days have a single venue: one rehearsal at a time.</p>`:''}</div>
-    <div class="f"><span>Venues <span class="small muted">(optional)</span></span>
-      ${c.venues.length?`<div class="tblwrap"><table class="tbl"><thead><tr><th>Venue</th><th>Fits two rehearsals at once</th><th>Usual venue</th><th></th></tr></thead><tbody>${c.venues.map(v=>`<tr><td dir="auto"><b>${esc(v.name)}</b></td><td class="c"><input type="checkbox" name="venue-dbl" value="${v.id}" ${v.double!==false?'checked':''} aria-label="${esc(v.name)} fits two rehearsals at once"></td><td class="c"><input type="radio" name="venue-def" value="${v.id}" ${c.venue===v.id?'checked':''} aria-label="${esc(v.name)} is the usual venue"></td><td><button type="button" class="btn sm danger" data-act="venue-del" data-id="${v.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="small muted">No venues yet. Add the places you rehearse in, and say which fit two rehearsals at once. The location of an event picks its venue.</p>'}
-      <div class="row"><input type="text" id="venue-new" dir="auto" placeholder="Venue name" style="max-width:260px" aria-label="New venue"><button type="button" class="btn sm" data-act="venue-add">Add venue</button></div></div></div>`;
+    <p class="small muted">Which locations fit two rehearsals at once is set in Locations, above.</p></div>`;
+}
+/* the Locations part of the production setting: places with a name and an address, which one is the default of each period and sub-period, and the locations of particular days */
+function locationsHTML(){
+  const c=dblCfg(),V=c.venues,bp=(S.plan.dbl&&S.plan.dbl.byPeriod)||{},days=Object.entries((S.plan.dbl&&S.plan.dbl.locDays)||{}).map(([id,r])=>({id,...r})).sort((x,y)=>(x.from||'').localeCompare(y.from||''));
+  const opt=(sel,none)=>`${none?`<option value="">${none}</option>`:''}${V.map(v=>`<option value="${v.id}" ${sel===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}`;
+  const periods=['reg','runs','perf'].filter(k=>PERIODS[k]);
+  const dd=ui.locDay||{};
+  return `<div class="groupbox" id="locSet" style="gap:10px;border-top:1px solid var(--line);padding-top:12px"><div><b>Locations</b><p class="small muted">The places you rehearse in. Each rehearsal of a new plan gets the location of its day: one chosen for that day, otherwise the default of its sub-period, otherwise the default of its period, otherwise the usual location. Default ones are marked as such.</p></div>
+    ${V.length?`<div class="tblwrap"><table class="tbl"><thead><tr><th>Name</th><th>Address</th><th>Fits two rehearsals at once</th><th>Usual location</th><th></th></tr></thead><tbody>${V.map(v=>`<tr><td><input type="text" dir="auto" maxlength="80" data-loc="${v.id}" data-f="name" value="${esc(v.name)}" aria-label="Name"></td><td><input type="text" dir="auto" maxlength="200" data-loc="${v.id}" data-f="address" value="${esc(v.address||'')}" placeholder="Street, city" aria-label="Address of ${esc(v.name)}"></td><td class="c"><input type="checkbox" name="venue-dbl" value="${v.id}" ${v.double!==false?'checked':''} aria-label="${esc(v.name)} fits two rehearsals at once"></td><td class="c"><input type="radio" name="venue-def" value="${v.id}" ${c.venue===v.id?'checked':''} aria-label="${esc(v.name)} is the usual location"></td><td><button type="button" class="btn sm danger" data-act="venue-del" data-id="${v.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="small muted">No locations yet. Add the places you rehearse in.</p>'}
+    <div class="row"><input type="text" id="venue-new" dir="auto" maxlength="80" placeholder="Name" style="max-width:220px" aria-label="New location name"><input type="text" id="venue-addr" dir="auto" maxlength="200" placeholder="Address (optional)" style="max-width:300px" aria-label="New location address"><button type="button" class="btn sm" data-act="venue-add">Add location</button></div>
+    ${V.length?`<div class="f"><span>Default location of a period <span class="small muted">(empty: the usual location)</span></span><div class="formgrid">${periods.map(k=>`<label class="f">${esc(PERIODS[k].name)}<select data-locp="${k}">${opt(bp[k]||'','Usual location')}</select></label>`).join('')}</div><p class="small muted">A sub-period has its own default, in its card below.</p></div>
+    <div class="f"><span>Locations of particular days <span class="small muted">(they win over every default, whichever parts rehearse)</span></span>
+      ${days.length?`<div class="tblwrap"><table class="tbl"><thead><tr><th>From</th><th>To</th><th>Location</th><th></th></tr></thead><tbody>${days.map(r=>`<tr><td>${esc(fmtDate(r.from,{day:'numeric',month:'short',year:'numeric'}))}</td><td>${r.to&&r.to!==r.from?esc(fmtDate(r.to,{day:'numeric',month:'short',year:'numeric'})):'<span class="muted">same day</span>'}</td><td><select data-locd="${r.id}" aria-label="Location of the day">${opt(r.loc,'')}</select></td><td><button type="button" class="btn sm danger" data-act="locday-del" data-id="${r.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="small muted">None. Pick a day (and a last day for a stretch) and a location.</p>'}
+      <div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:6px">Day<input type="date" id="locd-from" value="${esc(dd.from||'')}"></label><label class="f" style="flex-direction:row;align-items:center;gap:6px">Last day <span class="small muted">(optional)</span><input type="date" id="locd-to" value="${esc(dd.to||'')}"></label><select id="locd-loc" aria-label="Location for these days">${opt(dd.loc||'','Location…')}</select><button type="button" class="btn sm" data-act="locday-add">Add</button></div>
+      ${ui.locMsg?`<div class="note warn small" role="alert">${esc(ui.locMsg)}</div>`:''}</div>`:''}</div>`;
 }
 const frameSet=()=>!!(S.plan.frame.first&&S.plan.frame.last);
 const frameOpen=()=>!!ui.edit.frame||(ui.frameOpen===undefined?!frameSet():ui.frameOpen);
@@ -3461,6 +3493,7 @@ function subPeriodsHTML(){
       <div class="f"><span>Rehearsal days <span class="small muted">(optional; none means the days of the whole period)</span></span><div class="chips">${DOW.map((n,i)=>`<label class="pick"><input type="checkbox" data-sub="${x.id}" data-f="day" value="${i}" ${days.includes(i)?'checked':''}><span>${n}</span></label>`).join('')}</div></div>
       ${days.length||String(x.rule||'').trim()?'':`<label class="f" style="flex-direction:row;align-items:center;gap:8px">Rehearsals per week<input type="number" min="0" max="14" data-sub="${x.id}" data-f="rate" value="${x.rate!=null&&x.rate!==''?esc(String(x.rate)):S.plan.rate.reg}"></label>`}
       <div class="formgrid">${ruleFieldHTML(`data-sub="${x.id}" data-f="rule"`,x.rule,x.from,x.to)}</div>
+      ${dblCfg().venues.length?`<label class="f">Default location<select data-sub="${x.id}" data-f="loc"><option value="">Follows the period</option>${dblCfg().venues.map(v=>`<option value="${v.id}" ${x.loc===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>`:''}
       ${warn.map(w=>`<div class="note warn small" role="status">${esc(w)}</div>`).join('')}</div>`;
   };
   return `<div class="f" data-keep><span>Sub-periods <span class="small muted">(optional)</span></span>
@@ -3482,6 +3515,7 @@ function frameCard(){
     <div class="formgrid">${ruleFieldHTML('id="fr-rule"',f.rule,f.first,f.last)}</div>
     <div class="row">${days.length||String(f.rule||'').trim()?'':`<label class="f" style="flex-direction:row;align-items:center;gap:8px">Rehearsals period: rehearsals per week<input type="number" id="rate-reg" min="0" max="14" value="${S.plan.rate.reg}"></label>`}
     <label class="f" style="flex-direction:row;align-items:center;gap:8px">Runs period: rehearsals per week<input type="number" id="rate-runs" min="0" max="14" value="${S.plan.rate.runsReg}"></label></div>
+    ${locationsHTML()}
     ${subPeriodsHTML()}
     ${actRunHTML()}
     ${doublesHTML()}
@@ -3545,7 +3579,7 @@ function evRowHTML(e,prod,sub){
   const byPart=e.actrun||(e.type==='rehearsal'&&e.mode!=='full');
   const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}`:`<b>${EVT[e.type].name}</b>`;
   const ms0=missOf(e),hz=evHeat(e),chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${hz}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${partCount(e).out?partCount(e).out+' of '+partCount(e).all+' participants unavailable':(cf.some(x=>x.id===e.ad)&&!eventInstructors(e).some(x=>cf.some(c=>c.id===x.p.id))?'assistant director unavailable':'instructor unavailable')}</span>`:''}${evBadges(e)}${(!sub||sub==='seq'||sub==='lane')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
-  const sec=`${sub||byPart?`<div class="small muted" dir="auto">${[byPart&&!sub?(e.actrun?'Run':'Rehearsal'):'',e.loc?esc(e.loc):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+esc(e.loc):''}${ins}</div>`}`;
+  const sec=`${sub||byPart?`<div class="small muted" dir="auto">${[byPart&&!sub?(e.actrun?'Run':'Rehearsal'):'',e.loc?locShow(e):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+locShow(e):''}${ins}</div>`}`;
   const btns=can?`<div class="evtools"><button class="btn pri sm" data-act="edit-event" data-id="${e.id}" title="Edit this event" aria-label="Edit">${sub===true||sub==='lane'?'✎':'✎ Edit'}</button>${(prod||cosOwns(e))&&e.type==='rehearsal'&&!e.auto&&(e.sug||e.frz)?`<button class="btn sm" data-act="freeze-ev" data-id="${e.id}" title="${e.frz?'Unfreeze: make it a suggestion again, the next plan may move it':'Freeze: the next plan keeps this event as it is and works around it'}" aria-label="${e.frz?'Unfreeze':'Freeze'}">${e.frz?'Unfreeze':'❄'}</button>`:''}${(prod||cosOwns(e))?(ui.confirm===e.id?`<button class="btn sm danger" data-act="del-event" data-id="${e.id}">Confirm</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${e.id}" title="Delete this event" aria-label="Delete">🗑</button>`):''}</div>`:'';
   const gc=`<a href="${esc(gcalLink(e))}" target="_blank" rel="noopener" title="Add to Google Calendar">＋ Google Calendar</a>`;
   return `<div class="${sub?'evsub':'evrow'} ev2 ${cf.length?'bad h'+hz:''} ${fo?'focus':''}" data-ev="${e.id}"><div class="evtop"><div class="evhead">${head}${chips}</div>${btns}</div><div style="min-width:0">
@@ -4980,7 +5014,7 @@ function pubEvents(sp){
   const out=[],item=(e,kind)=>{
     const ids=kind==='orch'?orchEvPeople(e):eventParticipants(e);
     const t=kind==='orch'?orchTitle(e):(e.actrun||(e.type==='rehearsal'&&e.mode!=='full')?contentLabel(e):`${EVT[e.type].short} · ${contentLabel(e)}`);
-    return {id:e.id,date:e.date,time:e.time||'',len:kind==='orch'?orchEvLen(e):evLen(e),title:t,loc:e.loc||'',note:[e.note||'',(()=>{const go=kind==='orch'?null:groupOfEvent(e);return go&&go.name?'Parts: '+groupPartNames(go).join(', '):''})()].filter(Boolean).join('\n'),kind:e.uni?'uni':kind,type:e.type||'',who:ids,ins:kind==='orch'?evInstUnion(e):undefined,req:kind==='orch'||e.uni||e.type!=='rehearsal'||e.mode==='full'?null:pubRequired(e)};
+    return {id:e.id,date:e.date,time:e.time||'',len:kind==='orch'?orchEvLen(e):evLen(e),title:t,loc:e.loc||'',addr:kind==='orch'?'':locAddr(e),locDef:kind==='orch'?'':(e.locDef||''),note:[e.note||'',(()=>{const go=kind==='orch'?null:groupOfEvent(e);return go&&go.name?'Parts: '+groupPartNames(go).join(', '):''})()].filter(Boolean).join('\n'),kind:e.uni?'uni':kind,type:e.type||'',who:ids,ins:kind==='orch'?evInstUnion(e):undefined,req:kind==='orch'||e.uni||e.type!=='rehearsal'||e.mode==='full'?null:pubRequired(e)};
   };
   S.plan.events.forEach(e=>{if(sp==='cast'||e.uni){const it=item(e,'cast');if(e.uni)it.who=[...new Set([...it.who,...uniOrchPeople(e)])];out.push(it)}});
   if(sp==='orch')S.plan.orch.events.forEach(e=>out.push(item(e,'orch')));
@@ -5068,7 +5102,7 @@ function tabCalendar(){
   const detail=e=>{const q=e.req,mine=e.who.includes(ui.me);
     const parts=q&&q.parts&&q.parts.length?q.parts.map(x=>`<div class="small" dir="auto"><b>${esc(x.t)}</b>${x.inst.length?` · Instructor: ${esc(x.inst.join(', '))}`:''}${x.roles.map(r=>`<div style="margin-left:12px"><span class="${r.sup?'muted':''}">${esc(r.r)}${r.sup?' <i>(supporting)</i>':''}</span>${r.p.length?': '+esc(r.p.join(', ')):' <span class="muted">· not assigned</span>'}</div>`).join('')}</div>`).join(''):'';
     const names=[...new Set(e.who)].map(pname).filter(Boolean).sort((a,b)=>a.localeCompare(b));
-    return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?'<div class="small"><b>★ You are required</b></div>':''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span></div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${esc(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${esc(names.join(', '))}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
+    return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?'<div class="small"><b>★ You are required</b></div>':''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span>${e.addr?` <span dir="auto" class="muted">(${esc(e.addr)})</span>`:''}${e.locDef?` <span class="chip" title="${esc('This is the '+e.locDef)}">default</span>`:''}</div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${esc(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${esc(names.join(', '))}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
   const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${pubGroupDay(byDate[d]).map(e=>{const open=!!(ui.pubOpen&&ui.pubOpen[e.id]);return `<div class="small" style="padding:3px 0;${e.who.includes(ui.me)?'font-weight:600':''}"><button type="button" class="linkish" data-act="o-pub-open" data-id="${esc(e.id)}" aria-expanded="${open}" style="all:unset;cursor:pointer;display:block;width:100%" title="${open?'Hide the details':'Show who is required, the notes and more'}"><span aria-hidden="true">${open?'▾':'▸'}</span> <span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${e.ranges&&e.ranges.length?esc(e.ranges.map(r=>fmtT(r[0])+'–'+fmtT(r[1])).join(', ')):'All day'} · <span dir="auto">${esc(e.title)}</span>${e.who.includes(ui.me)?' · <b>★ you are needed</b>':''}</button>${open?detail({...e.parts[0],who:e.who}):''}</div>`}).join('')}</div>`).join('');
   const lay=(k,t)=>`<label class="pick"><input type="checkbox" data-o="layer" data-k="${k}" ${L[k]?'checked':''}><span>${t}</span></label>`;
   return `<div class="card"><div class="row between"><div><h2>Calendar</h2><p class="muted small">The latest published schedule of the production. Choose which schedules to show.</p></div>
@@ -5431,11 +5465,15 @@ document.addEventListener('click',e=>{
     case 'grp-rm':{const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g||!canGroupIds(g.ids))break;g.ids=g.ids.filter(x=>x!==d.id);if(g.ids.length<2)S.plan.groups=S.plan.groups.filter(x=>x!==g);commit();break}
     case 'grp-mode':{const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g||!canGroupIds(g.ids))break;g.mode=d.m||'';if(g.mode==='own'&&(g.own===undefined||g.own===''))g.own=groupLongest(g);commit();break}
     case 'grp-own-step':{const g=(S.plan.groups||[]).find(x=>x.id===d.g);if(!g||!canGroupIds(g.ids))break;g.mode='own';{const hr=groupHours(g),st=(+d.d||0)*(hr?60/rehLen():1);g.own=Math.max(0,Math.min(99,Math.round((groupUnits(g)+st)*1e6)/1e6))}commit();break}
-    case 'venue-add':{if(!isProducer()||!ui.edit.frame)break;const i=$('#venue-new'),nm=i?i.value.trim():'';if(!nm)break;const c=S.plan.dbl;c.venues=c.venues||[];if(!c.venues.some(v=>v.name.toLowerCase()===nm.toLowerCase())){const v={id:uid('v'),name:nm,double:true};c.venues.push(v);if(!c.venue)c.venue=v.id}render();break}
+    case 'venue-add':{if(!isProducer()||!ui.edit.frame)break;const i=$('#venue-new'),nm=i?i.value.trim():'',ad=($('#venue-addr')||{value:''}).value.trim();if(!nm)break;const c=S.plan.dbl;c.venues=c.venues||[];if(!c.venues.some(v=>v.name.toLowerCase()===nm.toLowerCase())){const v={id:uid('v'),name:nm,address:ad,double:true};c.venues.push(v);if(!c.venue)c.venue=v.id}render();break}
     case 'sub-add':{if(!isProducer()||!ui.edit.frame)break;const f=S.plan.frame,a=f.subs=f.subs||[],last=a.reduce((m,x)=>x.to&&x.to>m?x.to:m,'');
       a.push({id:uid('s'),name:'Sub-period '+(a.length+1),from:last&&last<f.last?addDays(last,1):f.first,to:f.last,days:[],rule:''});render();break}
     case 'sub-del':{if(!isProducer()||!ui.edit.frame)break;const f=S.plan.frame;f.subs=(f.subs||[]).filter(x=>x.id!==d.id);render();break}
-    case 'venue-del':{if(!isProducer()||!ui.edit.frame)break;const c=S.plan.dbl;c.venues=(c.venues||[]).filter(v=>v.id!==d.id);if(c.venue===d.id)c.venue='';render();break}
+    case 'venue-del':{if(!isProducer()||!ui.edit.frame)break;const c=S.plan.dbl;c.venues=(c.venues||[]).filter(v=>v.id!==d.id);if(c.venue===d.id)c.venue='';Object.keys(c.byPeriod||{}).forEach(k=>{if(c.byPeriod[k]===d.id)delete c.byPeriod[k]});Object.keys(c.locDays||{}).forEach(k=>{if(c.locDays[k].loc===d.id)delete c.locDays[k]});((S.plan.frame&&S.plan.frame.subs)||[]).forEach(x=>{if(x.loc===d.id)delete x.loc});render();break}
+    case 'locday-add':{if(!isProducer()||!ui.edit.frame)break;const f=($('#locd-from')||{}).value||'',t=($('#locd-to')||{}).value||'',l=($('#locd-loc')||{}).value||'';ui.locDay={from:f,to:t,loc:l};ui.locMsg='';
+      if(!f||!sane(f)){ui.locMsg='Choose the day.';render();break}if(t&&(!sane(t)||t<f)){ui.locMsg='The last day cannot be before the first.';render();break}if(!l){ui.locMsg='Choose a location.';render();break}
+      const c=S.plan.dbl;c.locDays=c.locDays||{};c.locDays[uid('l')]={from:f,to:t&&t!==f?t:'',loc:l};ui.locDay=null;render();break}
+    case 'locday-del':{if(!isProducer()||!ui.edit.frame)break;const c=S.plan.dbl;if(c.locDays)delete c.locDays[d.id];render();break}
     case 'frame-toggle':ui.frameOpen=!frameOpen();render();break
     case 'plan-focus':ui.planFocus=d.k==='part'?'part':'reh';render();break
     case 'work-toggle':{
@@ -5771,6 +5809,9 @@ document.addEventListener('change',e=>{
   if(el.name==='dbl-day'){if(!isProducer()||!ui.edit.frame)return;const a=S.plan.dbl.days||(S.plan.dbl.days=[]);const n=+el.value,i=a.indexOf(n);if(el.checked&&i<0)a.push(n);if(!el.checked&&i>=0)a.splice(i,1);return}
   if(el.name==='venue-dbl'){if(!isProducer()||!ui.edit.frame)return;const v=S.plan.dbl.venues.find(x=>x.id===el.value);if(v)v.double=el.checked;return}
   if(el.name==='venue-def'){if(!isProducer()||!ui.edit.frame)return;S.plan.dbl.venue=el.value;return}
+  if(el.dataset&&el.dataset.loc){if(!isProducer()||!ui.edit.frame)return;const v=S.plan.dbl.venues.find(x=>x.id===el.dataset.loc);if(!v)return;const k=el.dataset.f;if(k==='name'){const nm=el.value.trim();if(!nm||S.plan.dbl.venues.some(x=>x!==v&&x.name.toLowerCase()===nm.toLowerCase())){render();return}v.name=nm}else v.address=el.value.trim();render();return}
+  if(el.dataset&&el.dataset.locp){if(!isProducer()||!ui.edit.frame)return;const c=S.plan.dbl,b=c.byPeriod=c.byPeriod||{};if(el.value)b[el.dataset.locp]=el.value;else delete b[el.dataset.locp];return}
+  if(el.dataset&&el.dataset.locd){if(!isProducer()||!ui.edit.frame)return;const r=(S.plan.dbl.locDays||{})[el.dataset.locd];if(r&&el.value)r.loc=el.value;return}
   if(el.id==='grp-add'){if(el.value){ui.grpDraft=(ui.grpDraft||[]).concat(el.value);render()}return}
   if(el.dataset&&el.dataset.pf){const k=el.dataset.pf,box=el.closest('.msel');ui[k]=[...box.querySelectorAll('input[data-pf="'+k+'"]:checked')].map(i=>i.value);ui.msOpen=k+'@'+box.dataset.inst;saveFlt();render();return}
   if(el.id==='planOrd'){ui.planOrd=el.value;saveFlt();render();return}
