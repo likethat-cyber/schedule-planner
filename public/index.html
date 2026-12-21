@@ -441,7 +441,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 129. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 130. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2600,7 +2600,7 @@ function liveSugg(){
   return {made:evs.length,conflicts,instConflicts,left,at:g.at,sig:g.sig};
 }
 function planSig(){
-  const raw=JSON.stringify(['alg73',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify(['alg74',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -2609,7 +2609,7 @@ function planSig(){
 /* how good the current suggestion is: time not placed first, then people missing, then the number of rehearsals that miss somebody */
 /* concentrated work: nobody waits through other parts between two of their own (idle time, in rehearsals), and a part's kind of work is done in as few sessions as it needs (extra sessions) */
 function concMetrics(){
-  const evs=S.plan.events.filter(e=>e.sug&&e.type==='rehearsal'&&e.time&&e.mode==='pick'),L=rehLen(),capMin=Math.max(MINLEN,Math.min(120,L-MINLEN));
+  const evs=S.plan.events.filter(e=>e.sug&&e.type==='rehearsal'&&e.time&&e.mode==='pick'),L=rehLen(),capMin=Math.max(MINLEN,Math.min(PIECE_CAP,L));
   const dayP={},grp={};
   evs.forEach(e=>{
     const a=toMin(e.time),b=a+evLen(e),dd=dayP[e.date]=dayP[e.date]||{};
@@ -2622,7 +2622,20 @@ function concMetrics(){
 }
 /* concentration only breaks ties: it is never traded against availability or the other scores */
 function concScore(){const cm=concMetrics();return cm.idle*10+cm.extra*15}
-function betterPlan(a0,c0){const a=planScore();if(a<a0-0.01)return true;return a<=a0+1e-6&&concScore()<c0-1e-6}
+/* who waits too long: a person who has two rehearsals on one day with more than WAIT_MAX minutes between them (only the rehearsals they can come to). Returns the set of 'person|day' */
+function longWaits(){
+  const by={};
+  S.plan.events.forEach(e=>{if(e.type!=='rehearsal'||!e.time||e.auto||e.mode==='full')return;
+    const a=toMin(e.time),b=a+evLen(e),off=new Set(eventConflicts(e).map(p=>p.id));
+    eventParticipants(e).forEach(id=>{if(off.has(id))return;(by[id+'|'+e.date]=by[id+'|'+e.date]||[]).push([a,b])})});
+  const out=new Set();
+  Object.keys(by).forEach(k=>{const v=by[k].sort((x,y)=>x[0]-y[0]);let end=v[0][1];for(let i=1;i<v.length;i++){if(v[i][0]-end>WAIT_MAX+1e-9){out.add(k);break}end=Math.max(end,v[i][1])}});
+  return out;
+}
+/* a change is kept when the plan is better, or equal with less idle time, and nobody gets a new long wait */
+function betterPlan(a0,c0,w0){
+  if(w0&&[...longWaits()].some(k=>!w0.has(k)))return false;
+  const a=planScore();if(a<a0-0.01)return true;return a<=a0+1e-6&&concScore()<c0-1e-6}
 /* how many suggested rehearsals have an instructor (or the directing assistant) who cannot come at their time, counted from the plan as it is now */
 function instBadCount(){
   let n=0;S.plan.events.forEach(e=>{if(!e.sug||e.type!=='rehearsal'||!e.time)return;const ids=eventInstructors(e).map(i=>i.p.id);if(e.ad&&S.people[e.ad])ids.push(e.ad);if(ids.length&&unavailable(ids,e.date,toMin(e.time),toMin(e.time)+evLen(e),false).length)n++});
@@ -2682,6 +2695,8 @@ function assignAssistants(rnd){
 }
 /* the directing assistants are added after the plan is made: while the plan is made they are not counted anywhere */
 let PLANNING=false,SKIP_IMPROVE=false;
+/* the rules of cutting: a part is never cut into more than PIECE_MAX rehearsals, a piece is between MINLEN and PIECE_CAP minutes, and a change made after the placement is refused when somebody would wait more than WAIT_MAX minutes between two of their rehearsals on a day */
+let PIECE_MAX=6,PIECE_CAP=180,WAIT_MAX=90;
 /* the same part and kind of work rehearsed back to back on one day is one long rehearsal, not two events */
 function mergeSameParts(){
   const key=e=>[(resolveIds(e)||[]).slice().sort().join('|'),e.work||'',(e.loc||'').toLowerCase(),e.type].join('#');
@@ -2693,6 +2708,7 @@ function mergeSameParts(){
     for(let i=0;i<ev.length;i++){const x=ev[i];if(gone.has(x.id))continue;
       for(let j=i+1;j<ev.length;j++){const y=ev[j];if(gone.has(y.id)||key(x)!==key(y))continue;
         if(toMin(x.time)+evLen(x)!==toMin(y.time))continue;
+        if(evLen(x)+evLen(y)>PIECE_CAP)continue; /* one piece is at most PIECE_CAP minutes */
         /* the part runs on through the slot of y: whatever was beside y is now beside the longer rehearsal, in the same double group */
         if(y.dbl){const k=x.dbl||y.dbl;S.plan.events.forEach(m=>{if(m!==y&&m.dbl===y.dbl)m.dbl=k});x.dbl=k;touched.add(k)}
         else if(x.dbl)touched.add(x.dbl);
@@ -2725,7 +2741,7 @@ function improveBySwaps(runD,dates){
   const sameDay=(A,d)=>runD&&((A.date<runD)!==(d<runD));
   const partClash=(A,date)=>{const ia=resolveIds(A);return S.plan.events.some(x=>x!==A&&x.type==='rehearsal'&&x.date===date&&resolveIds(x).some(i=>ia.includes(i)))};
   const attempt=c=>{
-    const A=c.A,B=c.B,ds=[A.date,B?B.date:c.d],sn=snap(ds),sc0=planScore(),cc0=concScore();
+    const A=c.A,B=c.B,ds=[A.date,B?B.date:c.d],sn=snap(ds),sc0=planScore(),cc0=concScore(),w0=longWaits();
     if(c.kind==='swap'?!(dayAllowsEv(B.date,A,dm)&&dayAllowsEv(A.date,B,dm)):c.kind==='join'?!dayAllowsEv(B.date,A,dm):false)return false; /* the IF of the frequency rule */
     if(c.kind==='swap'){const sa=[A.date,A.time],sb=[B.date,B.time];leaveDouble(A);leaveDouble(B);A.date=sb[0];A.time=sb[1];B.date=sa[0];B.time=sa[1]}
     else if(c.kind==='join'){leaveDouble(A);A.date=B.date;A.time=B.time}
@@ -2735,7 +2751,7 @@ function improveBySwaps(runD,dates){
     if(!(c.kind==='swap'&&evLen(A)===evLen(B)))ds.forEach(d=>{if(dayOk(d)){if(!retime(d))fit=false}else if(c.kind!=='move'&&d===ds[1]&&c.kind==='swap')fit=false});
     if(fit&&(clash(A)||(B&&c.kind==='swap'&&clash(B))))fit=false;
     if(fit)ds.forEach(d=>{if(dayUnits(d).reduce((q,u)=>q+u.len,0)>lenD(d))fit=false});
-    if(!fit||!betterPlan(sc0,cc0)){restore(sn);return false}
+    if(!fit||!betterPlan(sc0,cc0,w0)){restore(sn);return false}
     return true;
   };
   const t0=performance.now();
@@ -2797,10 +2813,10 @@ function tidyDays(dates){
     const cur=us.map((_,i)=>i),base=idleOf(cur),perms=[];
     const go=(a,rest)=>{if(!rest.length){perms.push(a);return}rest.forEach((x,k)=>go(a.concat(x),rest.filter((_,j)=>j!==k)))};go([],cur);
     const cands=perms.filter(orderOk).map(pm=>({pm,v:idleOf(pm)})).filter(c=>c.v<base-0.5).sort((x,y)=>x.v-y.v);
-    const snap=ev.map(e=>[e,e.time]),sc0=planScore(),cc0=concScore();
+    const snap=ev.map(e=>[e,e.time]),sc0=planScore(),cc0=concScore(),w0=longWaits();
     for(const c of cands.slice(0,3)){
       let t=t0;c.pm.forEach(i=>{us[i].evs.forEach(e=>{e.time=fmtT(t)});t+=us[i].len});
-      if(betterPlan(sc0,cc0))return;
+      if(betterPlan(sc0,cc0,w0))return;
       snap.forEach(([e,tm])=>{e.time=tm});
     }
   });
@@ -2856,7 +2872,7 @@ function suggestPlanCore(opt){
   if(gs.length&&order.reduce((a,x)=>a+x.need,0)>free+0.001)order=build(true);
   /* every part's rehearsals become pieces of work in the order vocal, choreo, acting; the biggest parts come first */
   /* one event is at most 2 hours: the most that still leaves room in the evening for another part */
-  const CAPMIN=Math.max(MINLEN,Math.min(120,L-MINLEN));
+  const CAPMIN=Math.max(MINLEN,Math.min(PIECE_CAP,L));
   const capOf=()=>CAPMIN/L;
   const queue=[];let needAll=0;
   order.forEach(x=>{needAll+=x.need;(x.s.isGroup?[{t:'',u:x.need}]:(x.byT||workSplit(x.s,x.need))).forEach(w=>{let rem=w.u;const cs=[];while(rem>0.001){const c=Math.min(capOf(),rem);cs.push(c);rem-=c}
@@ -2955,6 +2971,9 @@ function suggestPlanCore(opt){
   }
   /* an event that has the evening to itself (added by hand, or a part rehearsed alone) is not worked on by one part only when another part needs nobody of it: that part goes into a second room at the same time, if everybody it needs is free */
   S.plan.events.forEach(m=>{if(m.dblAuto&&!S.plan.events.some(x=>x!==m&&x.dbl===m.dbl)){delete m.dbl;delete m.dblAuto}});
+  /* a part is never cut into more than PIECE_MAX rehearsals: how many it has (the ones in the plan and the ones waiting), and whether one more piece may be made from it */
+  const pieceN=id=>S.plan.events.filter(e=>e.type==='rehearsal'&&!e.auto&&e.mode!=='full'&&resolveIds(e).includes(id)).length+queue.filter(q=>q.s.id===id||(q.s.isGroup&&q.s.ids.includes(id))).length;
+  const canCut=(x,inQueue)=>(x.s.isGroup&&x.s.ids?x.s.ids:[x.s.id]).every(id=>pieceN(id)+(inQueue?1:2)<=PIECE_MAX);
   const parallelInto=(M,relaxed0)=>{
     const relaxed=relaxed0&&!!M.sug; /* beside a hand-made event only when everybody is free */
     const mp=new Set(eventParticipants(M)),mlen=workLen(M);if(mlen<MINLEN)return false;
@@ -2963,6 +2982,7 @@ function suggestPlanCore(opt){
       const q=queue[k];if(seen.has(q.s.id))continue;seen.add(q.s.id);
       if(runD&&(actR(q.s)===0?M.date>runD:M.date<runD))continue;
       const len=Math.min(lenOf(q.c),Math.floor(mlen/5)*5);if(len<MINLEN)continue;
+      if(len<lenOf(q.c)&&!canCut(q,true))continue;
       const ev=mk(q,M.date,M.time,len);
       if([...eventParticipants(ev)].some(id=>mp.has(id))&&sharedNeed(ev,M).hard.length)continue; /* nobody needed in both rooms, except a supporting person who can attend each for their share */
       {const td=typeDates[q.s.id];if(td&&q.t){const rk=WORK_ORDER.indexOf(q.t);let bad=false;WORK_ORDER.forEach((w2,k2)=>{const a=td[w2];if(!a||!a.length)return;if(k2<rk&&maxD(a)>M.date)bad=true;if(k2>rk&&minD(a)<M.date)bad=true});if(bad)continue}}
@@ -3029,7 +3049,9 @@ function suggestPlanCore(opt){
         if(actR(q.s)!==actR(A.s))continue; /* a double pairs parts of the same act */
         const lq=lenOf(Math.min(A.c,q.c));if(pairHard(A,q,lq))continue; /* one person cannot be in two rooms, unless they only support in them and each share fits */
         tried++;
-        const c=Math.min(A.c,q.c),bs=best([{...A,c},{...q,c}]);if(!bs)continue;
+        const c=Math.min(A.c,q.c);
+        if((A.c>c+1e-9&&!canCut(A,false))||(q.c>c+1e-9&&!canCut(q,true)))continue; /* the longer piece would be cut once too often */
+        const bs=best([{...A,c},{...q,c}]);if(!bs)continue;
         /* two rooms: the pair that keeps the most people available comes first; a song with a scene, then the biggest, break ties */
         const sc2=bs.cost-(isSong(A.s)!==isSong(q.s)?400:0)-(Math.abs(q.c-A.c)<0.001?20:0)+k*0.5;
         if(!pbest||sc2<pbest.sc){pbest={sc:sc2,bs,k,c};pick=k}
@@ -3055,6 +3077,7 @@ function suggestPlanCore(opt){
       const A=queue[k];
       for(const g of gaps){
         const c=Math.min(A.c,g/L);if(c*L<MINLEN-0.01)continue;
+        if(c<A.c-1e-9&&!canCut(A,true))continue;
         const b=best([{...A,c}]);
         if(b){put(b);const rem=A.c-c;if(rem*L>=MINLEN-0.01)queue[k]={...A,c:rem};else queue.splice(k,1);placed=true;break}
       }
