@@ -441,7 +441,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 128. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 129. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -4724,14 +4724,16 @@ function orchRoleNote(){
 }
 function orchPubLine(sp){
   const p=S.plan.pub&&S.plan.pub[sp];if(!p)return 'Not published yet';
-  const same=sameJ(pubEvents(sp),p.events);
-  return `Published ${fmtDate(p.at.slice(0,10),{day:'numeric',month:'short'})} ${esc(p.at.slice(11,16))} by ${esc(p.by||'')}${same?'':' · <b>changes not published yet</b>'}`;
+  const now=pubEvents(sp),old=new Map(p.events.map(x=>[x.id,x])),ids=new Set(now.map(x=>x.id));
+  const nNew=now.filter(x=>!old.has(x.id)).length,nChg=now.filter(x=>old.has(x.id)&&!sameJ(x,old.get(x.id))).length,nGone=p.events.filter(x=>!ids.has(x.id)).length;
+  const parts=[nChg?nChg+' changed':'',nNew?nNew+' new':'',nGone?nGone+' removed':''].filter(Boolean);
+  return `Published ${fmtDate(p.at.slice(0,10),{day:'numeric',month:'short'})} ${esc(p.at.slice(11,16))} by ${esc(p.by||'')} · ${parts.length?`<span class="chip warn" title="Events that are different now from what is published: open a day to see which, and publish it">${parts.join(', ')} since, not published yet</span>`:'<span class="chip ok">up to date</span>'}`;
 }
 function tabOrch(){
   const sep=orchManage();
   return `<div class="card"><div class="row between"><div><h2>Orchestra</h2><p class="muted small">${esc(orchRoleNote())}</p></div>
     <div class="row" data-keep><label class="pick"><input type="checkbox" data-o="showcast" ${ui.showCast?'checked':''}><span>Show cast events</span></label>${orchProducer()?`<button class="btn pri" data-act="o-publish" data-sp="orch">Publish orchestra schedule</button>`:''}</div></div>
-    <p class="small muted">${orchPubLine('orch')}</p></div>
+    <p class="small muted"><b>Orchestra schedule:</b> ${orchPubLine('orch')}</p></div>
     ${orchFileCard()}${orchPartsCard()}${orchPlanCard()}${sep?orchPlannerCard():''}${orchCalCard()}${orchDayPanel()}`;
 }
 /* ---------- the orchestra's own parts file: a row for each part, a column for each instrument saying how much of the part it plays ---------- */
@@ -5156,7 +5158,7 @@ function tabCalendar(){
         if(!al.length)return '';const one=al.length===1,cur=one?al[0]:ui.pubAs;
         return `<label class="f" style="min-width:170px">Needed as<select data-o="pubas" ${one?'disabled':''}>${one?'':'<option value="">As a participant or an instructor</option>'}${al.includes('p')?`<option value="p" ${cur==='p'?'selected':''}>Participant</option>`:''}${al.includes('i')?`<option value="i" ${cur==='i'?'selected':''}>Instructor</option>`:''}</select></label>`})()}${ui.pubRole||ui.pubAs?'<button type="button" class="btn sm" data-act="o-pfilter-clear">Show everything</button>':''}<span class="small muted">${ui.pubRole||ui.pubAs?'Only the events where you are needed are shown.':'All events are shown. Choose “Only the events I’m needed in” to see just yours.'}</span></div>`})()}
     <div class="row" style="gap:16px;flex-wrap:wrap">${lay('cast','Cast')}${lay('orch','Orchestra')}${lay('uni','Unified events')}${lay('lim',mg?'Limitations of members':'My limitations')}</div>
-    <p class="small muted">Cast: ${orchPubLine('cast')} · Orchestra: ${orchPubLine('orch')}${(isProducer()||orchProducer())&&ui.cloud?` · Publishing also updates everybody's ${CAL_NAME} (their own calendar app) within a day.`:''}</p>
+    <div class="small muted" style="display:grid;gap:4px"><div><b>Cast schedule:</b> ${orchPubLine('cast')}</div><div><b>Orchestra schedule:</b> ${orchPubLine('orch')}</div>${(isProducer()||orchProducer())&&ui.cloud?`<div>Publishing also updates everybody's ${CAL_NAME} (their own calendar app) within a day.</div>`:''}</div>
     ${nothing?`<div class="note warn">Nothing is published yet. ${isProducer()||orchProducer()?'Press Publish when the plan is ready, so that everybody sees it here.':'The producers publish the schedule here when it is ready.'}</div>`:''}</div>
     <div class="grid2">    <div class="card" id="pubList"><div class="row between"><h2>${sel?esc(fmtDate(sel,{weekday:'long',day:'numeric',month:'long'})):'Coming up'}</h2>${sel?`<button class="btn sm" data-act="o-pall">Show all coming up</button>`:''}</div>
       ${rows||`<div class="empty"><b>No events</b><span class="muted small">${sel?'Nothing is published for this day.':'No published events are coming up in the chosen schedules.'}</span></div>`}</div>
