@@ -441,7 +441,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 123. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 124. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3208,7 +3208,7 @@ function planMetricsCur(evs,then){
 }
 function recordPlan(kind){
   const h=S.plan.hist=Array.isArray(S.plan.hist)?S.plan.hist:[];
-  h.unshift({id:uid('h'),at:Date.now(),kind:kind||'plan',events:clone(S.plan.events),left:clone((S.plan.sugg&&S.plan.sugg.left)||[]),then:clone((S.plan.sugg&&S.plan.sugg.needBy)||null),m:planMetrics(S.plan.events,S.plan.sugg)});
+  h.unshift({id:uid('h'),at:Date.now(),kind:kind||'plan',events:clone(S.plan.events),left:clone((S.plan.sugg&&S.plan.sugg.left)||[]),then:clone((S.plan.sugg&&S.plan.sugg.needBy)||null),sig:(S.plan.sugg&&S.plan.sugg.sig)||'',m:planMetrics(S.plan.events,S.plan.sugg)});
   /* the list keeps the last 15 plans that were not saved; a saved plan stays until the user removes it */
   const dropOld=()=>{for(let i=h.length-1;i>0;i--)if(!h[i].saved){h.splice(i,1);return true}return false};
   while(h.filter(x=>!x.saved).length>15&&dropOld());
@@ -5517,7 +5517,7 @@ document.addEventListener('click',e=>{
       ui.histConfirm=null;
       recordPlan('restore'); /* the state as it is now stays in the list */
       const snap=(S.plan.hist||[]).find(x=>x.id===h.id)||h;
-      S.plan.events=clone(snap.events);S.plan.sugg=Object.assign({},S.plan.sugg||{},{left:clone(snap.left),needBy:clone(snap.then||null),at:Date.now()});S.plan.sugg.sig=planSig();
+      S.plan.events=clone(snap.events);S.plan.sugg=Object.assign({},S.plan.sugg||{},{left:clone(snap.left),needBy:clone(snap.then||null),at:Date.now()});S.plan.sugg.sig=snap.sig||'old'; /* a restored plan was made for the data of its time: if availability, allocations or events differ now, it is shown as out of date */
       ui.sel=null;commit();break}
     case 'del-event':{const x=S.plan.events.find(v=>v.id===d.id);if(!isProducer()&&!cosOwns(x))break;if(x&&x.actrun){S.plan.actRun=S.plan.actRun||{date:'',off:false};S.plan.actRun.off=true}
       /* a deleted event only makes room: its day stays in the pool and is planned again. Only the days of events that people added are kept as they are */
