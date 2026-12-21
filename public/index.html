@@ -385,6 +385,9 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 .evlane{display:grid;gap:8px;min-width:0;align-content:start}
 .evgrid .evsub{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--soft)}
 .evgrid .evone .evsub{border:0;border-top:0;background:transparent;padding:0}
+/* the red line is on the event whose people cannot come, not on the whole rehearsal around it */
+.evsub.bad,.evgrid .evsub.bad,.evgrid .evone .evsub.bad{border-left:3px solid var(--bad);padding-left:10px}
+.evsub.bad.h1{border-left-color:var(--h1)}.evsub.bad.h2{border-left-color:var(--h2)}.evsub.bad.h3{border-left-color:var(--h3)}.evsub.bad.h4{border-left-color:var(--h4)}.evsub.bad.h5{border-left-color:var(--h5)}
 .ev2{display:block!important;padding:8px 10px!important}
 .ev2 .evtop{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}
 .ev2 .evhead{min-width:0;flex:1;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;line-height:1.25}
@@ -444,7 +447,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 131. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 132. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3659,7 +3662,7 @@ function evRowsHTML(evs,prod,fixed){
     rh.forEach(x=>done.add(x.id));
     const shW=(()=>{const gs={};rh.forEach(x=>{if(x.dbl)(gs[x.dbl]=gs[x.dbl]||[]).push(x)});const nm=[];Object.values(gs).forEach(g=>dblShared(g).forEach(n=>{if(!nm.includes(n))nm.push(n)}));return nm.length?`<div class="note warn small" role="status">The same people are needed in both rooms: <b dir="auto">${esc(nm.join(', '))}</b>. Press Suggest a plan, or move one of the parts.</div>`:''})();
     const st=Math.min(...rh.map(x=>toMin(x.time)),...fixed.map(x=>x.a)),en=Math.max(...rh.map(x=>toMin(x.time)+evLen(x)),...fixed.map(x=>x.b)),bad=rh.some(x=>eventConflicts(x).length);
-    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} part${rh.length===1?'':'s'}</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${prod?shW:''}<div class="evgrid">${(()=>{const seen=new Set(),sl=[];rh.forEach(x=>{if(seen.has(x.id))return;const g=x.dbl?rh.filter(y=>y.dbl===x.dbl):[x];g.forEach(y=>seen.add(y.id));sl.push(g)});
+    out.push(`<div class="evgroup"><div><b>Rehearsal</b> <span class="chip">${fmtT(st)}–${fmtT(en)}</span> <span class="chip">${rh.length} part${rh.length===1?'':'s'}</span>${rh.some(x=>x.dbl)?' <span class="chip acc" title="Some parts are worked on at the same time in two rooms">Double</span>':''}</div>${prod?shW:''}<div class="evgrid">${(()=>{const seen=new Set(),sl=[];rh.forEach(x=>{if(seen.has(x.id))return;const g=x.dbl?rh.filter(y=>y.dbl===x.dbl):[x];g.forEach(y=>seen.add(y.id));sl.push(g)});
       /* parts worked on at the same time sit side by side; a part on its own is as wide as the two together */
       return sl.map(g=>{if(g.length<2)return `<div class="evone">${evRowHTML(g[0],prod,'seq')}</div>`;
         /* a part that runs through several slots of other parts stays one event in its own column; the others follow one another in the next column */
@@ -3672,7 +3675,7 @@ function evRowsHTML(evs,prod,fixed){
     g.forEach(x=>done.add(x.id));
     if(g.length<2){out.push(evRowHTML(e,prod,false));return}
     const e0=g[0],bad=g.some(x=>eventConflicts(x).length),sh=dblShared(g);
-    out.push(`<div class="evgroup ${bad?'bad':''}"><div><b>Rehearsal</b> <span class="chip acc" title="Two parts at the same time, in two rooms">Double</span>${e0.time?` <span class="chip">${esc(evRange(e0))}</span>`:''}</div>${sh.length&&prod?`<div class="note warn small" role="status">The same people are needed in both rooms: <b dir="auto">${esc(sh.join(', '))}</b>. Press Suggest a plan, or move one of the parts.</div>`:''}<div class="evgrid"><div class="evpair">${g.map(x=>`<div class="evcell">${evRowHTML(x,prod,true)}</div>`).join('')}</div></div></div>`);
+    out.push(`<div class="evgroup"><div><b>Rehearsal</b> <span class="chip acc" title="Two parts at the same time, in two rooms">Double</span>${e0.time?` <span class="chip">${esc(evRange(e0))}</span>`:''}</div>${sh.length&&prod?`<div class="note warn small" role="status">The same people are needed in both rooms: <b dir="auto">${esc(sh.join(', '))}</b>. Press Suggest a plan, or move one of the parts.</div>`:''}<div class="evgrid"><div class="evpair">${g.map(x=>`<div class="evcell">${evRowHTML(x,prod,true)}</div>`).join('')}</div></div></div>`);
   });
   return out.join('');
 }
