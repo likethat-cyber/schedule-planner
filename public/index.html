@@ -383,8 +383,11 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 .evgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start}
 .evgrid>.evone{grid-column:1/-1}
 .evgrid>.evpair{display:contents}
-.evgrid>.evlanes{grid-column:1/-1;display:grid;gap:8px;align-items:start}
-.evlane{display:grid;gap:8px;min-width:0;align-content:start}
+.evgrid>.evlanes{grid-column:1/-1;display:grid;gap:8px;align-items:stretch}
+.evlane{display:flex;flex-direction:column;gap:8px;min-width:0}
+/* the last card of a shorter column grows down to the bottom of the rehearsal, so no blank space looks like a gap in time */
+.evlane>.evcell:last-child{flex:1;display:flex;flex-direction:column}
+.evlane>.evcell:last-child>*{flex:1}
 .evgrid .evsub{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--soft)}
 .evgrid .evone .evsub{border:0;border-top:0;background:transparent;padding:0}
 /* the red line is on the event whose people cannot come, not on the whole rehearsal around it */
@@ -449,7 +452,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 140. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 141. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2671,7 +2674,7 @@ function liveSugg(){
   return {made:evs.length,conflicts,instConflicts,left,at:g.at,sig:g.sig};
 }
 function planSig(){
-  const raw=JSON.stringify(['alg81',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify(['alg82',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -2691,7 +2694,7 @@ function concMetrics(){
   let extra=0;Object.values(grp).forEach(g=>{extra+=Math.max(0,g.d.size-Math.max(1,Math.ceil(g.len/capMin-1e-9)))});
   return {idle:idle/L,extra};
 }
-/* concentration only breaks ties: it is never traded against availability or the other scores */
+/* concentration (extra sessions) only breaks ties; the waiting between a person's own rehearsals also counts in planScore */
 function concScore(){const cm=concMetrics();return cm.idle*10+cm.extra*15}
 /* who waits too long: a person who has two rehearsals on one day with more than WAIT_MAX minutes between them (only the rehearsals they can come to). Returns the set of 'person|day' */
 function longWaits(){
@@ -2724,7 +2727,9 @@ function planScore(){
   });
   /* somebody who misses several rehearsals of the same part */
   let rep=0;Object.values(byPart).forEach(a=>{const c={};a.forEach(ev=>eventConflicts(ev).forEach(p=>{c[p.id]=(c[p.id]||0)+1}));Object.values(c).forEach(n=>{if(n>1)rep+=n-1})});
-  return Math.round((leftU*1000+miss*100+viol*3+rep*4+(g.conflicts||0)*2+instBadCount()*20)*1000)/1000;
+  /* waiting: the less time anybody waits between their own rehearsals on a day, the better (6 points for every hour somebody waits, in proportion). It is traded against the other soft rules and never against the hard ones */
+  const waitH=concMetrics().idle*rehLen()/60;
+  return Math.round((leftU*1000+miss*100+viol*3+rep*4+(g.conflicts||0)*2+instBadCount()*20+waitH*6)*1000)/1000;
 }
 function assignAssistants(rnd){
   /* every rehearsal gets a directing assistant who is free then. The same assistant keeps coming to the same part, and the load is kept even between the assistants, relative to the days each of them can come */
