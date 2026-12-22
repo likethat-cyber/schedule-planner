@@ -257,7 +257,7 @@ button.gc-block{cursor:pointer}
 .heatkey.h4,.chip.heat.h4{background:var(--h4);color:#fff}
 .heatkey.h5,.chip.heat.h5{background:var(--h5);color:#fff}
 .day{position:relative}
-.uu{position:absolute;top:3px;right:5px;font-size:12px;line-height:1;color:var(--warn,#b54708);cursor:help}
+.uu{order:99;margin-top:auto;align-self:flex-end;font-size:12px;line-height:1;padding:1px 3px 0;color:var(--warn,#b54708);cursor:help}
 .uuchip{white-space:nowrap}
 .day.hd1::before,.day.hd2::before,.day.hd3::before,.day.hd4::before,.day.hd5::before{content:"";position:absolute;left:0;right:0;top:0;height:6px}
 .day.hd1::before{background:var(--h1)} .day.hd2::before{background:var(--h2)} .day.hd3::before{background:var(--h3)} .day.hd4::before{background:var(--h4)} .day.hd5::before{background:var(--h5)}
@@ -449,7 +449,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 139. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 140. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2671,7 +2671,7 @@ function liveSugg(){
   return {made:evs.length,conflicts,instConflicts,left,at:g.at,sig:g.sig};
 }
 function planSig(){
-  const raw=JSON.stringify(['alg79',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify(['alg81',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -3079,7 +3079,7 @@ function suggestPlanCore(opt){
     if(hasSupport(q.s))coreN[q.s.id]=(coreN[q.s.id]||0)+1;
     (partDates[q.s.id]=partDates[q.s.id]||[]).push(M.date);if(q.t){const td=typeDates[q.s.id]=typeDates[q.s.id]||{};(td[q.t]=td[q.t]||[]).push(M.date)}
     gotBy[q.s.id]=(gotBy[q.s.id]||0)+c;
-    if(q.c>c+0.001)queue[pick]={...q,c:q.c-c};else queue.splice(pick,1);
+    if(q.c>c+0.001&&(q.c-c)*L>=MINLEN-0.01)queue[pick]={...q,c:q.c-c};else queue.splice(pick,1);
     return true;
   };
   /* two rooms never share a person: a suggested part that does is taken out and planned again */
@@ -3139,8 +3139,8 @@ function suggestPlanCore(opt){
       if(pick>=0){
         const Bq=queue[pick],c=pbest.c;
         put(pbest.bs);
-        if(Bq.c>c+0.001)queue[pick]={...Bq,c:Bq.c-c};else queue.splice(pick,1);
-        if(A.c>c+0.001)queue.unshift({...A,c:A.c-c});
+        if(Bq.c>c+0.001&&(Bq.c-c)*L>=MINLEN-0.01)queue[pick]={...Bq,c:Bq.c-c};else queue.splice(pick,1); /* what is left of a cut piece is a rehearsal of its own only when it is at least the shortest rehearsal: a smaller rest would be stretched and give the part more than it was allocated */
+        if(A.c>c+0.001&&(A.c-c)*L>=MINLEN-0.01)queue.unshift({...A,c:A.c-c});
         placed=true;
       }
     }
@@ -3209,12 +3209,14 @@ function suggestPlanCore(opt){
     if(gap>=5&&grow.length){
       let rest=gap;
       /* first the parts that still need rehearsal time (what was added by hand already counts), then what is left to all of them */
-      const dfc=e=>Math.max(0,...(e.dbl?evs.filter(x=>x.dbl===e.dbl):[e]).flatMap(m=>resolveIds(m).map(id=>{const s=sc.find(x=>x.id===id);if(!s)return 0;
+      const dfcM=m=>Math.max(0,...resolveIds(m).map(id=>{const s=sc.find(x=>x.id===id);if(!s)return 0;
         if(m.work){const w=workSplit(s,unitsOf(s)).find(q=>q.t===m.work);return (w?w.u:0)*L-((schedT[id]||{})[m.work]||0)*L-(extra[id+'|'+m.work]||0)} /* a kind of work grows only to what was allocated to that kind */
-        return (unitsOf(s)-(sched[id]||0))*L-(extra[id]||0)})));
+        return (unitsOf(s)-(sched[id]||0))*L-(extra[id]||0)}));
+      const dfc=e=>Math.max(0,...(e.dbl?evs.filter(x=>x.dbl===e.dbl):[e]).map(dfcM));
       for(;rest>=5;){let bu=null,bd=4;grow.forEach(g=>{if(workLen(g)+add.get(g)+5>Math.max(CAPMIN,workLen(g)))return;const dd=dfc(g)-add.get(g);if(dd>bd){bd=dd;bu=g}});if(!bu)break;add.set(bu,add.get(bu)+5);rest-=5}
       /* what is left of the evening stays free: a part is never stretched beyond the time it was allocated */
-      grow.forEach(g=>(g.dbl?evs.filter(x=>x.dbl===g.dbl):[g]).forEach(m=>resolveIds(m).forEach(id=>{extra[id]=(extra[id]||0)+add.get(g);const k=id+'|'+(m.work||'');extra[k]=(extra[k]||0)+add.get(g)})));
+      /* in two rooms the time that is added is shared by the slot, but each part only takes what it is still allocated: the other is not stretched past its own allocation */
+      grow.forEach(g=>{const mem=g.dbl?evs.filter(x=>x.dbl===g.dbl):[g];mem.forEach(m=>{m.__oa=Math.min(add.get(g),Math.max(0,Math.floor(dfcM(m)/5)*5))});mem.forEach(m=>resolveIds(m).forEach(id=>{extra[id]=(extra[id]||0)+m.__oa;const k=id+'|'+(m.work||'');extra[k]=(extra[k]||0)+m.__oa}))});
     }
     const sorted=units.slice().sort((a,b)=>toMin(a.time)-toMin(b.time));
     const items=sorted.map(u=>({u,m:u.dbl?evs.filter(x=>x.dbl===u.dbl):[u],w:workLen(u)+add.get(u),wu:0,bk:0}));
@@ -3233,11 +3235,11 @@ function suggestPlanCore(opt){
     items.forEach((x,k)=>{
       const sug=x.u.sug,t=sug?cur:toMin(x.u.time);let span=sug?x.w+x.wu+x.bk:evLen(x.u);
       {const nx=items[k+1];if(sug&&nx&&!nx.u.sug&&t+span>toMin(nx.u.time)&&toMin(nx.u.time)-t>=MINLEN)span=toMin(nx.u.time)-t} /* it stops where the next event, added by hand, starts */
-      x.m.forEach(m=>{if(m.par||(!sug&&m.sug)){m.time=fmtT(t);m.len=Math.min(m.len,span);return}m.time=fmtT(t);m.len=span;if(sug){if(x.wu)m.wuLen=x.wu;else delete m.wuLen;if(x.bk){m.brkLen=x.bk;m.brkAt=x.at}else{delete m.brkLen;delete m.brkAt}}});
+      x.m.forEach(m=>{if(m.par||(!sug&&m.sug)){m.time=fmtT(t);m.len=Math.min(m.len,span);return}m.time=fmtT(t);m.len=(sug&&x.m.length>1&&m.__oa!==undefined)?Math.max(MINLEN,Math.min(span,workLen(m)+m.__oa+x.wu+x.bk)):span;if(sug){if(x.wu)m.wuLen=x.wu;else delete m.wuLen;if(x.bk){m.brkLen=x.bk;m.brkAt=x.at}else{delete m.brkLen;delete m.brkAt}}});
       cur=t+span;if(k===bi)cur+=BRK;
     });
   });
-  S.plan.events.forEach(e=>{delete e.par});
+  S.plan.events.forEach(e=>{delete e.par;delete e.__oa});
   /* these two only polish the plan: if either fails for any reason, the plan as placed is kept */
   {const keep=clone(S.plan.events);try{mergeSameParts()}catch(err){S.plan.events=keep;try{console.error(err)}catch(x){}}}
   if(!SKIP_IMPROVE){const keep=clone(S.plan.events);try{improveBySwaps(runD,dates);tidyDays(dates);mergeSameParts()}catch(err){S.plan.events=keep;try{console.error(err)}catch(x){}}}
@@ -3374,7 +3376,7 @@ function planHistHTML(){
   const when=t=>{try{return new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}catch(x){return ''}};
   const row=(label,m,act,cls)=>`<tr class="${cls||''}"><td>${label}</td><td><b>${r2(m.miss)}</b>${bar(m.miss)}${cls==='h'&&m.miss===bestMiss?' <span class="chip ok" title="The least content missed of the plans in this list">★ best fit</span>':''}</td><td>${r2(m.hrs)} h${m.tot>0?` <span class="small muted" title="Share of all the time allocated now">(${(m.hrs/m.tot*100).toFixed(1)}% of ${r2(m.tot)} h)</span>`:''}</td><td>${m.hit} of ${m.n}</td><td>${Math.round(m.worst*100)}%</td><td>${r2(m.lunits)}${m.lparts?` <span class="small muted">(${m.lparts} part${m.lparts===1?'':'s'})</span>`:''}</td><td>${r2(m.lhours)} h${m.over>0.004?` <span class="chip warn" title="Time scheduled beyond the parts’ current allocation. It is not counted as content.">+${r2(m.over)} h over</span>`:''}</td><td style="white-space:nowrap">${act||''}</td></tr>`;
   const label=x=>`${when(x.at)}${x.kind==='restore'?' <span class="chip">before restore</span>':''}`;
-  const acts=x=>(ui.histConfirm===x.id?`<button class="btn sm danger" data-act="hist-restore" data-id="${x.id}">Confirm restore</button> <button class="btn sm" data-act="hist-no">Keep current</button>`:`<button class="btn sm" data-act="hist-restore" data-id="${x.id}">Restore</button>`)+(x.saved?` <button class="btn sm" data-act="hist-unsave" data-id="${x.id}" title="Take it off the saved list. It then counts among the last 15 plans and is dropped when it gets old">Unsave</button>`:` <button class="btn sm" data-act="hist-save" data-id="${x.id}" title="Keep this plan for later, even after more than 15 plans were made">Save</button>`);
+  const acts=x=>(ui.histConfirm===x.id?`<button class="btn sm danger" data-act="hist-restore" data-id="${x.id}">Confirm restore</button> <button class="btn sm" data-act="hist-no">Keep current</button>`:`<button class="btn sm" data-act="hist-restore" data-id="${x.id}">Restore</button>`)+(x.saved?` <button class="btn sm" data-act="hist-unsave" data-id="${x.id}" title="Take it off the saved list. It then counts among the last 15 plans and is dropped when it gets old">Unsave</button>`:` <button class="btn sm" data-act="hist-save" data-id="${x.id}" title="Keep this plan for later, even after more than 15 plans were made">Save</button>`)+(ui.histDel===x.id?` <button class="btn sm danger" data-act="hist-del" data-id="${x.id}" title="Delete this plan for good">Confirm delete</button> <button class="btn sm" data-act="hist-del-no">Keep</button>`:` <button class="btn sm" data-act="hist-del" data-id="${x.id}" title="Delete this plan for good, and make room for others">Delete</button>`);
   const head=`<thead><tr><th>Plan</th><th title="Sum over all rehearsals of the share of content missed. Lower is better.">Content missed</th><th title="The same, weighted by the length of each rehearsal">Hours missed</th><th title="Rehearsals where somebody required is unavailable">Rehearsals affected</th><th title="The rehearsal with the most missed">Worst</th><th title="Rehearsals still left to schedule">Rehearsals left</th><th>Time left</th><th></th></tr></thead>`;
   const normal=h.filter(x=>!x.saved),saved=h.filter(x=>x.saved);
   return `<details class="groupbox" id="planHist" ${ui.histOpen?'open':''} style="gap:8px"><summary><b>Plan history</b> <span class="small muted">· the last ${normal.length} plan${normal.length===1?'':'s'} made${saved.length?`, and ${saved.length} saved`:''}, to compare and go back to</span></summary>
@@ -3564,7 +3566,7 @@ function planCard(){
       <div class="chips">${(S.plan.frozenRanges||[]).slice().sort().map(r=>{const x=rangeOf(r);return `<span class="chip warn">❄ ${x.from===x.to?fmtDate(x.from,{day:'numeric',month:'short'}):fmtDate(x.from,{day:'numeric',month:'short'})+' – '+fmtDate(x.to,{day:'numeric',month:'short'})} <button type="button" class="btn sm" style="padding:0 6px" data-act="unfreeze-range" data-r="${esc(r)}" title="Unfreeze this period">✕</button></span>`}).join('')||'<span class="small muted">No frozen periods. Everything inside a frozen period stays as it is in the next plan. A single event can be frozen from its own card.</span>'}</div></div>`:''}
     <div class="row"><button class="btn pri" data-act="suggest-plan" ${why||ui.sugBusy?'disabled':''}>${ui.sugBusy?'<span class="spin" aria-hidden="true"></span> Finding the best plan…':'Suggest a plan'}</button>${prod?`<button class="btn" data-act="o-publish" data-sp="cast" title="Show the current schedule to everybody on the Calendar page">Publish schedule</button>`:''}
 
-      <span class="small muted" role="status">${ui.sugBusy?'Trying many ways to place the parts, up to 7 seconds.':(ui.sugErr?`<span class="bad-txt" style="color:var(--bad,#b42318)">${esc(ui.sugErr)}</span>`:(why||''))}</span></div>
+      <span class="small muted" role="status">${ui.sugBusy?'Trying many ways to place the parts, up to 9 seconds.':(ui.sugErr?`<span class="bad-txt" style="color:var(--bad,#b42318)">${esc(ui.sugErr)}</span>`:(why||''))}</span></div>
     ${prod&&isProducer()?planHistHTML():''}
     ${res}`:''}
     <div class="seg2" role="tablist" aria-label="Show the plan by"><button type="button" class="${foc==='reh'?'on':''}" data-act="plan-focus" data-k="reh">By rehearsal</button><button type="button" class="${foc==='part'?'on':''}" data-act="plan-focus" data-k="part">By part</button></div>
@@ -5798,6 +5800,12 @@ document.addEventListener('click',e=>{
     case 'hist-save':{if(!isProducer())break;const x=(S.plan.hist||[]).find(v=>v.id===d.id);if(!x)break;x.saved=true;ui.histOpen=true;commit();break}
     case 'hist-unsave':{if(!isProducer())break;const x=(S.plan.hist||[]).find(v=>v.id===d.id);if(!x)break;delete x.saved;ui.histOpen=true;commit();break}
     case 'hist-save-now':{if(!isProducer())break;recordPlan('saved');const x=(S.plan.hist||[])[0];if(x)x.saved=true;ui.histOpen=true;commit();break}
+    case 'hist-del':{if(!isProducer())break;const x=(S.plan.hist||[]).find(v=>v.id===d.id);if(!x)break;ui.histOpen=true;if(x.saved)ui.savedOpen=true;
+      if(ui.histDel!==d.id){ui.histDel=d.id;render();break}
+      ui.histDel=null;S.plan.hist=S.plan.hist.filter(v=>v.id!==d.id);
+      auditLog('del','Deleted the plan made '+new Date(x.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' from the plan history');
+      commit();break}
+    case 'hist-del-no':ui.histDel=null;ui.histOpen=true;render();break;
     case 'hist-no':ui.histConfirm=null;ui.histOpen=true;render();break;
     case 'hist-restore':{if(!isProducer())break;const h=(S.plan.hist||[]).find(x=>x.id===d.id);if(!h)break;ui.histOpen=true;
       if(ui.histConfirm!==d.id){ui.histConfirm=d.id;render();break}
@@ -5906,7 +5914,7 @@ document.addEventListener('click',e=>{
     case 'pub-ev':{publishEvent(d.id);break}
     case 'pub-day':{publishDay(d.sp==='orch'?'orch':'cast',d.d);break}
     case 'freeze-day':{if(!isProducer())break;const fd=S.plan.frozenDays=S.plan.frozenDays||[];const i=fd.indexOf(d.d);if(i>=0)fd.splice(i,1);else fd.push(d.d);auditLog(i>=0?'unfreeze':'freeze',(i>=0?'Unfroze the day ':'Froze the day ')+d.d,{d:d.d});commit();break}
-    case 'suggest-plan':{if(!isProducer())break;ui.sugErr='';ui.histNote='';suggestPlanBest(7000).then(g=>{if(!g){if(!ui.sugErr)ui.sugErr='The plan could not be made. Try again.';render()}}).catch(err=>{ui.sugBusy=false;ui.sugErr='Something went wrong while planning ('+(err&&err.message||err)+'). Nothing was changed; please tell the developer.';try{console.error(err)}catch(x){}render()});break}
+    case 'suggest-plan':{if(!isProducer())break;ui.sugErr='';ui.histNote='';suggestPlanBest(9000).then(g=>{if(!g){if(!ui.sugErr)ui.sugErr='The plan could not be made. Try again.';render()}}).catch(err=>{ui.sugBusy=false;ui.sugErr='Something went wrong while planning ('+(err&&err.message||err)+'). Nothing was changed; please tell the developer.';try{console.error(err)}catch(x){}render()});break}
     case 'add-scene':{
       if(!isProducer()||!ui.edit.parts)break;
       const sc=scenes(),sel=$('#add-at'),raw=d.at!==undefined?d.at:(sel?sel.value:''),at=raw===''?sc.length-1:Math.min(+raw,sc.length-1),prev=sc[at];
