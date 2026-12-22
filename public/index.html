@@ -449,7 +449,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 138. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 139. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2671,7 +2671,7 @@ function liveSugg(){
   return {made:evs.length,conflicts,instConflicts,left,at:g.at,sig:g.sig};
 }
 function planSig(){
-  const raw=JSON.stringify(['alg78',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify(['alg79',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -3241,6 +3241,27 @@ function suggestPlanCore(opt){
   /* these two only polish the plan: if either fails for any reason, the plan as placed is kept */
   {const keep=clone(S.plan.events);try{mergeSameParts()}catch(err){S.plan.events=keep;try{console.error(err)}catch(x){}}}
   if(!SKIP_IMPROVE){const keep=clone(S.plan.events);try{improveBySwaps(runD,dates);tidyDays(dates);mergeSameParts()}catch(err){S.plan.events=keep;try{console.error(err)}catch(x){}}}
+  /* instructors are a must: the times are laid out again above, so every event is checked once more. An event whose instructor cannot come at its final time is taken out, and its part goes back to the queue to be placed somewhere else */
+  {const instBad=e=>{try{const tm=evTierMap(e);return eventConflicts(e).some(p=>tm[p.id]==='inst')}catch(x){return false}};
+   const back=[];
+   S.plan.events.forEach(e=>{
+     if(e.type!=='rehearsal'||!e.sug||e.frz||!e.time||e.auto||e.mode==='full'||!dates.includes(e.date)||!instBad(e))return;
+     e.__drop=1;resolveIds(e).forEach(id=>{gotBy[id]=Math.max(0,(gotBy[id]||0)-workLen(e)/L)});
+     if(e.mode==='pick'&&(e.ids||[]).length===1){const sc0=sc.find(x=>x.id===e.ids[0]);if(sc0)back.push({s:sc0,t:e.work||'',c:Math.max(MINLEN,workLen(e))/L})}
+   });
+   if(back.length){
+     S.plan.events=S.plan.events.filter(e=>!e.__drop);
+     const dl={};S.plan.events.forEach(e=>{if(e.dbl)dl[e.dbl]=(dl[e.dbl]||0)+1});S.plan.events.forEach(e=>{if(e.dbl&&dl[e.dbl]<2){delete e.dbl;delete e.dblAuto;delete e.par}});
+     /* what is where now, for the placement below */
+     const sd=new Set();dates.forEach(d=>{ivs[d]=[];used[d]=(BRK+WARM)/L});
+     S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&e.time&&used[e.date]!==undefined){ivs[e.date].push([toMin(e.time),toMin(e.time)+evLen(e)]);if(e.dbl&&sd.has(e.dbl))return;if(e.dbl)sd.add(e.dbl);used[e.date]+=workLen(e)/L}});
+     queue.length=0;back.forEach(x=>queue.push(x));
+     for(const mo of [0.25,0.3,CAP_OUT]){if(!queue.length)break;MAXOUT=mo;memo.clear();lowFirst();splitPass();smallPass()}
+     MAXOUT=0.25;memo.clear();
+     S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&e.sug&&!e.frz&&e.time&&!e.auto&&instBad(e)&&dates.includes(e.date)){e.__drop=1;resolveIds(e).forEach(id=>{gotBy[id]=Math.max(0,(gotBy[id]||0)-workLen(e)/L)})}});
+   }
+   S.plan.events=S.plan.events.filter(e=>!e.__drop);
+  }
   /* the rehearsal's hours are a hard rule: whatever the planner placed must lie inside them (the default 19:00–22:00, or what the timeframe settings say for that day). What sticks out is cut back to the hours; what is left with less than the shortest rehearsal is taken out, and its part goes back to waiting */
   S.plan.events.forEach(e=>{
     if(e.type!=='rehearsal'||!e.sug||e.frz||!e.time||e.auto||e.mode==='full'||!dates.includes(e.date))return;
