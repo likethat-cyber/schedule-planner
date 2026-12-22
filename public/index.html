@@ -447,7 +447,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-21 · 133. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 134. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1286,7 +1286,7 @@ let db=null,saveT=null,pendingSave=false,unsubPlan=null;
 const LS='rehearsal-planner-v2',LS1='rehearsal-planner-v1';
 const plans={};
 const clone=o=>JSON.parse(JSON.stringify(o));
-const normPlan=p=>{const e=emptyPlan();const q=Object.assign(e,p||{});q.frame=Object.assign({first:'',last:'',days:[],skip:[]},q.frame||{});if(typeof q.frame.rule!=='string')q.frame.rule='';if(!Array.isArray(q.frame.subs))q.frame.subs=[];delete q.brk;delete q.warm;if(!Array.isArray(q.hist))q.hist=[];if(Array.isArray(q.events))q.events.forEach(v=>{if(v&&(v.brkLen||v.wuLen)){const cut=(+v.brkLen||0)+(+v.wuLen||0);if(+v.len)v.len=Math.max(30,+v.len-cut);delete v.brkLen;delete v.brkAt;delete v.wuLen}});q.actRun=Object.assign({date:'',off:false},(p&&p.actRun)||{});q.rate=Object.assign({reg:2,runsReg:1},(p&&p.rate)||{});if(!Array.isArray(q.sections))q.sections=[];if(!Array.isArray(q.characters))q.characters=[];if(!Array.isArray(q.groups))q.groups=[];if(!q.dbl||typeof q.dbl!=='object')q.dbl={days:null,venues:[],venue:''};q.frame=Object.assign({first:'',last:'',days:[],skip:[]},(p&&p.frame)||{});if(!Array.isArray(q.frame.days))q.frame.days=[];q.orch=Object.assign({days:[],start:'19:00',len:120,songMin:30,extra:[],parts:{},events:[],sugg:null,per:{},perOwn:false},(p&&p.orch)||{});if(!q.orch.per||typeof q.orch.per!=='object')q.orch.per={};['days','extra','events'].forEach(k=>{if(!Array.isArray(q.orch[k]))q.orch[k]=[]});if(!q.orch.parts||typeof q.orch.parts!=='object')q.orch.parts={};if(!q.pub||typeof q.pub!=='object')q.pub={};if(!Array.isArray(q.frozenRanges))q.frozenRanges=[];if(!q.compDecl||typeof q.compDecl!=='object')q.compDecl={};return q};
+const normPlan=p=>{const e=emptyPlan();const q=Object.assign(e,p||{});q.frame=Object.assign({first:'',last:'',days:[],skip:[]},q.frame||{});if(typeof q.frame.rule!=='string')q.frame.rule='';if(!Array.isArray(q.frame.subs))q.frame.subs=[];delete q.brk;delete q.warm;if(!Array.isArray(q.hist))q.hist=[];if(!Array.isArray(q.audit))q.audit=[];if(Array.isArray(q.events))q.events.forEach(v=>{if(v&&(v.brkLen||v.wuLen)){const cut=(+v.brkLen||0)+(+v.wuLen||0);if(+v.len)v.len=Math.max(30,+v.len-cut);delete v.brkLen;delete v.brkAt;delete v.wuLen}});q.actRun=Object.assign({date:'',off:false},(p&&p.actRun)||{});q.rate=Object.assign({reg:2,runsReg:1},(p&&p.rate)||{});if(!Array.isArray(q.sections))q.sections=[];if(!Array.isArray(q.characters))q.characters=[];if(!Array.isArray(q.groups))q.groups=[];if(!q.dbl||typeof q.dbl!=='object')q.dbl={days:null,venues:[],venue:''};q.frame=Object.assign({first:'',last:'',days:[],skip:[]},(p&&p.frame)||{});if(!Array.isArray(q.frame.days))q.frame.days=[];q.orch=Object.assign({days:[],start:'19:00',len:120,songMin:30,extra:[],parts:{},events:[],sugg:null,per:{},perOwn:false},(p&&p.orch)||{});if(!q.orch.per||typeof q.orch.per!=='object')q.orch.per={};['days','extra','events'].forEach(k=>{if(!Array.isArray(q.orch[k]))q.orch[k]=[]});if(!q.orch.parts||typeof q.orch.parts!=='object')q.orch.parts={};if(!q.pub||typeof q.pub!=='object')q.pub={};if(!Array.isArray(q.frozenRanges))q.frozenRanges=[];if(!q.compDecl||typeof q.compDecl!=='object')q.compDecl={};return q};
 const lsSave=()=>{try{if(ui.prod)plans[ui.prod]=S.plan;localStorage.setItem(LS,JSON.stringify({people:S.people,prods:S.prods,plans}))}catch(e){}};
 function lsLoad(){
   try{
@@ -1365,8 +1365,45 @@ function planPayload(){
   return p;
 }
 function showSaveErr(msg){ui.saveErr=msg||'';const bar=$('#saveBar'),m=$('#saveMsg');if(bar){bar.hidden=!ui.saveErr;if(m)m.textContent=ui.saveErr}}
+/* ---------- the record of what was done: who generated a plan, froze, published or changed an event by hand, and when ---------- */
+const ADMIN_IDS=['pag11e9z']; /* נטע זייטק: the Admin tab is hers only */
+const isAdmin=()=>!!ui.me&&ADMIN_IDS.includes(ui.me);
+const AUD_MAX=800;
+let AUD_PREV=null; /* the events as they were when the last record was made, to see what changed since */
+function auditLog(act,tx,x){
+  if(!ui.prod||!S.plan)return;const m=me(),a=S.plan.audit=S.plan.audit||[];
+  a.unshift(Object.assign({id:uid('a'),at:Date.now(),by:m?m.id:'',nm:m?m.name:'',act,tx},x||{}));
+  if(a.length>AUD_MAX)a.length=AUD_MAX;
+}
+const audWhat=e=>{let t='';try{t=contentLabel(e)}catch(x){}return (t||e.type||'event')+' · '+e.date+(e.time?' '+e.time:'')};
+/* what counts as a change of an event: a suggested one only when it was moved, a hand-made one in any of its details */
+const audSig=e=>e.sug?{date:e.date,time:e.time,len:e.len,ids:e.ids,work:e.work}:{type:e.type,date:e.date,time:e.time,len:e.len,mode:e.mode,ids:e.ids,from:e.from,to:e.to,sec:e.sec,loc:e.loc,work:e.work,note:e.note,title:e.title,people:e.people,exclude:e.exclude,ad:e.ad,mgr:e.mgr,core:e.core};
+function audReset(){AUD_PREV=new Map((S.plan&&S.plan.events||[]).map(e=>[e.id,{sug:!!e.sug,frz:!!e.frz,auto:!!e.auto,sig:audSig(e),what:audWhat(e)}]))}
+function audSync(){
+  if(!S.plan||!Array.isArray(S.plan.events))return;
+  if(!AUD_PREV){audReset();return}
+  const m=me(),now=Date.now(),seen=new Set();
+  S.plan.events.forEach(e=>{
+    seen.add(e.id);if(e.auto||e.actrun)return;
+    const p=AUD_PREV.get(e.id),sg=audSig(e);
+    if(!p){if(!e.sug){e.lm={by:m?m.id:'',at:now};auditLog('add','Added '+audWhat(e),{ev:e.id,d:e.date})}return}
+    if(!!p.frz!==!!e.frz)return; /* freezing and unfreezing are recorded where they are done */
+    const was=p.sig,ch=Object.keys(sg).filter(k=>JSON.stringify(sg[k])!==JSON.stringify(was[k]));
+    if(!e.sug&&p.sug){e.lm={by:m?m.id:'',at:now};auditLog('edit','Took over a suggested event by hand: '+audWhat(e)+(ch.length?' (changed: '+ch.join(', ')+')':''),{ev:e.id,d:e.date});return}
+    if(ch.length){if(!e.sug)e.lm={by:m?m.id:'',at:now};auditLog('edit',(e.sug?'Moved a suggested event: ':'Changed: ')+audWhat(e)+' (changed: '+ch.join(', ')+')',{ev:e.id,d:e.date})}
+  });
+  AUD_PREV.forEach((p,id)=>{if(!seen.has(id)&&!p.sug&&!p.auto&&id!=='actrun')auditLog('del','Deleted '+p.what,{ev:id})});
+  audReset();
+}
+/* events that came in from somebody else with a merge are theirs to record, not mine */
+function audMerge(base,theirs){
+  if(!AUD_PREV)return;const ids=new Set();
+  (theirs.events||[]).forEach(e=>{ids.add(e.id);AUD_PREV.set(e.id,{sug:!!e.sug,frz:!!e.frz,auto:!!e.auto,sig:audSig(e),what:audWhat(e)})});
+  (base.events||[]).forEach(e=>{if(!ids.has(e.id))AUD_PREV.delete(e.id)});
+}
 function savePlan(){
   if(!ui.prod)return;
+  try{audSync()}catch(e){}
   if(!db){lsSave();return}
   pendingSave=true;clearTimeout(saveT);
   const pid=ui.prod;
@@ -1432,13 +1469,13 @@ function watchPlan(){
     const theirs=normPlan(snap.exists?clone(snap.data()):null);
     /* while I am editing or saving, other people's changes are merged in underneath mine instead of being dropped, and my save is built on them */
     if(ui.planReady&&(pendingSave||anyEdit())){
-      if(lastRemote)S.plan=merge3(normPlan(lastRemote),S.plan,theirs);
+      if(lastRemote){const base=normPlan(lastRemote);S.plan=merge3(base,S.plan,theirs);try{audMerge(base,theirs)}catch(e){}}
       lastRemote=clone(theirs);
       if(!anyEdit())refresh(true);else refreshHist();
       return;
     }
     lastRemote=clone(theirs);
-    S.plan=theirs;ui.planReady=true;landOnce();
+    S.plan=theirs;ui.planReady=true;audReset();landOnce();
     if(ui.view==='signup'&&!ui.me){refreshPos()}else refresh(true);
   },e=>{ui.planReady=true;ui.status='Shared store unavailable ('+e.code+')';setSync()});
   if(typeof u==='function')unsubPlan=u;
@@ -1923,7 +1960,7 @@ function syncChars(){
   S.plan.characters=out;
 }
 /* the main menu: short page names, by role. Each page is a view and, for production pages, a tab */
-const PAGE_NAMES={calendar:'Calendar',plan:'Production Plan',script:'Parts',sections:'Sections',cast:'Cast',orch:'Orchestra',rehearse:'Rehearsals',people:'People',avail:'Times',role:'My role'};
+const PAGE_NAMES={calendar:'Calendar',plan:'Production Plan',script:'Parts',sections:'Sections',cast:'Cast',orch:'Orchestra',rehearse:'Rehearsals',people:'People',avail:'Times',role:'My role',admin:'Admin'};
 /* the Production Plan page: producers, and instructors who can change the events they teach */
 function canUsePlan(){const m=me();return !!m&&S.plan.events.some(e=>e.mode!=='full'&&eventInstructors(e).some(x=>x.p.id===m.id))}
 function menu(){
@@ -1934,6 +1971,7 @@ function menu(){
   out.push('cast'); /* everyone may look; only producers edit */
   if(inOrchSpace())out.push('orch');
   out.push('people','avail','role');
+  if(isAdmin())out.push('admin'); /* the record of what was done: hers only */
   return out;
 }
 function pageKey(){
@@ -1969,7 +2007,7 @@ function goPage(k){
   if(dirtyEdits().length){leaveDialog(k);return}
   endEdits();
   ui.confirm=null;ui.welcome=null;ui.limDraft=null;ui.availMsg='';ui.availPerson='';ui.editPerson=null;ui.evDraft=null;ui.anchor=null;ui.savedMsg='';ui.sel=null;
-  if(['calendar','plan','script','sections','cast','orch'].includes(k)){ui.view='producer';ui.tab=k}
+  if(['calendar','plan','script','sections','cast','orch','admin'].includes(k)){ui.view='producer';ui.tab=k}
   else if(k==='role'){const p=me();ui.editPerson=p.id;ui.form={name:p.name,phone:p.phone,email:p.email,other:'',pos:posOf(p).slice(),cosSecs:cosPrefill(p.id),assist:assistPrefill(p)};ui.view='signup'}
   else ui.view=k;
   render();
@@ -2374,10 +2412,29 @@ function viewPeople(){
 }
 
 /* ---------- producers and chiefs of section ---------- */
+/* the Admin tab: everything that was recorded, newest first */
+const AUD_GROUPS=[['all','Everything',null],['gen','Generated plans',['gen','gen-orch']],['frz','Freezes',['freeze','unfreeze']],['hand','By hand',['add','edit','del']],['pub','Publishes',['pub']],['rst','Restores',['restore']]];
+const AUD_NAMES={gen:'Generated',['gen-orch']:'Generated (orchestra)',freeze:'Froze',unfreeze:'Unfroze',add:'Added',edit:'Changed',del:'Deleted',pub:'Published',restore:'Restored'};
+function tabAdmin(){
+  if(!isAdmin())return '<div class="card"><p class="muted">This page is not available to you.</p></div>';
+  const all=(S.plan.audit||[]).slice().sort((a,b)=>b.at-a.at),g=AUD_GROUPS.find(x=>x[0]===(ui.audG||'all'))||AUD_GROUPS[0];
+  const people=[...new Map(all.map(a=>[a.by,a.nm])).entries()];
+  const rows=all.filter(a=>(!g[2]||g[2].includes(a.act))&&(!ui.audP||a.by===ui.audP));
+  const n=ui.audN||100,shown=rows.slice(0,n);
+  const when=t=>{try{return new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})}catch(x){return ''}};
+  return `<div class="card" style="gap:12px"><h2 style="margin:0">Admin</h2>
+    <p class="small muted">A record of who generated a plan, froze or unfroze, published, and added, changed or deleted an event by hand, and when. It starts with Build 134: nothing before that was recorded. The last ${AUD_MAX} entries are kept. Only you see this tab, but the record is stored in the plan.</p>
+    <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">${AUD_GROUPS.map(x=>`<button type="button" class="chip btnchip" data-act="aud-g" data-g="${x[0]}" aria-pressed="${g[0]===x[0]}">${x[1]}</button>`).join('')}
+      <label class="small muted" style="display:flex;gap:6px;align-items:center">Who <select id="aud-p"><option value="">Everybody</option>${people.map(([id,nm])=>`<option value="${esc(id)}" ${ui.audP===id?'selected':''}>${esc(nm||'—')}</option>`).join('')}</select></label>
+      <span class="small muted">${rows.length} entr${rows.length===1?'y':'ies'}</span></div>
+    ${rows.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr></thead><tbody>${shown.map(a=>`<tr><td style="white-space:nowrap">${esc(when(a.at))}</td><td dir="auto">${esc((S.people[a.by]&&S.people[a.by].name)||a.nm||'—')}</td><td><span class="chip">${esc(AUD_NAMES[a.act]||a.act)}</span></td><td dir="auto">${esc(a.tx||'')}</td></tr>`).join('')}</tbody></table></div>
+      ${rows.length>n?`<div class="row"><button class="btn" data-act="aud-more">Show 100 more</button></div>`:''}`:'<p class="muted">Nothing recorded yet.</p>'}
+  </div>`;
+}
 function viewProducer(){
   const pn=S.prods[ui.prod],k=ui.tab;
   const nameRow=pn&&isProducer()?`<div class="row" style="align-items:center"><h2 dir="auto" style="margin:0">${esc(pn.name)}</h2></div>`:(pn?`<h2 dir="auto" style="margin:0">${esc(pn.name)}</h2>`:'');
-  const body=k==='script'?(isProducer()?tabScript():tabParts())+(canManage()?tabRehearse(true):''):k==='sections'?tabSections():k==='cast'?tabCast():k==='plan'?tabPlan():k==='calendar'?tabCalendar():k==='orch'?tabOrch():tabRehearse();
+  const body=k==='script'?(isProducer()?tabScript():tabParts())+(canManage()?tabRehearse(true):''):k==='sections'?tabSections():k==='cast'?tabCast():k==='plan'?tabPlan():k==='calendar'?tabCalendar():k==='orch'?tabOrch():k==='admin'?tabAdmin():tabRehearse();
   return `<div class="wrap" style="gap:16px">
   ${nameRow}
   
@@ -3226,6 +3283,7 @@ async function suggestPlanBest(ms){
   if(!best){S.plan.events=orig;render();return null}
   S.plan.events=best.events;S.plan.sugg=best.sugg;S.plan.sugg.runs=runs;S.plan.sugg.sig=planSig();
   recordPlan('plan');
+  {const hm=(S.plan.hist||[])[0],mm=hm&&hm.m;auditLog('gen','Generated a plan: '+(mm?mm.n+' rehearsals, content missed '+mm.miss+(mm.lunits?', '+mm.lunits+' rehearsals’ worth left unscheduled':''):'')+' · '+runs+' versions tried');}
   commit();return S.plan.sugg;
 }
 /* ---------- plan history: the last 15 plans, and how much of the content people miss in each ---------- */
@@ -3635,7 +3693,7 @@ function evRowHTML(e,prod,sub){
     /* one "options" button: Edit, Publish, Freeze and Delete are in its menu, so the card keeps its room in a narrow lane */
     const open=ui.evMenu===e.id,pubS=prod&&!e.auto?pubStateOf(e.id):'',frz=(prod||cosOwns(e))&&e.type==='rehearsal'&&!e.auto&&(e.sug||e.frz),del=prod||cosOwns(e);
     const it=(act,txt,tip,cls)=>`<button role="menuitem" ${cls?`class="${cls}" `:''}data-act="${act}" data-id="${e.id}"${tip?` title="${esc(tip)}"`:''}>${txt}</button>`;
-    return `<div class="evtools"><button class="kebab" data-act="ev-menu" data-id="${e.id}" aria-label="Options" aria-haspopup="menu" aria-expanded="${open}" title="Options">⋯</button>${open?`<div class="evmenu" role="menu">${it('edit-event','✎ Edit','Edit this event')}${pubS&&pubS!=='same'?it('pub-ev','⇧ Publish','Publish only this event: the rest of the published schedule stays as it is'):''}${frz?it('freeze-ev',e.frz?'Unfreeze':'❄ Freeze',e.frz?'Make it a suggestion again: the next plan may move it':'The next plan keeps this event as it is and works around it'):''}${del?(ui.confirm===e.id?it('del-event','Confirm delete','','danger'):it('ask-del','🗑 Delete','Delete this event','danger')):''}</div>`:''}</div>`})():'';
+    return `<div class="evtools"><button class="kebab" data-act="ev-menu" data-id="${e.id}" aria-label="Options" aria-haspopup="menu" aria-expanded="${open}" title="Options">⋯</button>${open?`<div class="evmenu" role="menu">${e.lm&&e.lm.at?`<div class="small muted" style="padding:6px 12px 4px">Last changed by ${esc((S.people[e.lm.by]&&S.people[e.lm.by].name)||'someone')}, ${esc(new Date(e.lm.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}</div>`:''}${it('edit-event','✎ Edit','Edit this event')}${pubS&&pubS!=='same'?it('pub-ev','⇧ Publish','Publish only this event: the rest of the published schedule stays as it is'):''}${frz?it('freeze-ev',e.frz?'Unfreeze':'❄ Freeze',e.frz?'Make it a suggestion again: the next plan may move it':'The next plan keeps this event as it is and works around it'):''}${del?(ui.confirm===e.id?it('del-event','Confirm delete','','danger'):it('ask-del','🗑 Delete','Delete this event','danger')):''}</div>`:''}</div>`})():'';
   const gc=`<a href="${esc(gcalLink(e))}" target="_blank" rel="noopener" title="Add to Google Calendar">＋ Google Calendar</a>`;
   return `<div class="${sub?'evsub':'evrow'} ev2 ${cf.length?'bad h'+hz:''} ${fo?'focus':''}" data-ev="${e.id}"><div class="evtop"><div class="evhead">${head}${chips}</div>${btns}</div><div style="min-width:0">
       ${sec.replace(/^(<div[^>]*>)([\s\S]*)<\/div>$/,(m,o,c)=>o+c+(c.trim()?' · ':'')+gc+'</div>')}
@@ -3778,7 +3836,7 @@ function newEventDraft(date,time){
 }
 /* a double: a second part rehearsed at the same time in another room */
 /* what makes an event what it is, without the marks the planner keeps */
-function evSig(x){const IGN=new Set(['id','sug','src','dbl','par','dblAuto','adNone','hand','locDef']);return JSON.stringify(Object.keys(x).filter(k=>!IGN.has(k)&&x[k]!==''&&x[k]!==undefined).sort().map(k=>[k,x[k]]))}
+function evSig(x){const IGN=new Set(['id','sug','src','dbl','par','dblAuto','adNone','hand','locDef','lm']);return JSON.stringify(Object.keys(x).filter(k=>!IGN.has(k)&&x[k]!==''&&x[k]!==undefined).sort().map(k=>[k,x[k]]))}
 /* A person who only supports is needed for part of an event, as long as their weight (a third for a supporting role). Needed in two events at the same time, they can attend each for its own part, as long as the two parts fit in the time the two events cover together. This is how manual changes are judged; the automatic planner still keeps such people out of overlapping rehearsals. */
 let SN_CACHE=null; /* while a plan is made the same parts are compared again and again: who they need is remembered for that one plan */
 const snInfo=e=>{if(!SN_CACHE)return {ps:eventParticipants(e),tm:null};const k=[resolveIds(e).join(','),e.work||'',e.mgr||'',e.ad||'',(e.people||[]).join(','),(e.exclude||[]).join(','),e.uni?1:0].join('|');let v=SN_CACHE.get(k);if(!v){v={ps:eventParticipants(e),tm:null};SN_CACHE.set(k,v)}return v};
@@ -5082,6 +5140,7 @@ function publish(sp){
   const m=me();S.plan.pub=S.plan.pub||{};
   if(sp==='orch'){S.plan.orch.events.forEach(e=>{delete e.sug});S.plan.orch.sugg=null;released.add('orch')}
   S.plan.pub[sp]={at:new Date().toISOString(),by:m?m.name:'',tz:calTz(),events:pubEvents(sp)};
+  auditLog('pub','Published the '+(sp==='orch'?'orchestra':'cast')+' schedule ('+S.plan.pub[sp].events.length+' events)');
   released.add('pub');ui.savedMsg='';commit();
 }
 /* publishing only some events or one day: what is published for them is replaced, everything else that is published stays exactly as it was */
@@ -5099,18 +5158,19 @@ function pubChip(id){
   const st=pubStateOf(id);if(!st)return '';
   return st==='same'?' <span class="chip ok" title="Everybody sees this event as it is now">Published</span>':st==='changed'?' <span class="chip warn" title="What is published for this event is different from what it is now">Changed since published</span>':' <span class="chip" title="Not on the published schedule yet">Not published</span>';
 }
-function publishPart(sp,pick,dropOld){
+function publishPart(sp,pick,dropOld,what){
   if(sp==='cast'?!isProducer():!orchProducer())return 0;
   const m=me(),cur=pubEvents(sp).filter(pick),pub=S.plan.pub&&S.plan.pub[sp],old=pub?pub.events:[];
   const keep=old.filter(x=>!dropOld(x)&&!cur.some(c=>c.id===x.id)),ev=keep.concat(cur).sort((a,b)=>a.date.localeCompare(b.date)||(a.time||'').localeCompare(b.time||''));
   S.plan.pub=S.plan.pub||{};
   S.plan.pub[sp]={at:new Date().toISOString(),by:m?m.name:'',tz:(pub&&pub.tz)||calTz(),events:ev};
   if(sp==='orch'){const ids=new Set(cur.map(x=>x.id));S.plan.orch.events.forEach(e=>{if(ids.has(e.id))delete e.sug});released.add('orch')}
+  auditLog('pub','Published '+(what||cur.length+' events')+' of the '+(sp==='orch'?'orchestra':'cast')+' schedule');
   released.add('pub');PUBMEMO=null;ui.savedMsg='';commit();return cur.length;
 }
-const publishEvent=id=>{const sp=pubSpOf(id);if(sp)publishPart(sp,x=>x.id===id,x=>x.id===id)};
+const publishEvent=id=>{const sp=pubSpOf(id);if(sp){const e=(sp==='orch'?(S.plan.orch.events||[]):[]).concat(S.plan.events).find(x=>x.id===id);publishPart(sp,x=>x.id===id,x=>x.id===id,e?'the event '+audWhat(e):'an event')}};
 /* a day: its events are published, and an event that was published for that day and is gone now is taken off */
-function publishDay(sp,d){publishPart(sp,x=>x.date===d,x=>x.date===d)}
+function publishDay(sp,d){publishPart(sp,x=>x.date===d,x=>x.date===d,'the day '+d)}
 function myGroup(){const m=me();if(!m||isProducer())return 'cast';const l=myPosL(),orchPos=x=>ORCH_POS.includes(x)||isInstPos(x),castish=posOf(m).some(x=>!orchPos(x));return (l.includes('conductor')||l.includes('orchestra producer')||isMusician(m))&&!castish?'orch':'cast'}
 function pubLayers(){if(!ui.pubL){const g=myGroup();ui.pubL={cast:g==='cast',orch:g==='orch',uni:true,lim:false}}return ui.pubL}
 function pubAll(){
@@ -5207,7 +5267,7 @@ function tabCalendar(){
 function orchAct(a,d){
   switch(a){
     case 'o-suggest':{if(!orchManage()||ui.orchBusy)return true;ui.orchBusy=true;ui.orchErr='';render();
-      setTimeout(()=>{try{suggestOrch();released.add('orch')}catch(err){ui.orchErr='Something went wrong while planning ('+(err&&err.message||err)+'). Nothing was changed.'}ui.orchBusy=false;commit()},40);return true}
+      setTimeout(()=>{try{suggestOrch();released.add('orch');auditLog('gen-orch','Generated an orchestra plan: '+(S.plan.orch.events||[]).filter(e=>e.sug).length+' rehearsals')}catch(err){ui.orchErr='Something went wrong while planning ('+(err&&err.message||err)+'). Nothing was changed.'}ui.orchBusy=false;commit()},40);return true}
     case 'o-inst':{if(!ui.edit.orch||!orchManage())return true;const p=S.plan.orch.parts[d.s]=S.plan.orch.parts[d.s]||{},cur=songInst(d.s),nx=instList().filter(x=>cur.includes(x)?x!==d.i:x===d.i);
       if(nx.length===instList().length)delete p.inst;else p.inst=nx;render();return true}
     case 'o-addinst':{if(!ui.edit.orch||!orchProducer())return true;const i=$('#o-newinst'),v=i?i.value.trim().replace(/\s+/g,' '):'';if(!v)return true;
@@ -5608,6 +5668,7 @@ document.addEventListener('click',e=>{
        const kept=back.filter(e=>{if(clash(e)){out++;return false}return true});
        S.plan.events=[...keep,...kept];ui.histNote=out?out+' suggested rehearsal'+(out===1?'':'s')+' of the restored plan '+(out===1?'was':'were')+' left out: '+(out===1?'it':'they')+' would run at the same time as an event made by hand or frozen, with somebody needed in both.':''}
       S.plan.sugg=Object.assign({},S.plan.sugg||{},{left:clone(snap.left),needBy:clone(snap.then||null),at:Date.now()});S.plan.sugg.sig=snap.sig||'old'; /* a restored plan was made for the data of its time: if availability, allocations or events differ now, it is shown as out of date */
+      auditLog('restore','Restored the plan made '+new Date(snap.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}));
       ui.sel=null;commit();break}
     case 'del-event':{const x=S.plan.events.find(v=>v.id===d.id);if(!isProducer()&&!cosOwns(x))break;if(x&&x.actrun){S.plan.actRun=S.plan.actRun||{date:'',off:false};S.plan.actRun.off=true}
       /* a deleted event only makes room: its day stays in the pool and is planned again. Only the days of events that people added are kept as they are */
@@ -5689,13 +5750,15 @@ document.addEventListener('click',e=>{
     case 'comp-close':ui.comp=null;render();break;
     case 'comp-decline':{if(!isProducer())break;(S.plan.compDecl=S.plan.compDecl||{})[d.id]=Date.now();ui.comp=null;commit();break}
     case 'comp-approve':{if(!isProducer())break;const e=S.plan.events.find(x=>x.id===d.id);if(!e)break;const was=e.date,sw=d.b?S.plan.events.find(x=>x.id===d.b):null;const wt=e.time;if(sw){sw.date=was;sw.time=wt;leaveDouble(sw)}e.date=d.d;if(d.t)e.time=d.t;leaveDouble(e);fixDouble(e,true);if(sw)fixDouble(sw,true);if(S.plan.compDecl)delete S.plan.compDecl[e.id];ui.comp=null;commit();break}
-    case 'freeze-range':{if(!isProducer()||!ui.frFrom||!ui.frTo||ui.frTo<ui.frFrom)break;const fr=S.plan.frozenRanges=S.plan.frozenRanges||[],k=ui.frFrom+'>'+ui.frTo;if(!fr.includes(k))fr.push(k);ui.frFrom=ui.frTo='';commit();break}
-    case 'unfreeze-range':{if(!isProducer())break;S.plan.frozenRanges=(S.plan.frozenRanges||[]).filter(x=>x!==d.r);commit();break}
-    case 'freeze-ev':{const e=S.plan.events.find(x=>x.id===d.id);if(!e||!(isProducer()||cosOwns(e)))break;freezeEvent(e,!e.frz);commit();break}
+    case 'freeze-range':{if(!isProducer()||!ui.frFrom||!ui.frTo||ui.frTo<ui.frFrom)break;const fr=S.plan.frozenRanges=S.plan.frozenRanges||[],k=ui.frFrom+'>'+ui.frTo;if(!fr.includes(k)){fr.push(k);auditLog('freeze','Froze the period '+ui.frFrom+' to '+ui.frTo)}ui.frFrom=ui.frTo='';commit();break}
+    case 'unfreeze-range':{if(!isProducer())break;S.plan.frozenRanges=(S.plan.frozenRanges||[]).filter(x=>x!==d.r);auditLog('unfreeze','Unfroze the period '+String(d.r).replace('>',' to '));commit();break}
+    case 'freeze-ev':{const e=S.plan.events.find(x=>x.id===d.id);if(!e||!(isProducer()||cosOwns(e)))break;{const on=!e.frz;freezeEvent(e,on);auditLog(on?'freeze':'unfreeze',(on?'Froze ':'Unfroze ')+audWhat(e),{ev:e.id,d:e.date})}commit();break}
+    case 'aud-g':ui.audG=d.g;ui.audN=100;render();break
+    case 'aud-more':ui.audN=(ui.audN||100)+100;render();break
     case 'ev-menu':{ui.evMenu=ui.evMenu===d.id?null:d.id;if(!ui.evMenu&&ui.confirm===d.id)ui.confirm=null;render();break}
     case 'pub-ev':{publishEvent(d.id);break}
     case 'pub-day':{publishDay(d.sp==='orch'?'orch':'cast',d.d);break}
-    case 'freeze-day':{if(!isProducer())break;const fd=S.plan.frozenDays=S.plan.frozenDays||[];const i=fd.indexOf(d.d);if(i>=0)fd.splice(i,1);else fd.push(d.d);commit();break}
+    case 'freeze-day':{if(!isProducer())break;const fd=S.plan.frozenDays=S.plan.frozenDays||[];const i=fd.indexOf(d.d);if(i>=0)fd.splice(i,1);else fd.push(d.d);auditLog(i>=0?'unfreeze':'freeze',(i>=0?'Unfroze the day ':'Froze the day ')+d.d,{d:d.d});commit();break}
     case 'suggest-plan':{if(!isProducer())break;ui.sugErr='';ui.histNote='';suggestPlanBest(7000).then(g=>{if(!g){if(!ui.sugErr)ui.sugErr='The plan could not be made. Try again.';render()}}).catch(err=>{ui.sugBusy=false;ui.sugErr='Something went wrong while planning ('+(err&&err.message||err)+'). Nothing was changed; please tell the developer.';try{console.error(err)}catch(x){}render()});break}
     case 'add-scene':{
       if(!isProducer()||!ui.edit.parts)break;
@@ -5871,7 +5934,8 @@ document.addEventListener('change',e=>{
   if(el.id==='fr-actoff'||el.id==='fr-actrun'){
     if(isProducer()&&ui.edit.frame){S.plan.actRun=S.plan.actRun||{date:'',off:false};if(el.id==='fr-actoff')S.plan.actRun.off=el.checked;else S.plan.actRun.date=el.value||'';syncPlanned();commit();render()}
     return}
-  if(el.id==='plan-freeze'){if(isProducer()){S.plan.freezeTo=el.value||'';commit()}return}
+  if(el.id==='aud-p'){ui.audP=el.value;ui.audN=100;render();return}
+  if(el.id==='plan-freeze'){if(isProducer()){S.plan.freezeTo=el.value||'';auditLog(S.plan.freezeTo?'freeze':'unfreeze',S.plan.freezeTo?'Froze everything up to and including '+S.plan.freezeTo:'Removed the freeze up to a date');commit()}return}
   if(el.id==='fr-len'||el.id==='fr-start'||el.id==='fr-end'){
     if(isProducer()&&ui.edit.frame){
       const st=$('#fr-start').value;if(st)S.plan.rehStart=st;
