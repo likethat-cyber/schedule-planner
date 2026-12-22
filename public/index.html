@@ -449,7 +449,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 135. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 136. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2671,7 +2671,7 @@ function liveSugg(){
   return {made:evs.length,conflicts,instConflicts,left,at:g.at,sig:g.sig};
 }
 function planSig(){
-  const raw=JSON.stringify(['alg75',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify(['alg76',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -2960,7 +2960,7 @@ function suggestPlanCore(opt){
   /* what was added by hand is part of the order too (vocal before choreo before acting) */
   S.plan.events.forEach(m=>{if(m.type==='rehearsal'&&!m.sug&&m.work&&m.mode==='pick')(m.ids||[]).forEach(id=>{const td=typeDates[id]=typeDates[id]||{};(td[m.work]=td[m.work]||[]).push(m.date)})});
   /* acts are worked in order: a later act only when nothing of an earlier one can be placed */
-  const actList=planActs(S.plan),amap=actMap(S.plan);let allowEarly=false;
+  const actList=planActs(S.plan),amap=actMap(S.plan);
   /* the order of work in a part is vocal, choreo, acting: a piece waits while an earlier kind of work of its part still waits, and is never put before one that is placed. Only what cannot be placed any other way is allowed to break it (last pass). */
   const maxD=a=>a.reduce((x,y)=>x>y?x:y),minD=a=>a.reduce((x,y)=>x<y?x:y); /* the dates are text: Math.max would give NaN */
   let orderStrict=true,attHard=true;
@@ -3007,7 +3007,7 @@ function suggestPlanCore(opt){
       if(capD[d]-used[d]<c-0.001)return;
       if(!items.every(x=>dayAllows(d,x.s.isGroup&&x.s.ids?x.s.ids:[x.s.id],x.t,dm)))return; /* the IF of the frequency rule */
       /* before the ACT 1 Run only the first act is worked on; after it, only the later acts */
-      if(runD&&(actR(items[0].s)===0?d>runD:(d<runD&&!allowEarly)))return;
+      if(runD&&(actR(items[0].s)===0?d>runD:d<runD))return; /* a hard rule: nothing of Act 2 before the ACT 1 Run, and nothing of Act 1 after it */
       if(items.length>1&&!dayDoubles(d))return;
       const t=fmtT(next[d]);let cost=i*0.01+(noise?rnd()*noise:0),evs=[];
       let dead=false;
@@ -3156,11 +3156,7 @@ function suggestPlanCore(opt){
     if(!placed)break;
   }};
   splitPass();
-  /* a later act may use the free time before the ACT 1 Run only when nothing of the first act can use it: whatever is still waiting here could not be placed anywhere else */
-  if(runD&&queue.some(q=>actR(q.s)>0)){allowEarly=true;
-    for(let k=0;k<queue.length;k++){const A=queue[k];if(actR(A.s)===0)continue;const b=best([A]);if(b){put(b);queue.splice(k,1);k--}}
-    splitPass();allowEarly=false}
-  /* something is better than nothing: time that is still free is used for what is still waiting, with a lower attendance, the parts with the best attendance first (the instructors are still a must). The events show who cannot come. */
+    /* something is better than nothing: time that is still free is used for what is still waiting, with a lower attendance, the parts with the best attendance first (the instructors are still a must). The events show who cannot come. */
   /* with the attendance relaxed, the piece that keeps the biggest SHARE of its people comes first (2 of 7 away beats 1 of 2 away) */
   const lowFirst=()=>{for(let g=0;queue.length&&g<600;g++){let bk=-1,bb=null;for(let k=0;k<queue.length;k++){const b=best([queue[k]]);if(!b)continue;const f=b.evs[0].r.frac;if(!bb||f<bb.f-1e-9||(Math.abs(f-bb.f)<=1e-9&&b.cost<bb.b.cost)){bb={f,b};bk=k}}if(bk<0)break;put(bb.b);queue.splice(bk,1)}};
   const smallPass=()=>{
@@ -3172,13 +3168,10 @@ function suggestPlanCore(opt){
     MAXOUT=mo;memo.clear(); /* the memory holds who is dead at the old threshold */
     attHard=false;lowFirst();
     splitPass();smallPass();
-    if(runD&&queue.some(q=>actR(q.s)>0)){allowEarly=true;
-      for(let k=0;k<queue.length;k++){const A=queue[k];if(actR(A.s)===0)continue;const b=best([A]);if(b){put(b);queue.splice(k,1);k--}}
-      splitPass();smallPass();allowEarly=false}
     attHard=true;
   }
   /* what could not be placed in order, in any way, is better placed out of order than not at all */
-  if(queue.length&&dates.some(d=>(capD[d]-used[d])*L>=MINLEN-0.01)){orderStrict=false;attHard=false;allowEarly=true;MAXOUT=CAP_OUT;memo.clear();lowFirst();splitPass();smallPass();orderStrict=true;attHard=true;allowEarly=false}
+  if(queue.length&&dates.some(d=>(capD[d]-used[d])*L>=MINLEN-0.01)){orderStrict=false;attHard=false;MAXOUT=CAP_OUT;memo.clear();lowFirst();splitPass();smallPass();orderStrict=true;attHard=true}
   MAXOUT=0.25;memo.clear();
   /* what is still waiting goes beside the parts that were rehearsed alone, wherever nobody of the two is needed in both */
   if(anyDbl&&queue.length){
