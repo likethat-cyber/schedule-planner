@@ -452,7 +452,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 141. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 142. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -5320,7 +5320,11 @@ function publishPart(sp,pick,dropOld,what){
 const publishEvent=id=>{const sp=pubSpOf(id);if(sp){const e=(sp==='orch'?(S.plan.orch.events||[]):[]).concat(S.plan.events).find(x=>x.id===id);publishPart(sp,x=>x.id===id,x=>x.id===id,e?'the event '+audWhat(e):'an event')}};
 /* a day: its events are published, and an event that was published for that day and is gone now is taken off */
 function publishDay(sp,d){publishPart(sp,x=>x.date===d,x=>x.date===d,'the day '+d)}
-function myGroup(){const m=me();if(!m||isProducer())return 'cast';const l=myPosL(),orchPos=x=>ORCH_POS.includes(x)||isInstPos(x),castish=posOf(m).some(x=>!orchPos(x));return (l.includes('conductor')||l.includes('orchestra producer')||isMusician(m))&&!castish?'orch':'cast'}
+/* "View as": a producer can look at the published calendar the way a member sees it: whose events are starred and shown, and whose limitations are drawn. Nothing is changed or saved. */
+const viewAsP=()=>{const id=ui.viewAs;return id&&isProducer()&&S.people[id]&&posOf(S.people[id]).length?S.people[id]:null};
+const calP=()=>viewAsP()||me();
+const calMe=()=>{const p=calP();return p?p.id:ui.me};
+function myGroup(){const m=calP(),va=!!viewAsP();if(!m||(isProducer()&&!va))return 'cast';const l=posOf(m).map(x=>x.toLowerCase()),orchPos=x=>ORCH_POS.includes(x)||isInstPos(x),castish=posOf(m).some(x=>!orchPos(x));return (l.includes('conductor')||l.includes('orchestra producer')||isMusician(m))&&!castish?'orch':'cast'}
 function pubLayers(){if(!ui.pubL){const g=myGroup();ui.pubL={cast:g==='cast',orch:g==='orch',uni:true,lim:false}}return ui.pubL}
 function pubAll(){
   const pub=S.plan.pub||{},map=new Map();
@@ -5329,7 +5333,7 @@ function pubAll(){
 }
 /* how the viewer is needed in a published event: [{role, as:'p'|'i'}], as a participant (a role, a character, an instrument) or as an instructor (instructors, assistant directors, the conductor) */
 function pubRel(e){
-  const m=me();if(!m||!e.who.includes(m.id))return [];
+  const m=calP();if(!m||!e.who.includes(m.id))return [];
   const out=[],add=(role,as)=>{if(!out.some(x=>x.role===role&&x.as===as))out.push({role,as})};
   if(e.kind==='orch'||e.kind==='uni'){
     const mine=posOf(m);
@@ -5357,15 +5361,15 @@ function pubVisible(){const L=pubLayers(),fr=ui.pubRole||'',fa=ui.pubAs||'';
   return pubAll().filter(e=>e.kind==='uni'?L.uni:e.kind==='orch'?L.orch:L.cast).filter(e=>{if(!fr&&!fa)return true;return pubRel(e).some(x=>(!fr||fr==='*'||x.role===fr)&&(!fa||x.as===fa))})}
 const pubOn=d=>pubVisible().filter(e=>e.date===d).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
 function limitCount(d){
-  const mg=canManage()||orchManage(),ps=mg?members():[me()].filter(Boolean);
+  const mg=(canManage()||orchManage())&&!viewAsP(),ps=mg?members():[calP()].filter(Boolean);
   return ps.filter(p=>limitsOn(p,d).length);
 }
 function pubCfg(){
   const L=pubLayers(),tagC=e=>e.kind==='uni'?'t-uni':e.kind==='orch'?'t-orch':'t-'+(EVT[e.type]?e.type:'rehearsal');
   return {
-    dayClass:d=>[((L.orch&&!L.cast)?orchPer(d):S.plan.days[d])?'p-'+((L.orch&&!L.cast)?orchPer(d):S.plan.days[d]):'',pubOn(d).some(e=>e.who.includes(ui.me))?'needs-me':'',ui.psel===d?'sel':''].join(' '),
-    items:d=>{const out=pubOn(d).map(e=>{const t=e.time?toMin(e.time):0;return {id:e.id,mine:e.who.includes(ui.me),title:(e.kind==='uni'?'⊕ ':e.kind==='orch'?'Orch · ':'')+e.title,allDay:!e.time,s:t,e:e.time?t+e.len:0,n:0,cls:tagC(e),act:null,tip:`${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'} · ${e.title}${e.loc?' · '+e.loc:''}`}});
-      if(L.lim){const ps=limitCount(d);if(ps.length){const mg=canManage()||orchManage();out.push({id:'lim'+d,bar:true,mine:false,title:mg?(heatMode()==='count'?`${ps.length} unavailable`:`${Math.round(ps.length/Math.max(1,members().length)*100)}% unavailable`):'You are unavailable',allDay:true,s:0,e:0,n:mg?(heatMode()==='count'?heatLevel(ps.length):Math.max(1,heatP(ps.length/Math.max(1,members().length)))):1,cls:'lim',act:null,tip:mg?`${Math.round(ps.length/Math.max(1,members().length)*100)}% unavailable (${ps.length} of ${members().length}): `+ps.map(p=>p.name).join(', '):'Your limitation'})}}
+    dayClass:d=>[((L.orch&&!L.cast)?orchPer(d):S.plan.days[d])?'p-'+((L.orch&&!L.cast)?orchPer(d):S.plan.days[d]):'',pubOn(d).some(e=>e.who.includes(calMe()))?'needs-me':'',ui.psel===d?'sel':''].join(' '),
+    items:d=>{const out=pubOn(d).map(e=>{const t=e.time?toMin(e.time):0;return {id:e.id,mine:e.who.includes(calMe()),title:(e.kind==='uni'?'⊕ ':e.kind==='orch'?'Orch · ':'')+e.title,allDay:!e.time,s:t,e:e.time?t+e.len:0,n:0,cls:tagC(e),act:null,tip:`${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'} · ${e.title}${e.loc?' · '+e.loc:''}`}});
+      if(L.lim){const ps=limitCount(d);if(ps.length){const mg=(canManage()||orchManage())&&!viewAsP();out.push({id:'lim'+d,bar:true,mine:false,title:mg?(heatMode()==='count'?`${ps.length} unavailable`:`${Math.round(ps.length/Math.max(1,members().length)*100)}% unavailable`):'You are unavailable',allDay:true,s:0,e:0,n:mg?(heatMode()==='count'?heatLevel(ps.length):Math.max(1,heatP(ps.length/Math.max(1,members().length)))):1,cls:'lim',act:null,tip:mg?`${Math.round(ps.length/Math.max(1,members().length)*100)}% unavailable (${ps.length} of ${members().length}): `+ps.map(p=>p.name).join(', '):'Your limitation'})}}
       return out}
   };
 }
@@ -5386,25 +5390,26 @@ function pubGroupDay(evs){
   return gs;
 }
 function tabCalendar(){
-  const L=pubLayers(),mg=canManage()||orchManage(),pub=S.plan.pub||{};
+  const L=pubLayers(),mg=(canManage()||orchManage())&&!viewAsP(),pub=S.plan.pub||{};
   const nothing=!pub.cast&&!pub.orch;
   const sel=ui.psel,list=(sel?pubOn(sel):pubVisible().filter(e=>e.date>=iso(new Date())||false)).slice(0,80);
   const byDate={};list.forEach(e=>{(byDate[e.date]=byDate[e.date]||[]).push(e)});
   const pname=id=>S.people[id]?S.people[id].name:'';
   /* each event opens to show who is needed in each part, its notes and where it is */
-  const detail=e=>{const q=e.req,mine=e.who.includes(ui.me);
+  const detail=e=>{const q=e.req,mine=e.who.includes(calMe());
     const parts=q&&q.parts&&q.parts.length?q.parts.map(x=>`<div class="small" dir="auto"><b>${esc(x.t)}</b>${x.inst.length?` · Instructor: ${esc(x.inst.join(', '))}`:''}${x.roles.map(r=>`<div style="margin-left:12px"><span class="${r.sup?'muted':''}">${esc(r.r)}${r.sup?' <i>(supporting)</i>':''}</span>${r.p.length?': '+esc(r.p.join(', ')):' <span class="muted">· not assigned</span>'}</div>`).join('')}</div>`).join(''):'';
     const names=[...new Set(e.who)].map(pname).filter(Boolean).sort((a,b)=>a.localeCompare(b));
-    return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?'<div class="small"><b>★ You are required</b></div>':''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span>${e.addr?` <span dir="auto" class="muted">(${esc(e.addr)})</span>`:''}${e.locDef?` <span class="chip" title="${esc('This is the '+e.locDef)}">default</span>`:''}</div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${esc(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${esc(names.join(', '))}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
-  const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${pubGroupDay(byDate[d]).map(e=>{const open=!!(ui.pubOpen&&ui.pubOpen[e.id]);return `<div class="small" style="padding:3px 0;${e.who.includes(ui.me)?'font-weight:600':''}"><button type="button" class="linkish" data-act="o-pub-open" data-id="${esc(e.id)}" aria-expanded="${open}" style="all:unset;cursor:pointer;display:block;width:100%" title="${open?'Hide the details':'Show who is required, the notes and more'}"><span aria-hidden="true">${open?'▾':'▸'}</span> <span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${e.ranges&&e.ranges.length?esc(e.ranges.map(r=>fmtT(r[0])+'–'+fmtT(r[1])).join(', ')):'All day'} · <span dir="auto">${esc(e.title)}</span>${e.who.includes(ui.me)?' · <b>★ you are needed</b>':''}</button>${open?detail({...e.parts[0],who:e.who}):''}</div>`}).join('')}</div>`).join('');
+    return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?`<div class="small"><b>★ ${viewAsP()?esc(viewAsP().name)+' is':'You are'} required</b></div>`:''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span>${e.addr?` <span dir="auto" class="muted">(${esc(e.addr)})</span>`:''}${e.locDef?` <span class="chip" title="${esc('This is the '+e.locDef)}">default</span>`:''}</div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${esc(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${esc(names.join(', '))}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
+  const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${pubGroupDay(byDate[d]).map(e=>{const open=!!(ui.pubOpen&&ui.pubOpen[e.id]);return `<div class="small" style="padding:3px 0;${e.who.includes(calMe())?'font-weight:600':''}"><button type="button" class="linkish" data-act="o-pub-open" data-id="${esc(e.id)}" aria-expanded="${open}" style="all:unset;cursor:pointer;display:block;width:100%" title="${open?'Hide the details':'Show who is required, the notes and more'}"><span aria-hidden="true">${open?'▾':'▸'}</span> <span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${e.ranges&&e.ranges.length?esc(e.ranges.map(r=>fmtT(r[0])+'–'+fmtT(r[1])).join(', ')):'All day'} · <span dir="auto">${esc(e.title)}</span>${e.who.includes(calMe())?' · <b>★ you are needed</b>':''}</button>${open?detail({...e.parts[0],who:e.who}):''}</div>`}).join('')}</div>`).join('');
   const lay=(k,t)=>`<label class="pick"><input type="checkbox" data-o="layer" data-k="${k}" ${L[k]?'checked':''}><span>${t}</span></label>`;
   return `<div class="card"><div class="row between"><div><h2>Calendar</h2><p class="muted small">The latest published schedule of the production. Choose which schedules to show.</p></div>
     <div class="row">${isProducer()?`<button class="btn pri" data-act="o-publish" data-sp="cast">Publish cast schedule</button>`:''}${orchProducer()?`<button class="btn pri" data-act="o-publish" data-sp="orch">Publish orchestra schedule</button>`:''}</div></div>
-    ${(()=>{const my=pubMyRoles();if(!me()||!my.roles.length)return '';
-      return `<div class="row" data-keep style="gap:16px;flex-wrap:wrap;align-items:end"><label class="f" style="min-width:190px">Show<select data-o="pubrole"><option value="">Everyone’s events</option><option value="*" ${ui.pubRole==='*'?'selected':''}>Only the events I’m needed in</option>${my.roles.length>1?`<optgroup label="Only as…">${my.roles.map(r=>`<option value="${esc(r)}" ${ui.pubRole===r?'selected':''}>${esc(r)}</option>`).join('')}</optgroup>`:''}</select></label>${(()=>{const fr=ui.pubRole,al=fr&&fr!=='*'&&my.byRole[fr]?[...my.byRole[fr]]:(my.both?['p','i']:[]);
+    ${isProducer()?`<div class="row" data-keep style="gap:16px;flex-wrap:wrap;align-items:end"><label class="f" style="min-width:220px">View as…<select data-o="viewas"><option value="">Myself (all events)</option>${members().sort((x,y)=>x.name.localeCompare(y.name)).map(x=>`<option value="${esc(x.id)}" ${ui.viewAs===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>${viewAsP()?`<button type="button" class="btn sm" data-act="o-viewas-clear">Back to my view</button><span class="small muted">You are seeing the published calendar as <b dir="auto">${esc(viewAsP().name)}</b> sees it: their events are starred, and "My limitations" shows theirs. Nothing is changed.</span>`:''}</div>`:''}
+    ${(()=>{const my=pubMyRoles();if(!calP()||!my.roles.length)return '';
+      return `<div class="row" data-keep style="gap:16px;flex-wrap:wrap;align-items:end"><label class="f" style="min-width:190px">Show<select data-o="pubrole"><option value="">Everyone’s events</option><option value="*" ${ui.pubRole==='*'?'selected':''}>${viewAsP()?'Only the events '+esc(viewAsP().name)+' is needed in':'Only the events I’m needed in'}</option>${my.roles.length>1?`<optgroup label="Only as…">${my.roles.map(r=>`<option value="${esc(r)}" ${ui.pubRole===r?'selected':''}>${esc(r)}</option>`).join('')}</optgroup>`:''}</select></label>${(()=>{const fr=ui.pubRole,al=fr&&fr!=='*'&&my.byRole[fr]?[...my.byRole[fr]]:(my.both?['p','i']:[]);
         if(!al.length)return '';const one=al.length===1,cur=one?al[0]:ui.pubAs;
         return `<label class="f" style="min-width:170px">Needed as<select data-o="pubas" ${one?'disabled':''}>${one?'':'<option value="">As a participant or an instructor</option>'}${al.includes('p')?`<option value="p" ${cur==='p'?'selected':''}>Participant</option>`:''}${al.includes('i')?`<option value="i" ${cur==='i'?'selected':''}>Instructor</option>`:''}</select></label>`})()}${ui.pubRole||ui.pubAs?'<button type="button" class="btn sm" data-act="o-pfilter-clear">Show everything</button>':''}<span class="small muted">${ui.pubRole||ui.pubAs?'Only the events where you are needed are shown.':'All events are shown. Choose “Only the events I’m needed in” to see just yours.'}</span></div>`})()}
-    <div class="row" style="gap:16px;flex-wrap:wrap">${lay('cast','Cast')}${lay('orch','Orchestra')}${lay('uni','Unified events')}${lay('lim',mg?'Limitations of members':'My limitations')}</div>
+    <div class="row" style="gap:16px;flex-wrap:wrap">${lay('cast','Cast')}${lay('orch','Orchestra')}${lay('uni','Unified events')}${lay('lim',mg?'Limitations of members':viewAsP()?'Limitations of '+esc(viewAsP().name):'My limitations')}</div>
     <div class="small muted" style="display:grid;gap:4px"><div><b>Cast schedule:</b> ${orchPubLine('cast')}</div><div><b>Orchestra schedule:</b> ${orchPubLine('orch')}</div>${(isProducer()||orchProducer())&&ui.cloud?`<div>Publishing also updates everybody's ${CAL_NAME} (their own calendar app) within a day.</div>`:''}</div>
     ${nothing?`<div class="note warn">Nothing is published yet. ${isProducer()||orchProducer()?'Press Publish when the plan is ready, so that everybody sees it here.':'The producers publish the schedule here when it is ready.'}</div>`:''}</div>
     <div class="grid2">    <div class="card" id="pubList"><div class="row between"><h2>${sel?esc(fmtDate(sel,{weekday:'long',day:'numeric',month:'long'})):'Coming up'}</h2>${sel?`<button class="btn sm" data-act="o-pall">Show all coming up</button>`:''}</div>
@@ -5451,6 +5456,7 @@ function orchAct(a,d){
       ui.oev=null;commit();return true}
     case 'o-publish':publish(d.sp);return true;
     case 'o-pfilter-clear':ui.pubRole='';ui.pubAs='';render();return true;
+    case 'o-viewas-clear':ui.viewAs='';ui.pubRole='';ui.pubAs='';ui.pubL=null;render();return true;
     case 'o-pall':ui.psel='';render();return true;
     case 'o-pub-open':{ui.pubOpen=ui.pubOpen||{};if(ui.pubOpen[d.id])delete ui.pubOpen[d.id];else ui.pubOpen[d.id]=true;render();return true}
   }
@@ -5461,6 +5467,7 @@ function orchChange(el){
   const k=el.dataset.o;
   if(k==='showcast'){ui.showCast=el.checked;render();return true}
   if(k==='showorch'){ui.showOrch=el.checked;render();return true}
+  if(k==='viewas'){ui.viewAs=isProducer()?el.value:'';ui.pubL=null;ui.pubAs='';ui.pubRole=ui.viewAs?'*':'';render();return true}
   if(k==='pubrole'){ui.pubRole=el.value;const a=pubMyRoles().byRole[ui.pubRole];ui.pubAs=a&&a.size===1?[...a][0]:'';render();return true}
   if(k==='pubas'){ui.pubAs=el.value;render();return true}
   if(k==='layer'){pubLayers()[el.dataset.k]=el.checked;render();return true}
