@@ -449,7 +449,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 136. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 137. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2671,7 +2671,7 @@ function liveSugg(){
   return {made:evs.length,conflicts,instConflicts,left,at:g.at,sig:g.sig};
 }
 function planSig(){
-  const raw=JSON.stringify(['alg76',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify(['alg77',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -2916,6 +2916,12 @@ function suggestPlanCore(opt){
   S.plan.events=S.plan.events.filter(e=>!e.auto&&(!e.sug||frozenDate(e.date)));
   const keptIds=new Set(S.plan.events.map(e=>e.id)); /* what was here before this plan: anything the planner adds after this is a suggestion, never "by hand" */
   const used={},next={},capD={},dm=planDayMap();dates.forEach(d=>{used[d]=(BRK+WARM)/L;next[d]=toMin(startAt(d));capD[d]=lenAt(d)/L});
+  /* the times of each day that are taken: a part goes into the first free stretch that is long enough, inside the rehearsal (never after it ends, never on top of an event added by hand) */
+  const ivs={};
+  S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&e.time&&used[e.date]!==undefined)(ivs[e.date]=ivs[e.date]||[]).push([toMin(e.time),toMin(e.time)+evLen(e)])});
+  const slotAt=(d,len)=>{const st=toMin(startAt(d)),en=st+lenAt(d);let cur=st;
+    for(const [a,b] of (ivs[d]||[]).slice().sort((x,y)=>x[0]-y[0])){if(a-cur>=len)return cur;if(b>cur)cur=b}
+    return en-cur>=len?cur:null};
   const seenDbl=new Set();
   S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&used[e.date]!==undefined){if(e.dbl&&seenDbl.has(e.dbl)){return}if(e.dbl)seenDbl.add(e.dbl);used[e.date]+=workLen(e)/L;if(e.time)next[e.date]=Math.max(next[e.date],toMin(e.time)+evLen(e))}});
   const done=perSceneScheduled(),doneT=perSceneScheduledT();
@@ -3009,7 +3015,8 @@ function suggestPlanCore(opt){
       /* before the ACT 1 Run only the first act is worked on; after it, only the later acts */
       if(runD&&(actR(items[0].s)===0?d>runD:d<runD))return; /* a hard rule: nothing of Act 2 before the ACT 1 Run, and nothing of Act 1 after it */
       if(items.length>1&&!dayDoubles(d))return;
-      const t=fmtT(next[d]);let cost=i*0.01+(noise?rnd()*noise:0),evs=[];
+      const t0=slotAt(d,len);if(t0===null)return
+      const t=fmtT(t0);let cost=i*0.01+(noise?rnd()*noise:0),evs=[];
       let dead=false;
       items.forEach(x=>{
         const ev=mk(x,d,t,len),r=rOf(x,d,t,len,ev);
@@ -3038,6 +3045,7 @@ function suggestPlanCore(opt){
       const x=b.items[k];noteMissed(x,r);if(hasSupport(x.s))coreN[x.s.id]=(coreN[x.s.id]||0)+1;(partDates[x.s.id]=partDates[x.s.id]||[]).push(b.d);if(x.t){const td=typeDates[x.s.id]=typeDates[x.s.id]||{};(td[x.t]=td[x.t]||[]).push(b.d)}lastIdx[x.s.id]=Math.max(lastIdx[x.s.id]||0,b.i);gotBy[x.s.id]=(gotBy[x.s.id]||0)+b.c;
     });
     const dpp=dayPeople[b.d]=dayPeople[b.d]||{};b.items.forEach(x=>psOf(x,b.len).forEach(id=>{dpp[id]=(dpp[id]||0)+b.len}));
+    (ivs[b.d]=ivs[b.d]||[]).push([toMin(b.evs[0].ev.time),toMin(b.evs[0].ev.time)+b.len]);
     used[b.d]+=b.c;next[b.d]+=b.len+(cnt[b.d]?0:WARM);cnt[b.d]=(cnt[b.d]||0)+1;
   }
   /* an event that has the evening to itself (added by hand, or a part rehearsed alone) is not worked on by one part only when another part needs nobody of it: that part goes into a second room at the same time, if everybody it needs is free */
@@ -3222,7 +3230,8 @@ function suggestPlanCore(opt){
     }else if(bi<0)bi=items.length-1;
     let cur=items[0].u.sug?toMin(startAt(d)):toMin(items[0].u.time);
     items.forEach((x,k)=>{
-      const sug=x.u.sug,t=sug?cur:toMin(x.u.time),span=sug?x.w+x.wu+x.bk:evLen(x.u);
+      const sug=x.u.sug,t=sug?cur:toMin(x.u.time);let span=sug?x.w+x.wu+x.bk:evLen(x.u);
+      {const nx=items[k+1];if(sug&&nx&&!nx.u.sug&&t+span>toMin(nx.u.time)&&toMin(nx.u.time)-t>=MINLEN)span=toMin(nx.u.time)-t} /* it stops where the next event, added by hand, starts */
       x.m.forEach(m=>{if(m.par||(!sug&&m.sug)){m.time=fmtT(t);m.len=Math.min(m.len,span);return}m.time=fmtT(t);m.len=span;if(sug){if(x.wu)m.wuLen=x.wu;else delete m.wuLen;if(x.bk){m.brkLen=x.bk;m.brkAt=x.at}else{delete m.brkLen;delete m.brkAt}}});
       cur=t+span;if(k===bi)cur+=BRK;
     });
