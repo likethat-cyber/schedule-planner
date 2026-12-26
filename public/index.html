@@ -187,7 +187,10 @@ tr.act td{background:var(--soft);font-family:var(--font-head);font-weight:600;fo
 .evrow>div{min-width:0}
 .checks{max-height:170px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;gap:3px;background:var(--bg)}
 .checks label{display:flex;gap:8px;align-items:center;font-size:13px}
-.formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+/* the boxes of a row stand on one line, however long the texts above them are */
+.formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end}
+.formgrid>label.f>input[type=number]{width:100%;text-align:left}
+.formgrid>label.f>input:not([type=checkbox]):not([type=radio]),.formgrid>label.f>select{min-height:44px}
 @media (prefers-reduced-motion:no-preference){.delta{animation:pop .3s ease-out}@keyframes pop{from{transform:scale(.85);opacity:0}}}
 /* Google-style calendar */
 .gc-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
@@ -458,6 +461,12 @@ tr.has-plus{position:relative}
 .grp-zone{position:absolute;left:0;right:0;bottom:-7px;height:14px;z-index:4;display:flex;justify-content:center;align-items:center;pointer-events:none}
 .grp-plus{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--accent);background:var(--surface);color:var(--accent);font:700 18px/1 inherit;padding:0;cursor:pointer;opacity:0;pointer-events:none;display:grid;place-items:center;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .grp-plus:focus-visible{opacity:1;pointer-events:auto}
+/* a locked card: its fields let a click through, so the page can say what to do */
+.locked :disabled{pointer-events:none}
+.viewonly{font-weight:600;color:var(--muted);font-size:12px;white-space:nowrap}
+#editFloat{position:fixed;z-index:29;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom,0px));display:flex;gap:8px;align-items:center;max-width:calc(100vw - 24px);padding:8px;border-radius:14px;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 24px rgba(20,16,60,.24)}
+#editFloat .btn{white-space:nowrap}#editFloat .ttl{font-size:13px;font-weight:600;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#lockHint{position:fixed;z-index:31;display:flex;gap:10px;align-items:center;max-width:min(340px,calc(100vw - 24px));padding:10px 12px;border-radius:12px;background:var(--ink);color:var(--bg);font-size:13px;box-shadow:0 6px 24px rgba(20,16,60,.3)}
 #grpFloat{position:fixed;z-index:30;opacity:1;pointer-events:auto;display:none}
 #grpFloat:hover{background:var(--accent);color:#fff}
 .flash{animation:flash 1.8s ease-out}
@@ -481,7 +490,8 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 149. If this is not the latest, reload with Ctrl+F5.</p>
+<div id="editFloat" hidden></div><div id="lockHint" role="status" hidden></div>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 150. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2106,15 +2116,51 @@ function endEdits(){if(!anyEdit())return;ui.edit={};ui.snap={};ui.anchor=null;sa
 function editBar(k,label,big){
   const on=!!ui.edit[k];
   return on?`<div class="row" data-keep><span class="chip warn">Editing</span><button class="btn pri edit-big" data-act="edit-save" data-k="${k}">Save</button><button class="btn" data-act="edit-cancel" data-k="${k}">Cancel</button></div>`
-    :`<span data-keep><button class="btn pri edit-big" data-act="edit-start" data-k="${k}">${label||'✎ Edit'}</button></span>`;
+    :`<span data-keep class="row" style="gap:10px"><span class="viewonly">View only</span><button class="btn pri edit-big" data-act="edit-start" data-k="${k}">${label||'✎ Edit'}</button></span>`;
 }
 /* everything in a scope is read-only until its Edit is pressed */
 function freeze(){
   document.querySelectorAll('#view [data-scope]').forEach(box=>{
     if(ui.edit[box.dataset.scope])return;
+    box.classList.add('locked');
     box.querySelectorAll('input,select,textarea,button').forEach(x=>{if(!x.closest('[data-keep]')&&!x.hasAttribute('data-keep'))x.disabled=true});
   });
 }
+/* the Edit button is always within reach: while a card is on the screen and its own button is not (the card is longer than the screen), the button follows at the bottom. While editing, Save and Cancel do. */
+const cardBtn=box=>box.querySelector('[data-act="edit-save"],[data-act="edit-start"]');
+const cardName=box=>{const h=box.querySelector('h2');return h?h.textContent.trim():''};
+function editFloat(){
+  const el=$('#editFloat');let best=null,area=0;
+  if(!document.querySelector('.pv'))document.querySelectorAll('#view [data-scope]').forEach(box=>{
+    const b=cardBtn(box);if(!b)return;
+    const r=box.getBoundingClientRect(),q=b.getBoundingClientRect(),see=Math.min(r.bottom,innerHeight)-Math.max(r.top,0);
+    if(see<140||(q.bottom>0&&q.top<innerHeight))return;
+    const a=see*r.width*(b.dataset.act==='edit-save'?100:1);if(a>area){area=a;best=[box,b]}});
+  const on=best&&best[1].dataset.act==='edit-save',k=best?best[1].dataset.k:'',t=best?cardName(best[0]):'',key=best?k+on+t:'';
+  if((el.dataset.key||'')===key)return;
+  el.dataset.key=key;el.hidden=!best;
+  el.innerHTML=!best?'':on?`<span class="ttl">Editing ${esc(t)}</span><button type="button" class="btn pri" data-act="edit-save" data-k="${esc(k)}">Save</button><button type="button" class="btn" data-act="edit-cancel" data-k="${esc(k)}">Cancel</button>`
+    :`<button type="button" class="btn pri edit-big" data-act="edit-start" data-k="${esc(k)}">✎ Edit ${esc(t)}</button>`;
+}
+{let q=false;const go=()=>{if(q)return;q=true;requestAnimationFrame(()=>{q=false;editFloat()})};
+ window.addEventListener('scroll',()=>{go();hideHint()},{passive:true});window.addEventListener('resize',()=>{go();hideHint()})}
+/* a click on a locked field: say that the card is locked, with its Edit button right there. After Edit the same field is ready to change. */
+let hintT=0;
+function hideHint(){const h=$('#lockHint');if(h&&!h.hidden){h.hidden=true;h.innerHTML='';clearTimeout(hintT)}}
+function lockHint(e){
+  const t=e.target;if(!t||!t.closest||t.closest('#lockHint'))return;
+  hideHint();
+  const box=t.closest('#view .locked');if(!box||t.closest('[data-keep],a,summary,button:not(:disabled),[data-act]'))return;
+  const b=box.querySelector('[data-act="edit-start"]');if(!b)return;
+  const lab=t.closest('label'),x=e.clientX,y=e.clientY;
+  const f=(lab&&lab.querySelector(':disabled'))||[...box.querySelectorAll(':disabled')].find(i=>{const r=i.getBoundingClientRect();return r.width&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom});
+  if(!f)return;
+  const h=$('#lockHint');h.innerHTML=`<span>This card is locked. Press Edit to change it.</span><button type="button" class="btn pri" data-act="edit-start" data-k="${esc(b.dataset.k)}" data-focus="${esc(f.id||'')}" style="white-space:nowrap">✎ Edit</button>`;
+  h.hidden=false;const w=h.offsetWidth,hh=h.offsetHeight;
+  h.style.left=Math.max(12,Math.min(x-w/2,innerWidth-w-12))+'px';h.style.top=(y+18+hh>innerHeight?y-hh-14:y+18)+'px';
+  hintT=setTimeout(hideHint,7000);
+}
+document.addEventListener('click',lockHint,true);
 function renameChar(old,nw){
   syncChars();
   const ok=old.toLowerCase();
@@ -2243,6 +2289,7 @@ function renderNow(){
   freeze();
   document.querySelectorAll('#view .tblwrap').forEach((x,i)=>{if(tw[i]){x.scrollTop=tw[i][0];x.scrollLeft=tw[i][1]}});
   const wb=document.querySelector('.wk-body');if(wb)wb.scrollTop=ui.wkScroll;
+  editFloat();
 }
 
 /* ---------- banner for producers: people have changed ---------- */
@@ -6084,7 +6131,7 @@ document.addEventListener('click',e=>{
       sc.staff.splice(+d.i,1);commit();break}
     case 'row-menu':ui.menuRow=ui.menuRow===+d.i?null:+d.i;render();break;
     case 'del-scene':{if(!isProducer()||!ui.edit.parts)break;const s=scenes()[+d.i];ui.menuRow=null;if(!s)break;delete S.plan.alloc[s.id];if(S.plan.allocT)delete S.plan.allocT[s.id];scenes().splice(+d.i,1);commit();break}
-    case 'edit-start':{const k=d.k;if(!SNAP[k])break;if(k==='alloc'?!(isProducer()||mySections().length):k==='parts'?!canManage():!isProducer())break;startEdit(k);render();break}
+    case 'edit-start':{const k=d.k;if(!SNAP[k])break;if(k==='alloc'?!(isProducer()||mySections().length):k==='parts'?!canManage():!isProducer())break;startEdit(k);hideHint();render();if(d.focus)setTimeout(()=>{const f=document.getElementById(d.focus);if(f)f.focus({preventScroll:true})},60);break}
     case 'retry-save':savePlan();break
     case 'edit-save':{
       /* a value still being typed is taken first, so Save never loses it */
