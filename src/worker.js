@@ -46,7 +46,7 @@ function published(plan) {
 
 function buildFeed(prodId, events, now) {
   const tz0 = (events.find(e => e.tz) || {}).tz || DEFAULT_TZ;
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Rehearsal Planner//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//LUZLUZ//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
     'X-WR-CALNAME:' + icsEsc(CAL_NAME), 'X-WR-TIMEZONE:' + tz0, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
   const stamp = utcStamp(now);
   events.forEach(e => {
@@ -113,14 +113,50 @@ export class Store extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS forgotten (id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS devices (hash TEXT PRIMARY KEY, created INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS adopted (person TEXT PRIMARY KEY, n INTEGER NOT NULL)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS done (what TEXT PRIMARY KEY, at INTEGER NOT NULL, n INTEGER NOT NULL)');
     this.fails = new Map();
     this.lastShow = new Map();
+    this.clearRemoved();
   }
   read(col, id) { const r = this.q('SELECT data FROM docs WHERE col = ? AND id = ?', col, id)[0]; return r ? JSON.parse(r.data) : null; }
 /* who has this email. A record that belongs to no production any more (somebody who was removed before their record was deleted with it) does not hold the email: whoever signs up with it replaces it. */
   byEmail(email) {
     const all = this.q("SELECT id, data FROM docs WHERE col = 'people' AND lower(trim(json_extract(data, '$.email'))) = ? ORDER BY updated DESC", lower(email)).map(r => ({ id: r.id, data: JSON.parse(r.data) }));
     return all.find(p => p.id === ADMIN || this.allowed(p.id, p.data).size) || null;
+  }
+  /* whoever is in no production any more: no position anywhere, and no link or production that lets them in. Very old records keep their positions outside "roles"; those are members. */
+  belongsNowhere(id, p) { return id !== ADMIN && !(p.positions || []).length && !this.allowed(id, p).size; }
+  /* once: the records of people who were removed before removing also deleted the record (Build 148) */
+  clearRemoved() {
+    try {
+      if (this.q("SELECT what FROM done WHERE what = 'removed-people'").length) return;
+      const out = this.q("SELECT id, data FROM docs WHERE col = 'people'").map(r => ({ id: r.id, p: JSON.parse(r.data) })).filter(x => this.belongsNowhere(x.id, x.p));
+      out.forEach(x => { this.outOfPlans(x.id, x.p.name); this.forget(x.id); });
+      this.sql.exec("INSERT INTO done (what, at, n) VALUES ('removed-people', ?, ?)", Date.now(), out.length);
+    } catch (e) { console.error('clearRemoved', e && e.message); }
+  }
+  /* takes a person out of every plan: parts, sections, events and the published schedule (the page's dropFromPlan does the same for the open production) */
+  outOfPlans(id, name) {
+    const alone = !!name && !this.q("SELECT id FROM docs WHERE col = 'people' AND id <> ? AND json_extract(data, '$.name') = ?", id, name).length;
+    const not = x => x !== id, mine = n => n === name || n === name + ' (assistant)';
+    this.q("SELECT id, data FROM docs WHERE col = 'plan' AND instr(data, ?) > 0", '"' + id + '"').forEach(r => {
+      const plan = JSON.parse(r.data);
+      ((plan.script || {}).scenes || []).forEach(x => { if (Array.isArray(x.staff)) x.staff = x.staff.filter(y => y.pid !== id); });
+      (plan.sections || []).forEach(x => { if (x.cof === id) x.cof = ''; });
+      (plan.events || []).forEach(e => {
+        if (e.ad === id) delete e.ad;
+        ['people', 'exclude'].forEach(k => { if (Array.isArray(e[k])) e[k] = e[k].filter(not); });
+        if (alone && e.mgr === name) e.mgr = '';
+      });
+      ['cast', 'orch'].forEach(k => (((plan.pub || {})[k] || {}).events || []).forEach(e => {
+        if (Array.isArray(e.who)) e.who = e.who.filter(not);
+        if (!alone || !e.req) return;
+        (e.req.parts || []).forEach(x => { if (Array.isArray(x.inst)) x.inst = x.inst.filter(n => !mine(n)); (x.roles || []).forEach(q => { if (Array.isArray(q.p)) q.p = q.p.filter(n => !mine(n)); }); });
+        if (e.req.ad === name) e.req.ad = '';
+      }));
+      const data = JSON.stringify(plan);
+      if (data !== r.data) this.sql.exec("UPDATE docs SET data = ?, rev = rev + 1, updated = ? WHERE col = 'plan' AND id = ?", data, Date.now(), r.id);
+    });
   }
   /* everything the server keeps about a person: their record, logins, access and calendar link */
   forget(id) {
@@ -329,6 +365,8 @@ export class Store extends DurableObject {
     if (col === 'productions' && !old) this.sql.exec('INSERT OR IGNORE INTO access (person, prod) VALUES (?, ?)', me.id, id);
     /* somebody who was taken out of a production needs a link to come back */
     if (col === 'people' && old) Object.keys(old.roles || {}).forEach(k => { if (positions(old, k).length && !positions(next, k).length) this.sql.exec('DELETE FROM access WHERE person = ? AND prod = ?', id, k); });
+    /* a page that was opened before Build 148 removes people this way */
+    if (col === 'people' && id !== me.id && this.belongsNowhere(id, next)) this.forget(id);
   }
   q(sql, ...a) { return this.sql.exec(sql, ...a).toArray(); }
 

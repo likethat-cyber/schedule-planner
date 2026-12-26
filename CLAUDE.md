@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Rehearsal Planner: a shared scheduling tool for a musical production (producers, directors, instructors, chiefs of section, cast, orchestra). The UI is in English, but productions, scripts and names are often Hebrew, so parsing and display must handle RTL text and both languages.
+LUZLUZ (called Rehearsal Planner until Build 149; the repo, the Worker, the browser database and the calendar UIDs keep the old name, because changing those would break them): a shared scheduling tool for a musical production (producers, directors, instructors, chiefs of section, cast, orchestra). The UI is in English, but productions, scripts and names are often Hebrew, so parsing and display must handle RTL text and both languages.
 
 It is a Cloudflare Worker with static assets. There is no build step, no package.json, no dependencies to install, no linter and no tests.
 
