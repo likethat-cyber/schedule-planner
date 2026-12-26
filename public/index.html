@@ -489,7 +489,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 151. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 152. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2641,6 +2641,96 @@ function linksCard(){
     ${!L?(ui.lnkMsg?'<button type="button" class="btn sm" data-act="lnk-retry">Try again</button>':'<p class="muted small">Loading…</p>'):!L.length?'<p class="muted small">No links yet. Until you create one, nobody who is logged out can enter this production.</p>':`<div class="tblwrap"><table class="tbl"><thead><tr><th>Link</th><th>For</th><th>Created</th><th>Logins with it</th><th></th></tr></thead><tbody>${L.map(x=>`<tr class="${x.off?'lnk-off':''}"><td><input type="text" readonly value="${esc(joinUrl(x.token))}" aria-label="Sign-up link" style="min-width:220px"></td><td dir="auto">${esc(x.note||'—')}</td><td class="nowrap">${day(x.created)}</td><td>${x.uses}</td><td class="nowrap">${x.off?`Turned off ${day(x.off)}`:ui.confirm==='lnk'+x.token?`<button type="button" class="btn sm danger" data-act="lnk-off" data-id="${esc(x.token)}">Yes, turn it off for good</button> <button type="button" class="btn sm" data-act="lnk-keep">Keep it</button>`:`<button type="button" class="btn sm" data-act="lnk-copy" data-id="${esc(x.token)}">${ui.lnkCopied===x.token?'Copied':'Copy'}</button> <button type="button" class="btn sm danger" data-act="lnk-ask" data-id="${esc(x.token)}">Turn off</button>`}</td></tr>`).join('')}</tbody></table></div>`}
   </div>`;
 }
+/* ---------- absences from a schedule file ----------
+   A schedule kept in a spreadsheet, with a date column (תאריך) and a column of who is missing (העדרויות), several names in a cell, separated by commas.
+   Only a name = the whole day; "יוצאת ב21:20" = from then on; "מגיע ב19:15" = until then; "יוצאת מוקדם" without an hour = from two hours after the first rehearsal of that day starts;
+   a "?" = the whole day, with a note. The file is read in the browser; only the limitations are saved, on the people's own records. */
+const ABS_LEAVE=/(?:^|\s)(?:יוצאת|יוצא|יצא|תצא|עוזבת|עוזב)(?=\s|$)/,ABS_COME=/(?:^|\s)(?:מגיעה|מגיע|תגיע|יגיע|מאחרת|מאחר|באה|בא)(?=\s|$)/;
+const absKey=t=>String(t||'').toLowerCase().replace(/[\u0591-\u05C7]/g,'').replace(/\([^)]*\)|\[[^\]]*\]/g,' ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+/* a date as the sheet keeps it: the number of days since 1900, or text */
+function absDate(v){
+  const t=String(v||'').trim();let m;
+  if(/^\d{5}(\.\d+)?$/.test(t))return new Date(Math.round((parseFloat(t)-25569))*864e5).toISOString().slice(0,10);
+  if(m=/^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t))return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+  if(m=/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{2,4})$/.exec(t))return (m[3].length===2?'20'+m[3]:m[3])+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');
+  return '';
+}
+function parseAbsences(sheets){
+  let sh=null,hr=-1,C={};
+  for(const x of sheets){for(let i=0;i<Math.min(x.rows.length,30)&&hr<0;i++){const f=re=>(x.rows[i]||[]).findIndex(c=>re.test(absKey(c)));const a=f(/^(העדרויות|היעדרויות|נעדרים|absences|absent|missing)$/),d=f(/^(תאריך|date)$/);
+    if(a>=0&&d>=0){sh=x;hr=i;C={a,d,h:f(/^(שעות|שעה|hours|time)$/),p:f(/^(משתתפים|participants)$/)}}}if(sh)break}
+  if(!sh)throw new Error('No columns named תאריך (date) and העדרויות (absences) were found in this file.');
+  const rows=sh.rows.slice(hr+1),start={},cast=new Set(),out=[];let date='';
+  /* the first hour of every date, for whoever leaves early without an hour */
+  rows.forEach(r=>{const d=absDate(r[C.d]);if(d)date=d;const m=C.h>=0&&/(\d{1,2}):(\d\d)/.exec(r[C.h]||'');if(m&&date){const t=m[1].padStart(2,'0')+':'+m[2];if(!start[date]||t<start[date])start[date]=t}
+    if(C.p>=0)String(r[C.p]||'').split(/[,\/]/).forEach(n=>{const k=absKey(n);if(k.includes(' '))cast.add(k)})});
+  date='';
+  rows.forEach(r=>{
+    const d=absDate(r[C.d]);if(d)date=d;
+    String(r[C.a]||'').split(/[,;\n]/).map(x=>x.trim()).filter(Boolean).forEach(raw=>{
+      if(!date)return;
+      const maybe=/[?？]/.test(raw),t=raw.replace(/[?？]/g,' ').trim(),lv=ABS_LEAVE.exec(t),cm=ABS_COME.exec(t),w=lv||cm;
+      const head=w?t.slice(0,w.index):t,dash=/\s[-–—]\s*|[-–—]\s/.exec(head),name=(dash?head.slice(0,dash.index):head).replace(/[-–—\s]+$/,'').trim();
+      const h=w&&/ב\s*[-–]?\s*(\d{1,2})(?::(\d\d))?/.exec(t.slice(w.index)),hh=h&&+h[1]<24?h[1].padStart(2,'0')+':'+(h[2]||'00'):'';
+      const e={id:out.length,date,raw,name,key:absKey(name),allDay:true,start:'',end:'',note:maybe?'Not certain (? in the schedule file)':'',ask:'',on:true};
+      if(hh){e.allDay=false;e.start=lv?hh:'00:00';e.end=lv?'23:59':hh}
+      else if(lv&&/מוקדם/.test(t)){const m=Math.min(toMin(start[date]||S.plan.rehStart||'19:00')+120,1438);e.allDay=false;e.start=fmtT(m);e.end='23:59';e.note='Leaves early, no hour in the schedule file: set to 2 hours after the start'}
+      else if(w||dash){e.on=false;e.ask='The file says more than an absence. Tick it to mark the whole day.'}
+      if(e.key)out.push(e)});
+  });
+  return {rows:out,cast:[...cast]};
+}
+/* the member a name of the file means: the same name, or the only member (or person of the file's cast) who has all its words. Anything else is left for the admin to choose. */
+function absMatch(key,cast){
+  const ms=members().map(p=>({id:p.id,k:absKey(p.name)})),words=k=>k.split(' '),has=(k,q)=>words(q).every(w=>words(k).includes(w));
+  const by=k=>{const same=ms.filter(m=>m.k===k);if(same.length===1)return same[0].id;const x=ms.filter(m=>has(m.k,k)||(words(m.k).length>1&&has(k,m.k)));return x.length===1?x[0].id:''};
+  const one=by(key);if(one)return one;
+  const c=cast.filter(k=>has(k,key));return c.length===1?by(c[0]):'';
+}
+const absState=(e,p)=>{if(!p)return 'who';const ls=limitsOn(p,e.date);return ls.some(l=>l.allDay||(!e.allDay&&toMin(l.start)<=toMin(e.start)&&toMin(l.end)>=toMin(e.end)))?'have':'new'};
+function absCard(){
+  const a=ui.abs,when=d=>fmtDate(d,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+  const top=`<div class="card" id="absCard"><div><h2>Import absences</h2><p class="muted small">Upload a schedule file (.xlsx or .csv) with the columns תאריך and העדרויות. You see everything first; nothing is saved until you press Save. The file itself is not kept.</p></div>
+    <div class="row"><label class="btn ${a?'':'pri'}">${a?'Choose another file':'Choose a file'}<input type="file" id="absFile" accept=".xlsx,.csv" class="vh" style="position:absolute;width:1px;height:1px;opacity:0"></label>${ui.absUndo&&ui.absUndo.prod===ui.prod?`<button type="button" class="btn" data-act="abs-undo">Undo the last import (${ui.absUndo.n})</button>`:''}</div>
+    ${ui.absMsg?`<div class="note" role="status">${esc(ui.absMsg)}</div>`:''}`;
+  if(!a||a.prod!==ui.prod)return top+'</div>';
+  const ms=members().sort((x,y)=>x.name.localeCompare(y.name)),names=[...new Map(a.rows.map(e=>[e.key,e.name])).entries()];
+  const st=a.rows.map(e=>absState(e,S.people[a.who[e.key]])),n=a.rows.filter((e,i)=>e.on&&st[i]==='new').length,open=names.filter(([k])=>!a.who[k]).length;
+  return top+`<h3>Who is who</h3>${open?`<div class="note warn">${open===1?'1 name was':open+' names were'} not matched to one member. Choose the member, or leave it empty to skip.</div>`:'<p class="small muted">Every name was matched to a member. Check them before saving.</p>'}
+    <div class="formgrid">${names.map(([k,nm])=>`<label class="f"><span dir="auto">${esc(nm)}</span><select data-absname="${esc(k)}" dir="auto"><option value="">Skip this name</option>${ms.map(p=>`<option value="${esc(p.id)}" ${a.who[k]===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`).join('')}</div>
+    <h3>The absences</h3><div class="tblwrap scroll" style="max-height:480px"><table class="tbl"><thead><tr><th>Add</th><th>Date</th><th>Member</th><th>Unavailable</th><th>In the file</th><th></th></tr></thead><tbody>${a.rows.map((e,i)=>{const p=S.people[a.who[e.key]];
+      return `<tr><td><input type="checkbox" data-absrow="${e.id}" aria-label="Add this absence" ${e.on&&st[i]==='new'?'checked':''} ${st[i]==='new'?'':'disabled'}></td><td class="nowrap">${esc(when(e.date))}</td><td dir="auto">${p?esc(p.name):'<span class="muted">—</span>'}</td><td class="nowrap">${e.allDay?'All day':e.start+'–'+e.end}</td><td dir="auto">${esc(e.raw)}</td><td class="small">${st[i]==='have'?'Already there':st[i]==='who'?'<b>No member chosen</b>':esc(e.ask||e.note)}</td></tr>`}).join('')}</tbody></table></div>
+    <div class="row"><button type="button" class="btn pri" data-act="abs-save" ${n&&!ui.absBusy?'':'disabled'}>${ui.absBusy?'Saving…':`Save ${n} absence${n===1?'':'s'}`}</button><button type="button" class="btn" data-act="abs-cancel" ${ui.absBusy?'disabled':''}>Cancel</button></div></div>`;
+}
+function readAbsFile(f){
+  ui.abs=null;ui.absMsg='Reading '+f.name+'…';render();
+  readPartsFile(f).then(sh=>{const r=parseAbsences(sh),who={};if(!r.rows.length)throw new Error('The absences column of this file is empty.');r.rows.forEach(e=>{if(!(e.key in who))who[e.key]=absMatch(e.key,r.cast)});ui.abs={prod:ui.prod,rows:r.rows,who};ui.absMsg=''})
+    .catch(e=>{ui.absMsg=e.message||'Could not read that file.'}).then(()=>render());
+}
+/* one save for each person, on top of what they have now */
+async function saveAbs(){
+  const a=ui.abs;if(!a||ui.absBusy||!isAdmin()||a.prod!==ui.prod)return;
+  const imp=uid('a'),by={};let n=0;const bad=[];
+  a.rows.forEach(e=>{const id=a.who[e.key],p=S.people[id];if(e.on&&absState(e,p)==='new')(by[id]=by[id]||[]).push(e)});
+  ui.absBusy=true;render();
+  for(const id of Object.keys(by)){
+    const old=S.people[id];if(!old){bad.push(id);continue}
+    const p=clone(old),prev=clone(p.limits||[]);p.limits=p.limits||[];let k=0;
+    by[id].forEach(e=>{if(absState(e,p)!=='new')return;k++;p.limits.push({id:uid('l'),title:'Absent (schedule file)',kind:'once',date:e.date,endDate:'',allDay:e.allDay,start:e.allDay?'19:00':e.start,end:e.allDay?'22:00':e.end,days:[],every:1,until:'',note:e.note,imp})});
+    stampAtt(p,prev);
+    if(await savePerson(p)!==false)n+=k;else{S.people[id]=old;bad.push(old.name)}
+  }
+  ui.absBusy=false;
+  if(n)ui.absUndo={imp,n,prod:ui.prod};
+  ui.absMsg=`Saved ${n} absence${n===1?'':'s'} of ${Object.keys(by).length-bad.length} people.`+(bad.length?' Could not save: '+bad.join(', ')+'. Press Save to try them again.':'');
+  if(!bad.length)ui.abs=null;
+  render();
+}
+async function undoAbs(){
+  const u=ui.absUndo;if(!u||ui.absBusy||!isAdmin())return;ui.absBusy=true;let bad=0;
+  for(const old of Object.values(S.people).filter(p=>(p.limits||[]).some(l=>l.imp===u.imp))){const p=clone(old),prev=clone(p.limits);p.limits=p.limits.filter(l=>l.imp!==u.imp);stampAtt(p,prev);if(await savePerson(p)===false){S.people[old.id]=old;bad++}}
+  ui.absBusy=false;if(!bad)ui.absUndo=null;ui.absMsg=bad?'Some people could not be saved. Press Undo again.':'The import was undone.';render();
+}
 function tabAdmin(){
   if(!isAdmin())return '<div class="card"><p class="muted">This page is not available to you.</p></div>';
   const all=(S.plan.audit||[]).slice().sort((a,b)=>b.at-a.at),g=AUD_GROUPS.find(x=>x[0]===(ui.audG||'all'))||AUD_GROUPS[0];
@@ -2648,7 +2738,7 @@ function tabAdmin(){
   const rows=all.filter(a=>(!g[2]||g[2].includes(a.act))&&(!ui.audP||a.by===ui.audP));
   const n=ui.audN||100,shown=rows.slice(0,n);
   const when=t=>{try{return new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})}catch(x){return ''}};
-  return linksCard()+`<div class="card" style="gap:12px"><h2 style="margin:0">Admin</h2>
+  return linksCard()+absCard()+`<div class="card" style="gap:12px"><h2 style="margin:0">Admin</h2>
     <p class="small muted">A record of who generated a plan, froze or unfroze, published, and added, changed or deleted an event by hand, and when. It starts with Build 134: nothing before that was recorded. The last ${AUD_MAX} entries are kept. Only you see this tab, but the record is stored in the plan.</p>
     <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">${AUD_GROUPS.map(x=>`<button type="button" class="chip btnchip" data-act="aud-g" data-g="${x[0]}" aria-pressed="${g[0]===x[0]}">${x[1]}</button>`).join('')}
       <label class="small muted" style="display:flex;gap:6px;align-items:center">Who <select id="aud-p"><option value="">Everybody</option>${people.map(([id,nm])=>`<option value="${esc(id)}" ${ui.audP===id?'selected':''}>${esc(nm||'—')}</option>`).join('')}</select></label>
@@ -5928,6 +6018,9 @@ document.addEventListener('click',e=>{
     case 'rename-cancel':ui.renameProd='';ui.prodMsg='';render();break;
     case 'inv-tab':keepInvite();ui.invTab=d.t;ui.invMsg='';ui.loginMsg='';render();break;
     case 'inv-home':ui.invite=false;ui.loginLink='';ui.loginMsg='';ui.invMsg='';if(location.hash)history.replaceState(null,'',location.pathname);render();window.scrollTo(0,0);break;
+    case 'abs-save':saveAbs();break;
+    case 'abs-undo':undoAbs();break;
+    case 'abs-cancel':ui.abs=null;ui.absMsg='';render();break;
     case 'lnk-retry':loadLinks();break;
     case 'lnk-ask':ui.confirm='lnk'+d.id;render();break;
     case 'lnk-keep':ui.confirm=null;render();break;
@@ -6285,6 +6378,9 @@ document.addEventListener('change',e=>{
   if(e.target.closest&&e.target.closest('#evForm'))setTimeout(evFitRefresh,0);
   const el=e.target;
   if(el.name==='f-kind'){umChanged();return}
+  if(el.id==='absFile'){if(el.files[0]&&isAdmin())readAbsFile(el.files[0]);return}
+  if(el.dataset&&el.dataset.absname!==undefined){if(ui.abs){ui.abs.who[el.dataset.absname]=el.value;render()}return}
+  if(el.dataset&&el.dataset.absrow!==undefined){const e=ui.abs&&ui.abs.rows.find(x=>x.id===+el.dataset.absrow);if(e){e.on=el.checked;render()}return}
   if(el.id==='orchFile'&&el.files[0]){
     if(!orchManage())return;
     const f=el.files[0];ui.orchMsg='Reading '+f.name+'…';render();
