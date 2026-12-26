@@ -88,8 +88,6 @@ const COOKIE_AGE = 400 * 86400; /* the longest that browsers allow; it is renewe
 const DAY = 864e5;
 const TRIES = 30, TRIES_MS = 10 * 60000; /* failed attempts from one address */
 const EMAIL = /^[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{1,40}$/;
-/* positions that nobody gives themselves: only a producer of the production, or the admin, gives them */
-const GRANTED = x => /^(orchestra )?producer$/i.test(x);
 const isProducerPos = x => /^producer$/i.test(x);
 const lower = x => String(x || '').trim().toLowerCase();
 const randomId = n => { const a = crypto.getRandomValues(new Uint8Array(n)); return btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''); };
@@ -111,13 +109,31 @@ export class Store extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, created INTEGER NOT NULL)');
     /* productions a person may open before they have a position there: through a link, or because they created it */
     this.sql.exec('CREATE TABLE IF NOT EXISTS access (person TEXT NOT NULL, prod TEXT NOT NULL, PRIMARY KEY (person, prod))');
+    /* ids of people whose record was deleted, so that open pages drop them too; nothing else about them is kept */
+    this.sql.exec('CREATE TABLE IF NOT EXISTS forgotten (id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS devices (hash TEXT PRIMARY KEY, created INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS adopted (person TEXT PRIMARY KEY, n INTEGER NOT NULL)');
     this.fails = new Map();
     this.lastShow = new Map();
   }
   read(col, id) { const r = this.q('SELECT data FROM docs WHERE col = ? AND id = ?', col, id)[0]; return r ? JSON.parse(r.data) : null; }
-  byEmail(email) { const r = this.q("SELECT id, data FROM docs WHERE col = 'people' AND lower(trim(json_extract(data, '$.email'))) = ? ORDER BY updated DESC", lower(email))[0]; return r ? { id: r.id, data: JSON.parse(r.data) } : null; }
+/* who has this email. A record that belongs to no production any more (somebody who was removed before their record was deleted with it) does not hold the email: whoever signs up with it replaces it. */
+  byEmail(email) {
+    const all = this.q("SELECT id, data FROM docs WHERE col = 'people' AND lower(trim(json_extract(data, '$.email'))) = ? ORDER BY updated DESC", lower(email)).map(r => ({ id: r.id, data: JSON.parse(r.data) }));
+    return all.find(p => p.id === ADMIN || this.allowed(p.id, p.data).size) || null;
+  }
+  /* everything the server keeps about a person: their record, logins, access and calendar link */
+  forget(id) {
+    this.sql.exec("DELETE FROM docs WHERE col = 'people' AND id = ?", id);
+    ['sessions', 'access', 'adopted', 'feeds'].forEach(t => this.sql.exec(`DELETE FROM ${t} WHERE person = ?`, id));
+    /* producers keep a list of who they last saw in each production (the page's peopleSnapshot): out of there too */
+    this.q("SELECT id, data FROM docs WHERE col = 'people' AND instr(data, ?) > 0", '"' + id + '"').forEach(r => {
+      const p = JSON.parse(r.data); let hit = false;
+      Object.values(p.seen || {}).forEach(x => { if (x && x[id]) { delete x[id]; hit = true; } });
+      if (hit) this.sql.exec("UPDATE docs SET data = ?, rev = rev + 1, updated = ? WHERE col = 'people' AND id = ?", JSON.stringify(p), Date.now(), r.id);
+    });
+    this.sql.exec('INSERT OR REPLACE INTO forgotten (id, at) VALUES (?, ?)', id, Date.now());
+  }
 
   /* the productions this person may open */
   allowed(id, p) {
@@ -228,11 +244,12 @@ export class Store extends DurableObject {
         return this.open(url, p.id);
       }
       if (p) return json({ error: 'dup_email' }, 409);
+      this.q("SELECT id FROM docs WHERE col = 'people' AND lower(trim(json_extract(data, '$.email'))) = ?", lower(body.email)).forEach(r => this.forget(r.id));
       const name = String(body.name || '').trim().slice(0, 120), phone = String(body.phone || '').trim().slice(0, 40);
       if (!name || phone.replace(/\D/g, '').length < 7) return json({ error: 'bad_body' }, 400);
       const id = 'p' + randomId(9);
       this.sql.exec("INSERT INTO docs (col, id, data, rev, updated) VALUES ('people', ?, ?, 1, ?)", id,
-        JSON.stringify({ id, name, phone, email: String(body.email).trim(), limits: [], roles: {}, ts: Date.now() }), Date.now());
+        JSON.stringify({ id, name, phone, email: String(body.email).trim(), producer: body.producer === true, limits: [], roles: {}, ts: Date.now() }), Date.now());
       this.used(l, id);
       return this.open(url, id);
     }
@@ -244,6 +261,20 @@ export class Store extends DurableObject {
       if (l.off) return this.fail(ip, 'link_off');
       if (!me.admin && !me.prods.has(l.prod)) this.used(l, me.id);
       return json({ prod: l.prod });
+    }
+
+    /* a producer removes somebody from a production. Whoever is in no other production is forgotten completely, so their email is free for a new sign-up. */
+    if (parts[0] === 'remove' && method === 'POST') {
+      const id = String(body.id || ''), prod = String(body.prod || ''), old = ID.test(id) && ID.test(prod) ? this.read('people', id) : null;
+      if (!old) return json({ error: 'not_found' }, 404);
+      if (!me.prods.has(prod) || (!me.admin && !positions(me.person, prod).some(isProducerPos)) || !this.sees(me, id, old)) return json({ error: 'forbidden' }, 403);
+      const p = { ...old, roles: { ...(old.roles || {}) } };
+      delete p.roles[prod]; delete p.positions;
+      if (p.assist) { p.assist = { ...p.assist }; delete p.assist[prod]; }
+      this.sql.exec('DELETE FROM access WHERE person = ? AND prod = ?', id, prod);
+      if (id !== ADMIN && !this.allowed(id, p).size) { this.forget(id); return json({ forgotten: true }); }
+      this.sql.exec("UPDATE docs SET data = ?, rev = rev + 1, updated = ? WHERE col = 'people' AND id = ?", JSON.stringify(p), Date.now(), id);
+      return json({ forgotten: false });
     }
 
     if (parts[0] === 'links') {
@@ -280,20 +311,18 @@ export class Store extends DurableObject {
     if (!self && !shared.some(k => roleIn(k, /^(orchestra )?producer$/i))) return 'forbidden';
     if (id === ADMIN && lower(old.email) !== lower(next.email)) return 'forbidden';
     if (lower(old.email) !== lower(next.email)) { const d = this.byEmail(next.email); if (d && d.id !== id) return 'dup_email'; }
-    /* positions change only in productions the editor may change, and only a producer makes another producer (whoever created the production is its first one) */
+    /* positions change only in productions the editor may change, and only a producer makes somebody else a producer. Members are trusted to say it about themselves. */
     const a = old.roles || {}, b = next.roles || {};
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
       if (JSON.stringify(a[k] || []) === JSON.stringify(b[k] || [])) continue;
       if (!Array.isArray(b[k] || [])) return 'forbidden';
       if (self ? !me.prods.has(k) : !roleIn(k, /^(orchestra )?producer$/i)) return 'forbidden';
-      const had = (a[k] || []).map(lower), more = (b[k] || []).filter(x => GRANTED(x) && !had.includes(lower(x)));
-      if (more.length && !roleIn(k, /^producer$/i) && !(self && (this.read('productions', k) || {}).by === me.id && !this.hasProducer(k))) return 'only_producer';
+      if (!self && (b[k] || []).some(isProducerPos) && !(a[k] || []).some(isProducerPos) && !roleIn(k, /^producer$/i)) return 'only_producer';
     }
     return '';
   }
-  /* who may create a production: a producer of another one (saying so about oneself is not enough). The admin always may. */
-  isAnyProducer(me) { return me.admin || Object.keys(me.person.roles || {}).some(k => positions(me.person, k).some(isProducerPos)); }
-  hasProducer(prod) { return this.q("SELECT data FROM docs WHERE col = 'people'").some(r => positions(JSON.parse(r.data), prod).some(isProducerPos)); }
+  /* who may create a production: whoever says they are in the production's UM, or is already a producer somewhere */
+  isAnyProducer(me) { return me.admin || me.person.producer === true || Object.keys(me.person.roles || {}).some(k => positions(me.person, k).some(isProducerPos)); }
   /* what follows a save */
   saved(me, col, id, next, old) {
     if (col === 'plan') this.lastShow.delete(id);
@@ -328,6 +357,7 @@ export class Store extends DurableObject {
         const docs = [], gone = [];
         this.q("SELECT col, id, data, rev FROM docs WHERE col IN ('people','productions') AND updated > ?", since).map(asDoc)
           .forEach(d => { if (d.col === 'productions' ? me.prods.has(d.id) : this.sees(me, d.id, d.data)) docs.push(d); else if (since && d.col === 'people') gone.push(d.id); });
+        if (since) this.q('SELECT id FROM forgotten WHERE at > ?', since).forEach(r => gone.push(r.id));
         if (plan && ID.test(plan) && me.prods.has(plan)) {
           const r = this.q("SELECT col, id, data, rev FROM docs WHERE col = 'plan' AND id = ? AND (updated > ? OR ? = 1)", plan, since, force)[0];
           if (r) docs.push(asDoc(r));

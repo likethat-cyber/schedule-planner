@@ -482,7 +482,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 147. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 148. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -918,8 +918,7 @@ const canAlloc=s=>isProducer()||(!!s.sec&&mySections().some(x=>x.id===s.sec));
 /* a Chief of Section has a producer's rights over the parts of their own sections: an event whose parts are all theirs */
 const cosOwns=e=>{if(!e||!mySections().length||e.type!=='rehearsal'||e.mode==='full'||e.mode==='tbd')return false;const ids=resolveIds(e);return ids.length>0&&ids.every(id=>{const x=scenes().find(q=>q.id===id);return !!x&&canAlloc(x)})};
 const canManage=()=>isProducer()||mySections().length>0||(!!me()&&isCof(me()));
-/* on the live site nobody declares themselves a producer: it takes being a producer of a production, or the admin */
-const canCreateProd=p=>!!p&&((!!p.producer&&!ui.cloud)||(ui.cloud&&ADMIN_IDS.includes(p.id))||Object.values(p.roles||{}).some(r=>(r||[]).some(isProd))||(p.positions||[]).some(isProd));
+const canCreateProd=p=>!!p&&(!!p.producer||(ui.cloud&&ADMIN_IDS.includes(p.id))||Object.values(p.roles||{}).some(r=>(r||[]).some(isProd))||(p.positions||[]).some(isProd));
 const canEditPerson=p=>!!p&&(isProducer()||p.id===ui.me||(orchProducer()&&posOf(p).length>0&&posOf(p).every(x=>ORCH_POS.includes(x)||isInstPos(x))));
 /* the chief: a person chosen by the producers, or the first name written in an imported list */
 function cofPerson(sec){
@@ -1467,17 +1466,45 @@ async function savePerson(p){
   else lsSave();
   setSync();return true;
 }
-/* leaving a production: the person stays, with their details and any other productions */
+/* removing somebody from a production: they are taken out of its parts, sections, events and published schedule. Whoever is in no other production is deleted altogether, so somebody else can sign up with the same email. */
+const otherProds=p=>Object.keys((p&&p.roles)||{}).filter(k=>k!==ui.prod&&posOf(p,k).length);
 async function removeFromProd(id){
-  const p=S.people[id];if(!p)return;
+  const p=S.people[id],prod=ui.prod;if(!p||!prod)return;
+  let keep=otherProds(p).length>0;
+  if(ui.cloud){
+    const r=await account('remove',{id,prod});
+    if(r.status!==200&&r.status!==404){ui.status='Could not remove '+p.name+'. '+(r.status===403?'Only a producer can.':'Check the connection and try again.');ui.rmMsg=ui.status;setSync();return}
+    keep=r.status===200&&!r.body.forgotten;
+  }
+  ui.rmMsg='';
+  if(ui.prod===prod){dropFromPlan(id,p.name);savePlan()}
   const q=clone(p);
-  if(!q.roles){q.roles={};if(q.positions)q.roles[ui.prod]=q.positions;delete q.positions}
-  delete q.roles[ui.prod];
-  let touched=false;
-  scenes().forEach(s=>{if((s.staff||[]).some(x=>x.pid===id)){s.staff=s.staff.filter(x=>x.pid!==id);touched=true}});
-  S.plan.sections.forEach(x=>{if(x.cof===id){x.cof='';touched=true}});
-  if(touched)savePlan();
-  await savePerson(q);
+  if(!q.roles){q.roles={};delete q.positions}
+  delete q.roles[prod];if(q.assist)delete q.assist[prod];
+  if(keep){if(ui.cloud)S.people[id]=q;else await savePerson(q)}
+  else{
+    delete S.people[id];
+    if(ui.cloud)db.forget(id);
+    else if(db){try{await db.collection('people').doc(id).delete()}catch(e){await savePerson(q)}}
+    else lsSave();
+  }
+}
+function dropFromPlan(id,name){
+  const alone=!Object.values(S.people).some(x=>x.id!==id&&x.name===name); /* somebody else with the same name keeps their places */
+  scenes().forEach(s=>{if((s.staff||[]).some(x=>x.pid===id))s.staff=s.staff.filter(x=>x.pid!==id)});
+  S.plan.sections.forEach(x=>{if(x.cof===id)x.cof=''});
+  S.plan.events.forEach(e=>{
+    if(e.ad===id)delete e.ad;
+    ['people','exclude'].forEach(k=>{if((e[k]||[]).includes(id))e[k]=e[k].filter(x=>x!==id)});
+    if(alone&&e.mgr&&e.mgr===name)e.mgr=''});
+  const mine=n=>n===name||n===name+' (assistant)';
+  ['cast','orch'].forEach(k=>{const pub=S.plan.pub&&S.plan.pub[k];((pub&&pub.events)||[]).forEach(e=>{
+    if((e.who||[]).includes(id))e.who=e.who.filter(x=>x!==id);
+    if(!alone||!e.req)return;
+    (e.req.parts||[]).forEach(x=>{if(x.inst)x.inst=x.inst.filter(n=>!mine(n));(x.roles||[]).forEach(r=>{if(r.p)r.p=r.p.filter(n=>!mine(n))})});
+    if(e.req.ad===name)e.req.ad=''});
+    if(pub)released.add('pub')});
+  released.add('events');
 }
 /* where a person starts inside a production */
 function landing(){
@@ -1618,6 +1645,7 @@ function cloudDb(){
   api.doc=path=>{const [col,id]=path.split('/');return docRef(col,id)};
   api.ping=async()=>{const {status,body}=await J('/api/sync?since=0');if(status!==200||!body||typeof body.now!=='number'){const e=new Error('no store');e.code=status===503?'not_set_up':'unavailable';throw e}
     since=Math.max(0,body.now-3000);body.docs.forEach(d=>{if(cache[d.col])cache[d.col].set(d.id,{data:d.data,rev:d.rev})});};
+  api.forget=id=>{cache.people.delete(id)};
   api.counts=()=>({people:cache.people.size,productions:cache.productions.size});
   return api;
 }
@@ -2265,9 +2293,16 @@ function peopleBanner(){
     <div class="row" style="gap:8px;flex:0 0 auto"><button class="btn sm" data-act="ppl-review">Review in People</button><button class="btn sm pri" data-act="ppl-seen">Got it</button></div></div></div>`;
 }
 /* ---------- log in, sign up, productions ---------- */
-const RESTRICTED=n=>isProd(n)||(ui.cloud&&/^orchestra producer$/i.test(n));
-/* a producer gives the Producer role; so does someone who signed up as a producer, and anyone when the production has none yet */
-const canGrant=()=>{if(isProducer())return true;const none=!Object.values(S.people).some(p=>posOf(p).some(isProd));return ui.cloud?isAdmin()||(none&&!!S.prods[ui.prod]&&S.prods[ui.prod].by===ui.me):none||canCreateProd(me())};
+const RESTRICTED=n=>isProd(n);
+/* a producer gives the Producer role; so does whoever says they are in the production's UM, and anyone when the production has none yet */
+const saysUM=()=>{const y=$('#f-producer');return !!y&&y.checked};
+const canGrant=()=>!Object.values(S.people).some(p=>posOf(p).some(isProd))||isProducer()||canCreateProd(me())||saysUM();
+/* the same question in every place where people fill in their own details; its answer and the Producer position go together */
+const umHTML=on=>`<fieldset class="f" style="border:0;padding:0;margin:0"><span>Are you in the Production's UM?</span><div class="chips"><label class="pick"><input type="radio" name="f-kind" id="f-producer" ${on===true?'checked':''}><span>Yes</span></label><label class="pick"><input type="radio" name="f-kind" id="f-notproducer" ${on===false?'checked':''}><span>No</span></label></div></fieldset>`;
+function umChanged(){
+  const yes=saysUM();ui.form.producer=yes;if(!$('#posChips'))return;
+  const i=ui.form.pos.findIndex(isProd);if(yes&&i<0)ui.form.pos.unshift('Producer');if(!yes&&i>=0)ui.form.pos.splice(i,1);refreshPos();
+}
 function posChipsHTML(){
   return ui.form.pos.map((n,i)=>`<span class="chip acc" dir="auto">${esc(n)}<button type="button" class="chipx" data-act="pos-del" data-i="${i}" aria-label="Remove ${esc(n)}">×</button></span>`).join('')||'<span class="small muted">No position chosen yet</span>';
 }
@@ -2277,13 +2312,13 @@ function posSelectHTML(){
   positionOptions().forEach(o=>{const g=isProd(o.name)?'Producer':o.group;(groups[g]=groups[g]||[]).push(o)});
   const order=['Producer','Behind the scenes','Art','Orchestra','Cast','Roles','Other'];
   const label={Producer:'Producer','Behind the scenes':'Behind the scenes',Art:'Behind the scenes · Art',Orchestra:'Orchestra',Cast:'Cast',Roles:'Characters in the production',Other:'Added by the team'};
-  const opt=o=>{const lock=RESTRICTED(o.name)&&!grant;return `<option value="${esc(o.name)}" ${have.has(o.name.toLowerCase())||lock?'disabled':''}>${esc(o.name)}${o.he?' · '+esc(o.he):''}${lock?' (a producer assigns this)':''}</option>`};
+  const opt=o=>{const lock=RESTRICTED(o.name)&&!grant;return `<option value="${esc(o.name)}" ${have.has(o.name.toLowerCase())||lock?'disabled':''}>${esc(o.name)}${o.he?' · '+esc(o.he):''}${lock?' (answer Yes to the UM question)':''}</option>`};
   return '<option value="">Choose a position…</option>'+order.filter(g=>groups[g]).map(g=>`<optgroup label="${label[g]}">${groups[g].map(opt).join('')}</optgroup>`).join('');
 }
 function refreshPos(){const c=$('#posChips'),s=$('#f-pos'),b=$('#cosBox');if(c)c.innerHTML=posChipsHTML();if(s)s.innerHTML=posSelectHTML();if(b)b.innerHTML=cosBoxHTML();const ab=$('#assistBox');if(ab)ab.innerHTML=assistBoxHTML()}
 function addOtherPos(){
   const i=$('#f-other');if(!i)return;const v=i.value.trim();
-  if(v&&RESTRICTED(v)&&!canGrant()){const e=$('#formErr');if(e)e.textContent='Only a producer can give this role.';return}
+  if(v&&RESTRICTED(v)&&!canGrant()){const e=$('#formErr');if(e)e.textContent='Only a producer can give the Producer role.';return}
   if(v&&!ui.form.pos.some(x=>x.toLowerCase()===v.toLowerCase()))ui.form.pos.push(v);
   i.value='';ui.form.other='';refreshPos();
 }
@@ -2377,6 +2412,7 @@ function viewInvite(){
     <label class="f">Phone number<input type="tel" id="f-phone" autocomplete="tel" value="${esc(f.phone)}"></label>
     <label class="f">Email<input type="email" id="f-email" autocomplete="email" value="${esc(ui.loginEmail||'')}"></label>
     ${link}${LINK_TEXT}
+    ${umHTML(f.producer)}
     <div class="err" id="formErr" role="alert"></div>
     <button class="btn pri" type="submit">Sign up</button>
     <p class="small muted">Next you choose your position in the production.</p></form>`
@@ -2391,7 +2427,7 @@ function viewInvite(){
 function keepInvite(){
   const v=id=>{const e=$('#'+id);return e?e.value.trim():null},em=v('l-email')??v('f-email'),lk=v('l-link');
   if(em!==null)ui.loginEmail=em;if(lk!==null)ui.loginLink=lk;
-  if($('#f-name')){ui.form.name=v('f-name');ui.form.phone=v('f-phone')}
+  if($('#f-name')){ui.form.name=v('f-name');ui.form.phone=v('f-phone');ui.form.producer=$('#f-producer').checked?true:$('#f-notproducer').checked?false:null}
 }
 /* a link was opened: ask the server which production it belongs to, and show its screen */
 async function openInvite(lk){
@@ -2443,7 +2479,7 @@ function viewSignup(){
     <label class="f">Full name<input type="text" id="f-name" dir="auto" autocomplete="name" value="${esc(f.name)}"></label>
     <label class="f">Phone number<input type="tel" id="f-phone" autocomplete="tel" value="${esc(f.phone)}"></label>
     <label class="f">Email<input type="email" id="f-email" autocomplete="email" value="${esc(f.email)}"></label>
-    ${self&&!ui.cloud?`<fieldset class="f" style="border:0;padding:0;margin:0"><span>Are you a producer?</span><div class="chips"><label class="pick"><input type="radio" name="f-kind" id="f-producer" ${(p?canCreateProd(p):f.producer===true)?'checked':''}><span>Yes, I am a producer</span></label><label class="pick"><input type="radio" name="f-kind" id="f-notproducer" ${(p?!canCreateProd(p):f.producer===false)?'checked':''}><span>No, I am not</span></label></div></fieldset>`:''}
+    ${self?umHTML(p?(showPos?f.pos.some(isProd):canCreateProd(p)):f.producer):''}
     ${showPos?`<p class="small muted">Positions in <b dir="auto">${esc(prodName)}</b></p>${posBoxHTML()}`:''}
     <div class="err" id="formErr" role="alert"></div>
     ${ui.savedMsg?`<div class="note ok" role="status">${esc(ui.savedMsg)}</div>`:''}
@@ -2464,7 +2500,7 @@ function submitSignup(){
   if(extra&&!pos.some(x=>x.toLowerCase()===extra.toLowerCase()))pos.push(extra);
   const errs=[];
   if(!name)errs.push('Enter your name.');
-  if(kindMissing)errs.push('Say whether you are a producer.');
+  if(kindMissing)errs.push('Answer whether you are in the Production\'s UM.');
   if(phone.replace(/\D/g,'').length<7)errs.push('Enter a phone number with at least 7 digits.');
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))errs.push('Enter a valid email address.');
   if(inProd&&!pos.length)errs.push('Choose at least one position.');
@@ -2472,13 +2508,13 @@ function submitSignup(){
   if(inProd&&!byProducer&&pos.some(isCosPos)&&sections().length&&!(ui.form.cosSecs||[]).length)errs.push('Choose the section you are Chief of.');
   if(inProd&&!byProducer&&pos.some(isAssistPos)&&roleList().length&&!assist.length)errs.push('Choose the character you help.');
   const oldPos=old?posOf(old).map(x=>x.toLowerCase()):[];
-  if(inProd&&pos.some(x=>RESTRICTED(x)&&!oldPos.includes(x.toLowerCase()))&&!canGrant())errs.push('Only a producer can give this role.');
+  if(inProd&&pos.some(x=>RESTRICTED(x)&&!oldPos.includes(x.toLowerCase()))&&!canGrant())errs.push('Only a producer can give the Producer role.');
   const dup=Object.values(S.people).find(p=>(p.email||'').toLowerCase()===email.toLowerCase()&&p.id!==ui.editPerson);
   if(dup)errs.push('This email is already signed up. Use Log in.');
   if(errs.length){const fe=$('#formErr');fe.textContent=errs.join(' ');fe.classList.add('flash');try{fe.scrollIntoView({block:'center',behavior:'smooth'})}catch(x){}return}
   if(!editing&&ui.cloud){ /* on the live site the server makes the new person, and only with a sign-up link */
     const fe=$('#formErr'),b=$('#signupForm button[type=submit]');b.disabled=true;keepInvite();ui.loginEmail=email.toLowerCase();
-    account('signup',{link:ui.loginLink,name,phone,email}).then(r=>{if(r.status===200)return entered(r.body.me);if(r.body.error==='dup_email'){ui.invTab='login';ui.invMsg='This email is already signed up. Press Log in.';render();return}b.disabled=false;fe.textContent=loginErr(r.body.error);fe.classList.add('flash')});
+    account('signup',{link:ui.loginLink,name,phone,email,producer}).then(r=>{if(r.status===200)return entered(r.body.me);if(r.body.error==='dup_email'){ui.invTab='login';ui.invMsg='This email is already signed up. Press Log in.';render();return}b.disabled=false;fe.textContent=loginErr(r.body.error);fe.classList.add('flash')});
     return}
   const id=ui.editPerson||uid('p');
   const rec=old?clone(old):{id,limits:[],roles:{}};
@@ -2527,13 +2563,14 @@ function viewPick(){
       ${ren?'':`<button class="btn ${mine.length?'pri':''}" data-act="open-prod" data-id="${x.id}">${mine.length?'Open':'Join'}</button>`}</div>`}).join('');
   return `<div class="card" style="max-width:760px"><div><h2>Choose a production</h2><p class="muted small">Hello ${esc(m.name.split(' ')[0])}. Pick the production you want to work on${canCreateProd(m)?', or create a new one':''}.</p></div>
     ${cards?`<div class="prodlist">${cards}</div>`:'<div class="empty"><b>No productions yet</b><span class="muted small">Create the first one below. You become its producer.</span></div>'}
-    ${canCreateProd(m)?newProdFormHTML():ui.cloud?'':'<div class="groupbox"><span><b>Are you a producer?</b> <span class="small muted">Producers can create productions.</span></span><div class="row"><button class="btn" data-act="become-producer">Yes, I am a producer</button></div></div>'}
+    ${canCreateProd(m)?newProdFormHTML():`<div class="groupbox"><b>Are you in the Production's UM?</b><div class="chips"><label class="pick"><input type="radio" name="pick-um" data-act="become-producer"><span>Yes</span></label><label class="pick"><input type="radio" name="pick-um" checked><span>No</span></label></div></div>`}
   </div>`;
 }
 function viewJoin(){
   const x=S.prods[ui.prod];
   {const m=me();if(m&&canCreateProd(m)&&canGrant()&&!ui.form.pos.length&&!posOf(m).length)ui.form.pos=['Producer']}
   return `<div class="card" style="max-width:560px"><div><h2>Join <span dir="auto">${esc(x?x.name:'')}</span></h2><p class="muted small">Choose your position in this production. A producer can change it later.</p></div>
+    ${umHTML(ui.form.pos.some(isProd))}
     ${posBoxHTML()}
     <div class="err" id="formErr" role="alert">${esc(ui.joinMsg)}</div>
     <div class="row"><button class="btn pri" data-act="join-submit">Join</button><button class="btn" data-act="switch-prod">Choose another production</button></div></div>`;
@@ -2546,7 +2583,7 @@ function viewPeople(){
   const list=f?all.filter(p=>posOf(p).some(x=>x.toLowerCase()===f.toLowerCase())):all;
   const opts=positionOptions();
   const used=new Set();all.forEach(p=>posOf(p).forEach(x=>used.add(x.toLowerCase())));
-  return `<div class="card"><div class="row between"><div><h2>People</h2><p class="muted small">${all.length} in this production${f?`, ${list.length} as ${esc(f)}`:''}</p></div>
+  return `<div class="card"><div class="row between"><div><h2>People</h2>${ui.rmMsg?`<p class="err" role="alert">${esc(ui.rmMsg)}</p>`:''}<p class="muted small">${all.length} in this production${f?`, ${list.length} as ${esc(f)}`:''}</p></div>
     <label class="f" style="min-width:200px">Filter by position<select id="peopleFilter"><option value="">Everyone</option>${opts.filter(o=>used.has(o.name.toLowerCase())).map(o=>`<option ${o.name===f?'selected':''}>${esc(o.name)}</option>`).join('')}</select></label></div>
     ${list.length?`<div class="people">${list.map(p=>`<div class="person"><b dir="auto">${esc(p.name)}</b>
       <div class="chips">${posOf(p).map(x=>`<span class="chip ${isProd(x)?'acc':''}" dir="auto">${esc(x)}</span>`).join('')}</div>
@@ -2554,7 +2591,7 @@ function viewPeople(){
       <div class="small muted">${(p.limits||[]).length} schedule limitation${(p.limits||[]).length===1?'':'s'}</div>${calChipHTML(p)?`<div class="chips">${calChipHTML(p)}</div>`:''}
       <div class="row"><button class="btn sm" data-act="view-avail" data-id="${p.id}">Availability</button>
       ${canEditPerson(p)?`<button class="btn pri sm" data-act="edit-person" data-id="${p.id}">✎ Edit</button>
-      ${isProducer()&&p.id!==ui.me?(ui.confirm===p.id?`<button class="btn sm danger" data-act="del-person" data-id="${p.id}">Confirm remove</button><button class="btn sm" data-act="no-confirm">Keep</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${p.id}">Remove</button>`):''}`:''}</div></div>`).join('')}</div>`
+      ${isProducer()&&p.id!==ui.me?(ui.confirm===p.id?`<span class="small">${otherProds(p).length?'They stay in their other productions.':'Their details and login will be deleted for good.'}</span><button class="btn sm danger" data-act="del-person" data-id="${p.id}">Confirm remove</button><button class="btn sm" data-act="no-confirm">Keep</button>`:`<button class="btn sm danger" data-act="ask-del" data-id="${p.id}">Remove</button>`):''}`:''}</div></div>`).join('')}</div>`
     :`<div class="empty"><b>${all.length?'No one with this position yet':'No one has joined yet'}</b><span class="muted small">${all.length?'Choose another position or show everyone.':'Members appear here as soon as they sign up or join.'}</span></div>`}
   </div>`;
 }
@@ -5859,7 +5896,7 @@ document.addEventListener('click',e=>{
   if(a&&a.startsWith('o-')&&orchAct(a,d))return;
   switch(a){
     case 'page':goPage(d.k);break;
-    case 'become-producer':{const m=me();if(!m||ui.cloud)break;const q=clone(m);q.producer=true;savePerson(q).then(()=>render());break}
+    case 'become-producer':{const m=me();if(!m)break;const q=clone(m);q.producer=true;savePerson(q).then(()=>render());break}
     case 'tab':goPage(d.t);break;
     case 'rename-prod':if(canRenameProd(d.id)){ui.renameProd=d.id;ui.prodMsg='';render();const i=$('#prodRen');if(i){i.focus();i.select()}}break;
     case 'rename-cancel':ui.renameProd='';ui.prodMsg='';render();break;
@@ -5882,7 +5919,7 @@ document.addEventListener('click',e=>{
       const pos=ui.form.pos.slice(),extra=($('#f-other')||{value:''}).value.trim();
       if(extra&&!pos.some(x=>x.toLowerCase()===extra.toLowerCase()))pos.push(extra);
       if(!pos.length){ui.joinMsg='Choose at least one position.';render();flashErr();break}
-      if(pos.some(x=>RESTRICTED(x))&&!canGrant()){ui.joinMsg='Only a producer can give this role.';render();flashErr();break}
+      if(pos.some(x=>RESTRICTED(x))&&!canGrant()){ui.joinMsg='Only a producer can give the Producer role.';render();flashErr();break}
       if(pos.some(isCosPos)&&sections().length&&!(ui.form.cosSecs||[]).length){ui.joinMsg='Choose the section you are Chief of.';render();flashErr();break}
       if(pos.some(isAssistPos)&&roleList().length&&!(ui.form.assist||[]).length){ui.joinMsg='Choose the character you help.';render();flashErr();break}
       const q=clone(m);if(!q.roles){q.roles={};if(q.positions)q.roles[ui.prod]=q.positions;delete q.positions}
@@ -6221,6 +6258,7 @@ document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='planHist')ui.
 document.addEventListener('change',e=>{
   if(e.target.closest&&e.target.closest('#evForm'))setTimeout(evFitRefresh,0);
   const el=e.target;
+  if(el.name==='f-kind'){umChanged();return}
   if(el.id==='orchFile'&&el.files[0]){
     if(!orchManage())return;
     const f=el.files[0];ui.orchMsg='Reading '+f.name+'…';render();
