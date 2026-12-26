@@ -7,8 +7,11 @@ const COLS = new Set(['people', 'productions', 'plan']);
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const MAX = 1500000;
 
-const json = (o, status = 200, more = {}) =>
-  new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...more } });
+const json = (o, status = 200, more = {}) => {
+  const h = new Headers({ 'content-type': 'application/json', 'cache-control': 'no-store' });
+  Object.entries(more).forEach(([k, v]) => [].concat(v).forEach(x => h.append(k, x)));
+  return new Response(JSON.stringify(o), { status, headers: h });
+};
 const asDoc = r => ({ col: r.col, id: r.id, data: JSON.parse(r.data), rev: r.rev });
 
 /* ---------- ככהלנדר: a calendar feed for each person, made of the published schedule ---------- */
@@ -74,13 +77,13 @@ function buildFeed(prodId, events, now) {
    Somebody enters with their email and a sign-up link of a production. The browser then gets a long random key in a cookie
    (page scripts cannot read it), and only its SHA-256 is kept here. */
 const OPEN = new Set(['me', 'login', 'signup', 'logout', 'adopt', 'cal']);
-/* the admin's person id. It is public, so it opens nothing by itself: the admin enters only with her own link, whose SHA-256 is ADMIN_LINK, and never with the link of a production */
+/* the admin's person id. It is public, so it opens nothing by itself: the admin enters with her own link, whose SHA-256 is ADMIN_LINK. A browser where she did that once is remembered (the devices table), and there the link of any production opens her account too. Anywhere else it does not, because every member has such a link and can see her email */
 const ADMIN = 'pag11e9z';
 const ADMIN_LINK = 'b24726b92d2ec884fc40a527085e19bd94c37d0e35be2fa2a2914e78bfe67eaa';
 /* browsers that were logged in before there were links keep their login, once each, until this date (the admin's never) */
 const ADOPT_UNTIL = Date.parse('2027-01-04T00:00:00Z');
 const ADOPT_MAX = 6;
-const COOKIE = 'rp_s';
+const COOKIE = 'rp_s', DEVICE = 'rp_a';
 const COOKIE_AGE = 400 * 86400; /* the longest that browsers allow; it is renewed on every visit */
 const DAY = 864e5;
 const TRIES = 30, TRIES_MS = 10 * 60000; /* failed attempts from one address */
@@ -106,6 +109,7 @@ export class Store extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, created INTEGER NOT NULL)');
     /* productions a person may open before they have a position there: through a link, or because they created it */
     this.sql.exec('CREATE TABLE IF NOT EXISTS access (person TEXT NOT NULL, prod TEXT NOT NULL, PRIMARY KEY (person, prod))');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS devices (hash TEXT PRIMARY KEY, created INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS adopted (person TEXT PRIMARY KEY, n INTEGER NOT NULL)');
     this.fails = new Map();
     this.lastShow = new Map();
@@ -146,11 +150,21 @@ export class Store extends DurableObject {
     if (!person || this.ended(s, prods, Date.now())) { this.sql.exec('DELETE FROM sessions WHERE hash = ?', hash); return null; }
     return { id: s.person, person, prods, admin: s.person === ADMIN, hash, key: m[1] };
   }
-  cookie(url, key, age) { return `${COOKIE}=${key}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Lax${url.protocol === 'https:' ? '; Secure' : ''}`; }
-  async open(url, id) {
+  cookie(url, key, age, name = COOKIE) { return `${name}=${key}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Lax${url.protocol === 'https:' ? '; Secure' : ''}`; }
+  async open(url, id, more = []) {
     const key = randomId(32);
     this.sql.exec('INSERT INTO sessions (hash, person, created) VALUES (?, ?, ?)', await sha(key), id, Date.now());
-    return json({ me: id }, 200, { 'set-cookie': this.cookie(url, key, COOKIE_AGE) });
+    return json({ me: id }, 200, { 'set-cookie': [this.cookie(url, key, COOKIE_AGE), ...more] });
+  }
+  /* the admin's own browser: remembered when she enters with her own link, also after she logs out */
+  async device(request) {
+    const m = (request.headers.get('cookie') || '').match(/(?:^|;\s*)rp_a=([A-Za-z0-9_-]{20,100})/);
+    return m && this.q('SELECT hash FROM devices WHERE hash = ?', await sha(m[1])).length ? m[1] : '';
+  }
+  async deviceCookie(request, url) {
+    let key = await this.device(request);
+    if (!key) { key = randomId(32); this.sql.exec('INSERT INTO devices (hash, created) VALUES (?, ?)', await sha(key), Date.now()); }
+    return this.cookie(url, key, COOKIE_AGE, DEVICE);
   }
   tooMany(ip) { const f = (this.fails.get(ip) || []).filter(t => t > Date.now() - TRIES_MS); this.fails.set(ip, f); return f.length >= TRIES; }
   fail(ip, code, status = 403) { if (this.fails.size > 5000) this.fails.clear(); this.fails.set(ip, (this.fails.get(ip) || []).concat(Date.now())); return json({ error: code }, status); }
@@ -167,7 +181,7 @@ export class Store extends DurableObject {
     if (method === 'POST') { try { body = await request.json(); } catch (e) { body = {}; } if (!body || typeof body !== 'object') body = {}; }
 
     if (parts[0] === 'me' && method === 'GET')
-      return json({ me: me ? me.id : null, admin: !!me && me.admin }, 200, me ? { 'set-cookie': this.cookie(url, me.key, COOKIE_AGE) } : {});
+      return json({ me: me ? me.id : null, admin: !!me && me.admin }, 200, me ? { 'set-cookie': [this.cookie(url, me.key, COOKIE_AGE), ...(me.admin ? [await this.deviceCookie(request, url)] : [])] } : {});
 
     if (parts[0] === 'logout' && method === 'POST') {
       if (me) this.sql.exec('DELETE FROM sessions WHERE hash = ?', me.hash);
@@ -188,7 +202,7 @@ export class Store extends DurableObject {
       const token = linkToken(body.link);
       if (TOKEN.test(token) && await sha(token) === ADMIN_LINK) {
         const a = this.read('people', ADMIN);
-        return a && parts[0] === 'login' && lower(a.email) === lower(body.email) ? this.open(url, ADMIN) : this.fail(ip, 'bad_link');
+        return a && parts[0] === 'login' && lower(a.email) === lower(body.email) ? this.open(url, ADMIN, [await this.deviceCookie(request, url)]) : this.fail(ip, 'bad_link');
       }
       const l = this.link(token);
       if (!l) return this.fail(ip, 'bad_link');
@@ -197,7 +211,7 @@ export class Store extends DurableObject {
       const p = this.byEmail(body.email);
       if (parts[0] === 'login') {
         if (!p) return json({ signup: true, name: (this.read('productions', l.prod) || {}).name || '' });
-        if (p.id === ADMIN) return this.fail(ip, 'admin_link');
+        if (p.id === ADMIN) return await this.device(request) ? this.open(url, ADMIN, [await this.deviceCookie(request, url)]) : this.fail(ip, 'admin_link');
         this.used(l, p.id);
         return this.open(url, p.id);
       }

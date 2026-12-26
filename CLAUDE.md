@@ -28,7 +28,7 @@ Everything under `/api` is private unless its first word is in `OPEN`; without a
 
 - Logging in = email + a sign-up link of a production (`/#join=<token>`). `POST /api/login` answers `{signup:true}` for an email it does not know, and the page goes on to `POST /api/signup`. The browser gets a random key in an HttpOnly cookie (`rp_s`); only its SHA-256 is stored (`sessions`).
 - Links are per production (`links`), made and turned off by the admin only (`/api/links/:prod`, `/api/links/:prod/off`). A new link never replaces the earlier ones.
-- The admin (`ADMIN`) enters only with her own link; the code holds only its SHA-256 (`ADMIN_LINK`). To replace it, generate a new token and change the hash. Never write the token itself in the repo: the repo is public.
+- The admin (`ADMIN`) enters with her own link; a browser where she did that once is remembered (`devices`, cookie `rp_a`, kept after logout), and there any production's link opens her account too. The code holds only its SHA-256 (`ADMIN_LINK`). To replace it, generate a new token and change the hash. Never write the token itself in the repo: the repo is public.
 - `allowed()` = productions where the person has a position, plus the ones opened with a link or created (`access`). Sync and documents are filtered by it; `refuse()` holds the rules for saving (own details, producers for their members, only a producer makes another producer).
 - A login ends a month after the last performance of the person's last production (`ended()`).
 - `POST /api/adopt` keeps the logins from before the links; it closes on `ADOPT_UNTIL` and can then be deleted.

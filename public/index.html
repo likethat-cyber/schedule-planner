@@ -473,7 +473,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 144. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 145. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2322,7 +2322,7 @@ const joinUrl=t=>location.origin+'/#join='+t;
 const LOGIN_ERR={
   bad_link:'This sign-up link is not valid. Copy the whole link again, or ask your producer for it.',
   link_off:'This sign-up link was turned off. Ask your producer for the current one.',
-  admin_link:'This account opens only with its own admin link.',
+  admin_link:'This browser is not known as the admin’s yet. Log in here once with the admin link; after that, any sign-up link works.',
   bad_email:'Enter a valid email address.',
   dup_email:'This email is already signed up. Go back and log in with it.',
   too_many:'Too many attempts. Wait 10 minutes and try again.'};
@@ -2341,7 +2341,7 @@ function viewLogin(){
       ${ui.down?'<div class="note warn" role="alert">The server cannot be reached right now. Nothing was lost. <button type="button" class="btn sm" data-act="reload-new">Try again</button></div>':''}
       <label class="f">Email<input type="email" id="l-email" autocomplete="email" value="${esc(ui.loginEmail||'')}"></label>
       <label class="f">Sign-up link<input type="text" id="l-link" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(ui.loginLink||'')}"></label>
-      <p class="small">Ensemble members received a sign-up link per current production, use it here!<br><span class="muted">Not a LikeThat Ensemble member? Sorry, only ensemble members are allowed.</span></p>
+      <p class="small">Ensemble members received a sign-up link per current production, paste it here!<br><span class="muted">Not a LikeThat Ensemble member? Sorry, only ensemble members are allowed.</span></p>
       <div class="err" id="loginErr" role="alert">${esc(ui.loginMsg)}</div>
       <button class="btn pri" type="submit" ${ui.loginBusy?'disabled':''}>${ui.loginBusy?'Logging in…':'Log in'}</button>
       ${strict?'':'<p class="small muted">This copy of the planner is not connected to the live site, so the link is not checked here. <button type="button" class="btn sm" data-act="go-signup">Sign up</button></p>'}
