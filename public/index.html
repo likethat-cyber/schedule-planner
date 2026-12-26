@@ -473,7 +473,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 143. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 144. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -6463,6 +6463,14 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 function flashErr(){const e=$('#formErr');if(e){e.classList.add('flash');try{e.scrollIntoView({block:'center',behavior:'smooth'})}catch(x){}}}
 render();
 initStore();
+/* a sign-up link opened where the planner is already open changes only the end of the address, and the browser does not load the page again: the link is filled in here. Whoever is logged in gets the production added by a fresh load. */
+window.addEventListener('hashchange',()=>{
+  const lk=joinOf(location.hash);if(!lk||!ui.cloud||!ui.ready)return;
+  if(me()){const go=()=>location.reload();if(pendingSave)setTimeout(go,1200);else go();return}
+  const em=$('#l-email');if(em)ui.loginEmail=em.value.trim();
+  ui.loginLink=joinUrl(lk);ui.loginMsg='';ui.view='avail';render();window.scrollTo(0,0);
+  const f=$(ui.loginEmail?'#loginForm .btn.pri':'#l-email');if(f)f.focus();
+});
 /* the + between two parts: one button, centred on the table, shown where the mouse is near the border between two rows */
 (()=>{let fl=null;const hide=()=>{if(fl)fl.style.display='none'};
   const mk=()=>{if(!fl){fl=document.createElement('button');fl.type='button';fl.id='grpFloat';fl.className='grp-plus';fl.dataset.act='grp-join';fl.textContent='+';document.body.appendChild(fl)}return fl};
