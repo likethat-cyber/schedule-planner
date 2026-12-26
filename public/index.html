@@ -327,6 +327,7 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 .dots .dt.bad{background:var(--bad)}
 .dots b{font-size:9px;color:var(--muted);line-height:1}
 @media (max-width:900px){.gc-q{grid-template-columns:minmax(0,1fr)}}
+.can{color:var(--ok);font-weight:500}.cant{color:var(--bad);font-weight:700}
 /* ---------- home page ---------- */
 .home{display:flex;flex-direction:column;gap:40px}
 .hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);gap:24px 56px;align-items:center;min-height:min(74vh,680px);padding:28px 48px;border-radius:16px;background:var(--accent-soft);border:1px solid var(--line)}
@@ -489,7 +490,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 152. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 153. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -984,7 +985,9 @@ async function readXlsx(buf){
       });
       if(cells.some(x=>x!==undefined))rows[ri]=cells;
     });
-    sheets.push({name:s.getAttribute('name'),rows:Array.from(rows,r=>r||[])});
+    /* merged cells: only the first one holds the value, so the ranges are kept for whoever needs them */
+    const merges=[...dom(xml).getElementsByTagName('mergeCell')].map(m=>{const [a,b]=(m.getAttribute('ref')||'').split(':');return b?{r1:+a.replace(/\D/g,'')-1,c1:colIndex(a),r2:+b.replace(/\D/g,'')-1,c2:colIndex(b)}:null}).filter(Boolean);
+    sheets.push({name:s.getAttribute('name'),rows:Array.from(rows,r=>r||[]),merges});
   }
   return sheets;
 }
@@ -2310,7 +2313,7 @@ function peopleBanner(){
     return '';
   }
   const ch=peopleChanges();if(!ch||!ch.length)return '';
-  const planned=S.plan&&S.plan.events&&S.plan.events.some(e=>e.sug);
+  const planned=S.plan&&S.plan.events&&S.plan.events.some(e=>e.sug)&&ch.some(c=>c.k!=="name"); /* a new spelling of a name changes nothing in the plan */
   const nNew=ch.filter(c=>c.k==='new').length;
   const head=ch.length===1?'1 change in people':ch.length+' changes in people';
   return `<div class="note warn" role="status" id="peopleBanner" style="margin-bottom:12px"><div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;align-items:flex-start"><div style="min-width:0;flex:1 1 320px"><b>${head} since you last confirmed</b>${nNew?` · ${nNew} new sign-up${nNew===1?'':'s'}`:''}
@@ -2731,6 +2734,94 @@ async function undoAbs(){
   for(const old of Object.values(S.people).filter(p=>(p.limits||[]).some(l=>l.imp===u.imp))){const p=clone(old),prev=clone(p.limits);p.limits=p.limits.filter(l=>l.imp!==u.imp);stampAtt(p,prev);if(await savePerson(p)===false){S.people[old.id]=old;bad++}}
   ui.absBusy=false;if(!bad)ui.absUndo=null;ui.absMsg=bad?'Some people could not be saved. Press Undo again.':'The import was undone.';render();
 }
+/* ---------- rehearsal times from a schedule file ----------
+   The same kind of file: every row with a date (תאריך), hours (שעות) and a song or scene (סצנה/שיר) becomes an event by hand, with exactly the hours of the file. Rows that share one merged hours cell are one rehearsal of several parts.
+   A run, a dress rehearsal, a performance and a setting day keep their type; a buffer (באפר) is a rehearsal to be decided. */
+const RH_WORK=[[/ווקאל|vocal/i,'vocal'],[/כוראו|תנועה|ריקוד|choreo|dance/i,'choreo'],[/בימוי|משחק|acting|staging/i,'acting']];
+const RH_KIND=[[/^(באפר|buffer)/i,'tbd'],[/^(חזרת הרצה|הרצה|ראן|run\b)/i,'run'],[/^(גנרלית|חזרה גנרלית|dress)/i,'dress'],[/^(הופעה|performance)/i,'show'],[/^(הקמה|setting day|setup)/i,'setday'],[/^(חזרת תיקונים|תיקונים|שיחת פתיחה|הקראה|notes)/i,'full']];
+const rhKey=t=>String(t||'').toLowerCase().replace(/[׳’‘`´'"״“”]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function parseRehearsals(sheets){
+  let sh=null,hr=-1,C={};
+  for(const x of sheets){for(let i=0;i<Math.min(x.rows.length,30)&&hr<0;i++){const f=re=>(x.rows[i]||[]).findIndex(c=>re.test(rhKey(c)));const d=f(/^(תאריך|date)$/),h=f(/^(שעות|שעה|hours|time)$/),t=f(/^(סצנה שיר|שיר סצנה|סצנה|שיר|scene song|song scene|scene|song|title|part)$/);
+    if(d>=0&&h>=0&&t>=0){sh=x;hr=i;C={d,h,t,w:f(/^(סוג חזרה|סוג|type|work)$/),l:f(/^(מיקום|location)$/),n:f(/^(הערות|notes?)$/)}}}if(sh)break}
+  if(!sh)throw new Error('No columns named תאריך (date), שעות (hours) and סצנה/שיר (scene or song) were found in this file.');
+  const mg=sh.merges,top=(r,c)=>{const m=(mg||[]).find(m=>r>=m.r1&&r<=m.r2&&c>=m.c1&&c<=m.c2);return m?m.r1:r},at=(r,c)=>c<0?'':String((sh.rows[top(r,c)]||[])[c]||'').trim();
+  const out=[],by={};let date='',lastH=-1;
+  for(let r=hr+1;r<sh.rows.length;r++){
+    const d=absDate(at(r,C.d));if(d){if(d!==date)lastH=-1;date=d}
+    const title=at(r,C.t);if(!title||!date)continue;
+    /* a sheet without merged cells (.csv): an empty hours cell goes with the row above it */
+    let hc=top(r,C.h);if(!mg){if(at(r,C.h))lastH=r;else if(lastH>=0)hc=lastH}
+    const m=/(\d{1,2}):(\d\d)\s*[-–—]\s*(\d{1,2}):(\d\d)/.exec(at(hc,C.h)),k=date+'|'+hc;
+    let g=by[k];
+    if(!g){g=by[k]={id:out.length,date,time:m?m[1].padStart(2,'0')+':'+m[2]:'',len:m?(+m[3]*60+ +m[4])-(+m[1]*60+ +m[2]):0,rows:[],loc:'',on:true};if(g.len<30||!m){g.time='';g.len=0;g.on=false}out.push(g)}
+    const w=at(r,C.w),kd=RH_KIND.find(x=>x[0].test(title.trim()));
+    g.rows.push({t:title.replace(/\s+/g,' '),k:rhKey(title),w,ws:RH_WORK.filter(x=>x[0].test(w)).map(x=>x[1]),n:at(r,C.n),kind:kd?kd[1]:''});
+    if(!g.loc)g.loc=at(r,C.l);
+  }
+  return out;
+}
+/* the part a title of the file means: the same title, otherwise the same one without what is in brackets, when only one part and one title of the file fit */
+function rhMatch(groups){
+  const sc=scenes(),who={},ts=[...new Map(groups.flatMap(g=>g.rows).filter(x=>!x.kind).map(x=>[x.k,x.t])).entries()];
+  const full=k=>sc.filter(s=>rhKey(s.title)===k||(s.titleHe&&rhKey(s.titleHe)===k));
+  ts.forEach(([k])=>{const f=full(k);who[k]=f.length===1?f[0].id:''});
+  const used=new Set(Object.values(who).filter(Boolean));
+  ts.forEach(([k,t])=>{if(who[k]||full(k).length)return;const q=partKey(t),f=sc.filter(s=>!used.has(s.id)&&(partKey(s.title)===q||(s.titleHe&&partKey(s.titleHe)===q)));if(q&&f.length===1&&ts.filter(x=>partKey(x[1])===q).length===1)who[k]=f[0].id});
+  return who;
+}
+/* the event that a group of rows makes */
+function rhEvent(g,who){
+  const parts=g.rows.filter(x=>!x.kind),ids=[...new Set(parts.map(x=>who[x.k]).filter(Boolean))],sp=parts.length?null:g.rows.find(x=>x.kind!=='tbd')||g.rows[0];
+  const e={id:'',date:g.date,type:'rehearsal',mode:'pick',ids,from:'',to:'',sec:'',time:g.time,len:g.len,loc:g.loc,mgr:'',ad:'',work:''},L=[];
+  if(sp){e.ids=[];if(sp.kind==='tbd')e.mode='tbd';else{e.mode='full';if(sp.kind!=='full')e.type=sp.kind}L.push(sp.t)}
+  else{
+    if(!ids.length)e.mode='tbd';
+    const ws=[...new Set(parts.flatMap(x=>x.ws))];if(ids.length&&ws.length===1&&parts.every(x=>x.ws.length===1))e.work=ws[0];
+    /* what the event cannot say by itself goes to its note: two kinds of work, or a title that is not one of the parts */
+    if(!e.work||parts.some(x=>!who[x.k]))parts.forEach(x=>{if(x.w||!who[x.k])L.push(parts.length>1||!who[x.k]?x.t+(x.w?': '+x.w:''):x.w)});
+  }
+  g.rows.forEach(x=>{if(x.n)L.push(g.rows.length>1?x.t+' - '+x.n:x.n);if(!sp&&x.kind)L.push(x.t)});
+  if(L.length)e.note=[...new Set(L)].join('\n');
+  return e;
+}
+const rhSame=(a,b)=>a.date===b.date&&(a.time||'')===b.time&&evLen(a)===b.len&&!a.sug&&a.type===b.type&&(b.mode==='pick'?(a.ids||[]).length===b.ids.length&&b.ids.every(i=>a.ids.includes(i)):a.mode===b.mode&&(a.note||'')===(b.note||''));
+function rhCard(){
+  const a=ui.rh,im=S.plan.events.filter(e=>e.imp).length,when=d=>fmtDate(d,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+  const top=`<div class="card" id="rhCard"><div><h2>Import rehearsal times</h2><p class="muted small">Upload a schedule file (.xlsx or .csv) with the columns תאריך, שעות and סצנה/שיר. Every rehearsal goes into the Production Plan with exactly the hours of the file, as an event by hand, so a suggested plan keeps it. You see everything first, and nothing is published.</p></div>
+    <div class="row"><label class="btn ${a?'':'pri'}">${a?'Choose another file':'Choose a file'}<input type="file" id="rhFile" accept=".xlsx,.csv" style="position:absolute;width:1px;height:1px;opacity:0"></label>${im?(ui.confirm==='rhrm'?`<span class="small">Remove ${im} imported event${im===1?'':'s'} from the plan?</span><button type="button" class="btn danger" data-act="rh-rm">Yes, remove them</button><button type="button" class="btn" data-act="no-confirm">Keep them</button>`:`<button type="button" class="btn" data-act="rh-ask">Remove the imported events (${im})</button>`):''}</div>
+    ${ui.rhMsg?`<div class="note" role="status">${esc(ui.rhMsg)}</div>`:''}`;
+  if(!a||a.prod!==ui.prod)return top+'</div>';
+  const sc=scenes(),ts=[...new Map(a.groups.flatMap(g=>g.rows).filter(x=>!x.kind).map(x=>[x.k,x.t])).entries()],miss=ts.filter(([k])=>!a.first[k]);
+  const sel=([k,t])=>`<label class="f"><span dir="auto">${esc(t)}</span><select data-rhname="${esc(k)}" dir="auto"><option value="">Not one of the parts</option>${sc.map(s=>`<option value="${esc(s.id)}" ${a.who[k]===s.id?'selected':''}>${esc(sceneLabel(s))}</option>`).join('')}</select></label>`;
+  const ev=a.groups.map(g=>rhEvent(g,a.who)),st=ev.map(e=>!e.time?'nohour':S.plan.events.some(x=>rhSame(x,e))?'have':'new'),n=a.groups.filter((g,i)=>g.on&&st[i]==='new').length;
+  return top+`<h3>The parts</h3>${!sc.length?'<div class="note warn">This production has no parts yet, so the rehearsals would have no content and nobody would be required. Upload the script or a parts list on the Parts page first, then come back.</div>':miss.length?`<div class="note warn">${miss.length} of ${ts.length} titles are not the same as a part. Choose the part of each one. A title without a part becomes a rehearsal “to be decided”, with the title in its note and nobody required.</div><div class="formgrid">${miss.map(sel).join('')}</div>`:`<p class="small muted">All ${ts.length} titles of the file are parts of this production.</p>`}
+    ${sc.length&&ts.length>miss.length?`<details><summary class="small">Check the ${ts.length-miss.length} titles that were found</summary><div class="formgrid" style="margin-top:8px">${ts.filter(([k])=>a.first[k]).map(sel).join('')}</div></details>`:''}
+    <h3>The rehearsals</h3><div class="tblwrap scroll" style="max-height:480px"><table class="tbl"><thead><tr><th>Add</th><th>Date</th><th>Hours</th><th>Content</th><th>Type</th><th>Location</th><th>Note</th><th></th></tr></thead><tbody>${a.groups.map((g,i)=>{const e=ev[i];
+      return `<tr><td><input type="checkbox" data-rhrow="${g.id}" aria-label="Add this rehearsal" ${g.on&&st[i]==='new'?'checked':''} ${st[i]==='new'?'':'disabled'}></td><td class="nowrap">${esc(when(e.date))}</td><td class="nowrap">${e.time?esc(evRange(e)):'—'}</td><td dir="auto">${e.mode==='tbd'?'To be decided':e.mode==='full'?'Full production':esc(contentLabel(e))}</td><td>${esc(EVT[e.type].name)}</td><td dir="auto" class="small">${esc(e.loc)}</td><td dir="auto" class="small" style="white-space:pre-line">${esc(e.note||'')}</td><td class="small">${st[i]==='have'?'Already there':st[i]==='nohour'?'No hours in the file':''}</td></tr>`}).join('')}</tbody></table></div>
+    <div class="row"><button type="button" class="btn pri" data-act="rh-save" ${n?'':'disabled'}>Add ${n} rehearsal${n===1?'':'s'} to the plan</button><button type="button" class="btn" data-act="rh-cancel">Cancel</button></div></div>`;
+}
+function readRhFile(f){
+  ui.rh=null;ui.rhMsg='Reading '+f.name+'…';render();
+  readPartsFile(f).then(sh=>{const groups=parseRehearsals(sh);if(!groups.length)throw new Error('No rehearsals were found in this file.');const who=rhMatch(groups);ui.rh={prod:ui.prod,groups,who,first:{...who}};ui.rhMsg=''})
+    .catch(e=>{ui.rhMsg=e.message||'Could not read that file.'}).then(()=>render());
+}
+/* one line in the record for the whole import, not one for every event */
+const audKnow=e=>{if(AUD_PREV)AUD_PREV.set(e.id,{sug:false,frz:false,auto:false,sig:audSig(e),what:audWhat(e)})};
+function saveRh(){
+  const a=ui.rh;if(!a||!isAdmin()||a.prod!==ui.prod)return;
+  const imp=uid('a'),lm={by:ui.me,at:Date.now()};let n=0;
+  if(!AUD_PREV)audReset();
+  a.groups.forEach(g=>{if(!g.on)return;const e=rhEvent(g,a.who);if(!e.time||S.plan.events.some(x=>rhSame(x,e)))return;e.id=uid('e');e.imp=imp;e.lm=lm;S.plan.events.push(e);audKnow(e);n++});
+  if(n)auditLog('add','Imported '+n+' rehearsals from a schedule file');
+  released.add('events');ui.rh=null;ui.rhMsg=`Added ${n} rehearsal${n===1?'':'s'} to the Production Plan. They are not published yet.`;commit();
+}
+function rmRh(){
+  if(!isAdmin())return;const out=S.plan.events.filter(e=>e.imp);
+  if(!AUD_PREV)audReset();out.forEach(e=>AUD_PREV.delete(e.id));
+  S.plan.events=S.plan.events.filter(e=>!e.imp);if(out.length)auditLog('del','Removed '+out.length+' rehearsals that were imported from a schedule file');
+  released.add('events');ui.confirm=null;ui.rhMsg=`Removed ${out.length} imported event${out.length===1?'':'s'}.`;commit();
+}
 function tabAdmin(){
   if(!isAdmin())return '<div class="card"><p class="muted">This page is not available to you.</p></div>';
   const all=(S.plan.audit||[]).slice().sort((a,b)=>b.at-a.at),g=AUD_GROUPS.find(x=>x[0]===(ui.audG||'all'))||AUD_GROUPS[0];
@@ -2738,7 +2829,7 @@ function tabAdmin(){
   const rows=all.filter(a=>(!g[2]||g[2].includes(a.act))&&(!ui.audP||a.by===ui.audP));
   const n=ui.audN||100,shown=rows.slice(0,n);
   const when=t=>{try{return new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})}catch(x){return ''}};
-  return linksCard()+absCard()+`<div class="card" style="gap:12px"><h2 style="margin:0">Admin</h2>
+  return linksCard()+absCard()+rhCard()+`<div class="card" style="gap:12px"><h2 style="margin:0">Admin</h2>
     <p class="small muted">A record of who generated a plan, froze or unfroze, published, and added, changed or deleted an event by hand, and when. It starts with Build 134: nothing before that was recorded. The last ${AUD_MAX} entries are kept. Only you see this tab, but the record is stored in the plan.</p>
     <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">${AUD_GROUPS.map(x=>`<button type="button" class="chip btnchip" data-act="aud-g" data-g="${x[0]}" aria-pressed="${g[0]===x[0]}">${x[1]}</button>`).join('')}
       <label class="small muted" style="display:flex;gap:6px;align-items:center">Who <select id="aud-p"><option value="">Everybody</option>${people.map(([id,nm])=>`<option value="${esc(id)}" ${ui.audP===id?'selected':''}>${esc(nm||'—')}</option>`).join('')}</select></label>
@@ -4025,12 +4116,14 @@ function requiredOf(e){
   out.people.forEach(x=>{x.off=off.has(x.p.id)});
   return out;
 }
+/* a name in green when the person can come at that time and in red, with a ✕, when they cannot */
+const whoHTML=(name,off)=>`<span class="${off?'cant':'can'}" ${off?'title="Unavailable at this time"':''}>${esc(name)}${off?' ✕':''}</span>`;
 function requiredHTML(e,open){
   const r=requiredOf(e),n=r.people.length+r.roles.length;
   if(!n)return '<div class="small muted">No required members yet: the content has no characters or instructors.</div>';
   const off=r.people.filter(x=>x.off).length;
   return `<details class="req" ${open?'open':''}><summary class="small">Required: <b>${r.people.length}</b> ${r.people.length===1?'person':'people'}${r.people.some(x=>x.staff)?` <span class="muted">(${r.people.filter(x=>x.staff).length} staff, ${r.people.filter(x=>!x.staff).length} participant${r.people.filter(x=>!x.staff).length===1?'':'s'})</span>`:''}${r.roles.length?` + ${r.roles.length} role${r.roles.length===1?'':'s'} not signed up`:''}${off?` · <span style="color:var(--bad)">${off} unavailable</span>`:''}</summary>
-    <div class="chips" style="margin-top:6px">${r.people.map(x=>`<span class="chip ${x.off?'bad':''}" dir="auto" title="${x.off?'Unavailable at this time':''}">${esc(x.p.name)} · ${esc(x.role)}${x.off?' ✕':''}</span>`).join('')}${r.roles.map(x=>`<span class="chip ghost" dir="auto" title="No one has signed up for this role yet">${esc(x)} · not signed up</span>`).join('')}</div></details>`;
+    <div class="chips" style="margin-top:6px">${r.people.map(x=>`<span class="chip ${x.off?'bad':''}" dir="auto">${whoHTML(x.p.name,x.off)} · ${esc(x.role)}</span>`).join('')}${r.roles.map(x=>`<span class="chip ghost" dir="auto" title="No one has signed up for this role yet">${esc(x)} · not signed up</span>`).join('')}</div></details>`;
 }
 const evRange=e=>e.time?`${e.time}–${fmtT(toMin(e.time)+evLen(e))}`:'';
 /* the events of a day. Parts rehearsed together (a double) are one rehearsal with a line per part. */
@@ -4039,8 +4132,8 @@ function evBadges(e){
 }
 function evRowHTML(e,prod,sub){
   const cf=eventConflicts(e),can=canEditEvent(e),me_=iAmRequired(e),fo=ui.focusEv===e.id;
-  const adn=e.ad&&S.people[e.ad]?' · Assistant director: '+esc(S.people[e.ad].name):(e.adNone&&!e.ad?' · <b style="color:var(--bad)">No directing assistant is available</b>':'');
-  const ins0=e.mgr?' · Instructor: '+esc(e.mgr):(e.mode!=='full'?(()=>{const n=eventInstructors(e).map(x=>x.p.name);return n.length?' · Instructor: '+esc(n.join(', ')):''})():'');
+  const cant=id=>cf.some(c=>c.id===id),adn=e.ad&&S.people[e.ad]?' · Assistant director: '+whoHTML(S.people[e.ad].name,cant(e.ad)):(e.adNone&&!e.ad?' · <b style="color:var(--bad)">No directing assistant is available</b>':'');
+  const ins0=e.mode!=='full'||e.mgr?(()=>{const n=eventInstructors(e).map(x=>whoHTML(x.p.name,cant(x.p.id)));return n.length?' · Instructor: '+n.join(', '):e.mgr?' · Instructor: '+esc(e.mgr):''})():'';
   const ins=ins0+adn;
   const byPart=e.actrun||(e.type==='rehearsal'&&e.mode!=='full');
   const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}`:`<b>${EVT[e.type].name}</b>`;
@@ -5706,10 +5799,13 @@ function tabCalendar(){
   const byDate={};list.forEach(e=>{(byDate[e.date]=byDate[e.date]||[]).push(e)});
   const pname=id=>S.people[id]?S.people[id].name:'';
   /* each event opens to show who is needed in each part, its notes and where it is */
-  const detail=e=>{const q=e.req,mine=e.who.includes(calMe());
-    const parts=q&&q.parts&&q.parts.length?q.parts.map(x=>`<div class="small" dir="auto"><b>${esc(x.t)}</b>${x.inst.length?` · Instructor: ${esc(x.inst.join(', '))}`:''}${x.roles.map(r=>`<div style="margin-left:12px"><span class="${r.sup?'muted':''}">${esc(r.r)}${r.sup?' <i>(supporting)</i>':''}</span>${r.p.length?': '+esc(r.p.join(', ')):' <span class="muted">· not assigned</span>'}</div>`).join('')}</div>`).join(''):'';
+  /* producers and chiefs see who can come (green) and who cannot (red). Everybody else sees the names as they are: when others are away is not shown to them. */
+  const detail=e=>{const q=e.req,mine=e.who.includes(calMe()),off=new Set();
+    if(mg)(e.parts||[e]).forEach(x=>(x.time?unavailable(x.who,e.date,toMin(x.time),toMin(x.time)+x.len,false):unavailable(x.who,e.date,0,1440,true)).forEach(p=>off.add(p.id)));
+    const byName=new Map(e.who.map(id=>[pname(id),id])),nm=n=>{const id=byName.get(n)||byName.get(n.replace(/ \(assistant\)$/,''));return mg&&id?whoHTML(n,off.has(id)):esc(n)};
+    const parts=q&&q.parts&&q.parts.length?q.parts.map(x=>`<div class="small" dir="auto"><b>${esc(x.t)}</b>${x.inst.length?` · Instructor: ${x.inst.map(nm).join(', ')}`:''}${x.roles.map(r=>`<div style="margin-left:12px"><span class="${r.sup?'muted':''}">${esc(r.r)}${r.sup?' <i>(supporting)</i>':''}</span>${r.p.length?': '+r.p.map(nm).join(', '):' <span class="muted">· not assigned</span>'}</div>`).join('')}</div>`).join(''):'';
     const names=[...new Set(e.who)].map(pname).filter(Boolean).sort((a,b)=>a.localeCompare(b));
-    return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?`<div class="small"><b>★ ${viewAsP()?esc(viewAsP().name)+' is':'You are'} required</b></div>`:''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span>${e.addr?` <span dir="auto" class="muted">(${esc(e.addr)})</span>`:''}${e.locDef?` <span class="chip" title="${esc('This is the '+e.locDef)}">default</span>`:''}</div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${esc(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${esc(names.join(', '))}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
+    return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?`<div class="small"><b>★ ${viewAsP()?esc(viewAsP().name)+' is':'You are'} required</b></div>`:''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span>${e.addr?` <span dir="auto" class="muted">(${esc(e.addr)})</span>`:''}${e.locDef?` <span class="chip" title="${esc('This is the '+e.locDef)}">default</span>`:''}</div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${nm(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${names.map(nm).join(', ')}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
   const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${pubGroupDay(byDate[d]).map(e=>{const open=!!(ui.pubOpen&&ui.pubOpen[e.id]);return `<div class="small" style="padding:3px 0;${e.who.includes(calMe())?'font-weight:600':''}"><button type="button" class="linkish" data-act="o-pub-open" data-id="${esc(e.id)}" aria-expanded="${open}" style="all:unset;cursor:pointer;display:block;width:100%" title="${open?'Hide the details':'Show who is required, the notes and more'}"><span aria-hidden="true">${open?'▾':'▸'}</span> <span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${e.ranges&&e.ranges.length?esc(e.ranges.map(r=>fmtT(r[0])+'–'+fmtT(r[1])).join(', ')):'All day'} · <span dir="auto">${esc(e.title)}</span>${e.who.includes(calMe())?' · <b>★ you are needed</b>':''}</button>${open?detail({...e.parts[0],who:e.who}):''}</div>`}).join('')}</div>`).join('');
   const lay=(k,t)=>`<label class="pick"><input type="checkbox" data-o="layer" data-k="${k}" ${L[k]?'checked':''}><span>${t}</span></label>`;
   return `<div class="card"><div class="row between"><div><h2>Calendar</h2><p class="muted small">The latest published schedule of the production. Choose which schedules to show.</p></div>
@@ -6018,6 +6114,10 @@ document.addEventListener('click',e=>{
     case 'rename-cancel':ui.renameProd='';ui.prodMsg='';render();break;
     case 'inv-tab':keepInvite();ui.invTab=d.t;ui.invMsg='';ui.loginMsg='';render();break;
     case 'inv-home':ui.invite=false;ui.loginLink='';ui.loginMsg='';ui.invMsg='';if(location.hash)history.replaceState(null,'',location.pathname);render();window.scrollTo(0,0);break;
+    case 'rh-save':saveRh();break;
+    case 'rh-ask':ui.confirm='rhrm';render();break;
+    case 'rh-rm':rmRh();break;
+    case 'rh-cancel':ui.rh=null;ui.rhMsg='';render();break;
     case 'abs-save':saveAbs();break;
     case 'abs-undo':undoAbs();break;
     case 'abs-cancel':ui.abs=null;ui.absMsg='';render();break;
@@ -6378,6 +6478,9 @@ document.addEventListener('change',e=>{
   if(e.target.closest&&e.target.closest('#evForm'))setTimeout(evFitRefresh,0);
   const el=e.target;
   if(el.name==='f-kind'){umChanged();return}
+  if(el.id==='rhFile'){if(el.files[0]&&isAdmin())readRhFile(el.files[0]);return}
+  if(el.dataset&&el.dataset.rhname!==undefined){if(ui.rh){ui.rh.who[el.dataset.rhname]=el.value;render()}return}
+  if(el.dataset&&el.dataset.rhrow!==undefined){const g=ui.rh&&ui.rh.groups.find(x=>x.id===+el.dataset.rhrow);if(g){g.on=el.checked;render()}return}
   if(el.id==='absFile'){if(el.files[0]&&isAdmin())readAbsFile(el.files[0]);return}
   if(el.dataset&&el.dataset.absname!==undefined){if(ui.abs){ui.abs.who[el.dataset.absname]=el.value;render()}return}
   if(el.dataset&&el.dataset.absrow!==undefined){const e=ui.abs&&ui.abs.rows.find(x=>x.id===+el.dataset.absrow);if(e){e.on=el.checked;render()}return}
