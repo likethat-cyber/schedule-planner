@@ -334,6 +334,15 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 .hero .card{padding:24px;gap:16px}
 .hero .card input{padding:12px;font-size:16px}
 .hero .card .btn.pri{padding:12px 20px;font-size:16px;font-weight:600;width:100%}
+.invite{width:100%;max-width:520px;margin:12px auto 0;display:flex;flex-direction:column;gap:16px}
+.invite .hd{display:flex;gap:16px;align-items:center}.invite .hd .mark.big{margin:0;flex:none}.invite .hd h2{font-size:26px}
+.invite .card{padding:24px;gap:16px}
+.invite .card input:not([type=radio]){padding:11px;font-size:16px}
+.invite .card .btn.pri{padding:12px 20px;font-size:16px;font-weight:600;width:100%}
+.invite .tabs2{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--soft);padding:4px;border-radius:10px}
+.invite .tabs2 button{border:0;background:transparent;padding:11px 8px;border-radius:7px;font-weight:600;color:var(--muted)}
+.invite .tabs2 button[aria-selected=true]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+@media (max-width:820px){.invite{margin-top:0}.invite .card{padding:16px}.invite .hd .mark.big{width:60px;height:60px}.invite .hd h2{font-size:21px}}
 .home-about{display:flex;flex-direction:column;gap:36px;padding:0 8px}
 .home-about>div>p{max-width:68ch;margin-top:8px;font-size:15px}
 .home-role{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:16px 40px;align-items:start;border-top:1px solid var(--line);padding-top:28px}
@@ -473,7 +482,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 145. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 146. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1623,7 +1632,7 @@ async function connectCloud(){
   if(!r.body.me){
     /* a browser that was logged in before the sign-up links came keeps its login */
     const old=getMe();if(old&&!lk){const a=await account('adopt',{id:old});if(a.status===200)r=a}
-    if(!r.body.me){ui.loginLink=lk?joinUrl(lk):'';return 'out'}
+    if(!r.body.me){if(lk)await openInvite(lk);return 'out'}
   }
   ui.me=r.body.me;setMe(ui.me);
   if(lk){ /* already logged in, and opened the link of a production: it is added to theirs */
@@ -1636,7 +1645,7 @@ async function initStore(){
   const timer=setTimeout(()=>{ui.status='Still connecting to the shared store…';setSync()},10000);
   try{db=window.claude&&window.claude.use?await window.claude.use('db'):null}catch(e){db=null}
   if(!db){const c=await connectCloud();if(c==='out'||c==='down'){
-    clearTimeout(timer);ui.me='';ui.prod='';if(!ui.loginEmail)try{ui.loginEmail=localStorage.getItem('rp-email')||'';ui.loginMsg=sessionStorage.getItem('rp-say')||'';sessionStorage.removeItem('rp-say')}catch(e){}
+    clearTimeout(timer);ui.me='';ui.prod='';if(!ui.loginEmail)try{ui.loginEmail=localStorage.getItem('rp-email')||'';ui.loginMsg=ui.loginMsg||sessionStorage.getItem('rp-say')||'';sessionStorage.removeItem('rp-say')}catch(e){}
     ui.status='';ui.ready=true;setSync();render();return}
   if(typeof c==='object'){db=c;c.onState=(st)=>{ui.status=st==='live'?'Shared · live':'Offline: retrying…';setSync()}}}
   if(!db){
@@ -2179,7 +2188,7 @@ function renderHead(){
 function currentView(){
   if(!ui.ready)return '<div class="card"><p class="muted">Loading…</p></div>';
   const m=me();
-  if(!m)return ui.view==='signup'?viewSignup():viewLogin();
+  if(!m)return ui.cloud&&ui.invite?viewInvite():ui.view==='signup'&&!ui.cloud?viewSignup():viewLogin();
   if(!ui.prod||!S.prods[ui.prod])return ui.view==='signup'&&ui.editPerson?viewSignup():viewPick();
   if(!ui.planReady)return '<div class="card"><p class="muted">Loading the production…</p></div>';
   if(!posOf(m).length)return viewJoin();
@@ -2341,7 +2350,7 @@ function viewLogin(){
       ${ui.down?'<div class="note warn" role="alert">The server cannot be reached right now. Nothing was lost. <button type="button" class="btn sm" data-act="reload-new">Try again</button></div>':''}
       <label class="f">Email<input type="email" id="l-email" autocomplete="email" value="${esc(ui.loginEmail||'')}"></label>
       <label class="f">Sign-up link<input type="text" id="l-link" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(ui.loginLink||'')}"></label>
-      <p class="small">Ensemble members received a sign-up link per current production, paste it here!<br><span class="muted">Not a LikeThat Ensemble member? Sorry, only ensemble members are allowed.</span></p>
+      ${LINK_TEXT}
       <div class="err" id="loginErr" role="alert">${esc(ui.loginMsg)}</div>
       <button class="btn pri" type="submit" ${ui.loginBusy?'disabled':''}>${ui.loginBusy?'Logging in…':'Log in'}</button>
       ${strict?'':'<p class="small muted">This copy of the planner is not connected to the live site, so the link is not checked here. <button type="button" class="btn sm" data-act="go-signup">Sign up</button></p>'}
@@ -2353,6 +2362,42 @@ function viewLogin(){
   </section>
   <footer class="homefoot"><span>A product of Like That Ensemble, Cyber Department. All rights reserved.</span><span>Contact: <a href="mailto:likethat@8200.org.il">likethat@8200.org.il</a></span></footer>
   </div>`;
+}
+/* the screen that a sign-up link opens: the name of the production, and the two ways in. The home page is for whoever comes without a link. */
+const LINK_TEXT='<p class="small">Ensemble members received a sign-up link per current production, paste it here!<br><span class="muted">Not a LikeThat Ensemble member? Sorry, only ensemble members are allowed.</span></p>';
+function viewInvite(){
+  const up=ui.invTab==='signup'&&!ui.invAdmin,f=ui.form;
+  const link=`<label class="f">Sign-up link<input type="text" id="l-link" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(ui.loginLink||'')}"></label>`;
+  const note=ui.invMsg?`<div class="note" role="status">${esc(ui.invMsg)}</div>`:'';
+  return `<div class="invite"><div class="hd">${bigMark()}<div><h2>${ui.invName?`Welcome to <span dir="auto">${esc(ui.invName)}</span>`:ui.invAdmin?'Admin login':'Log in or sign up'}</h2>${ui.invAdmin?'':'<p class="muted">Been here before? Log in. First time? Sign up.</p>'}</div></div>
+  <div class="card">${ui.invAdmin?'':`<div class="tabs2" role="tablist"><button type="button" role="tab" aria-selected="${!up}" data-act="inv-tab" data-t="login">Log in</button><button type="button" role="tab" aria-selected="${up}" data-act="inv-tab" data-t="signup">Sign up</button></div>`}
+  ${note}${up?`<form id="signupForm" novalidate style="display:grid;gap:16px">
+    <label class="f">Full name<input type="text" id="f-name" dir="auto" autocomplete="name" value="${esc(f.name)}"></label>
+    <label class="f">Phone number<input type="tel" id="f-phone" autocomplete="tel" value="${esc(f.phone)}"></label>
+    <label class="f">Email<input type="email" id="f-email" autocomplete="email" value="${esc(ui.loginEmail||'')}"></label>
+    ${link}${LINK_TEXT}
+    <fieldset class="f" style="border:0;padding:0;margin:0"><span>Are you a producer?</span><div class="chips"><label class="pick"><input type="radio" name="f-kind" id="f-producer" ${f.producer===true?'checked':''}><span>Yes, I am a producer</span></label><label class="pick"><input type="radio" name="f-kind" id="f-notproducer" ${f.producer===false?'checked':''}><span>No, I am not</span></label></div></fieldset>
+    <div class="err" id="formErr" role="alert"></div>
+    <button class="btn pri" type="submit">Sign up</button>
+    <p class="small muted">Next you choose your position in the production.</p></form>`
+  :`<form id="loginForm" novalidate style="display:grid;gap:16px">
+    <label class="f">Email<input type="email" id="l-email" autocomplete="email" value="${esc(ui.loginEmail||'')}"></label>
+    ${link}${ui.invAdmin?'':LINK_TEXT}
+    <div class="err" id="loginErr" role="alert">${esc(ui.loginMsg)}</div>
+    <button class="btn pri" type="submit" ${ui.loginBusy?'disabled':''}>${ui.loginBusy?'Logging in…':'Log in'}</button></form>`}</div>
+  <p class="small muted" style="text-align:center"><button type="button" class="btn sm" data-act="inv-home">What is this app? Go to the home page</button></p></div>`;
+}
+/* what is typed stays when moving between the two tabs */
+function keepInvite(){
+  const v=id=>{const e=$('#'+id);return e?e.value.trim():null},em=v('l-email')??v('f-email'),lk=v('l-link');
+  if(em!==null)ui.loginEmail=em;if(lk!==null)ui.loginLink=lk;
+  if($('#f-name')){ui.form.name=v('f-name');ui.form.phone=v('f-phone');ui.form.producer=$('#f-producer').checked?true:$('#f-notproducer').checked?false:null}
+}
+/* a link was opened: ask the server which production it belongs to, and show its screen */
+async function openInvite(lk){
+  ui.loginLink=joinUrl(lk);ui.invite=true;ui.invTab='login';ui.invName='';ui.invAdmin=false;ui.invMsg='';ui.loginMsg='';
+  const r=await account('link',{link:lk});
+  if(r.status===200){ui.invName=r.body.name||'';ui.invAdmin=!!r.body.admin}else ui.loginMsg=loginErr(r.body.error);
 }
 const HOME_ROLES=[
   {t:'Producers',i:'home-producer.webp',w:1740,h:1110,a:'The producer\'s calendar with rehearsals, and a table of the rehearsal plan',c:'The rehearsal plan on the producer’s calendar. The production and the names are invented.',l:[
@@ -2380,7 +2425,7 @@ async function submitLogin(){
   const r=await account('login',{email:em,link:lk});
   if(r.status!==200)return say(loginErr(r.body.error));
   ui.loginBusy=false;
-  if(r.body.signup){resetForm();ui.form.email=em;ui.signupFor=r.body.name||'';ui.view='signup';ui.editPerson=null;render();return}
+  if(r.body.signup){if(!ui.invite)resetForm();ui.invite=true;ui.invAdmin=false;ui.invTab='signup';ui.invName=r.body.name||'';ui.invMsg='This email is not signed up yet. Fill in your details once to sign up, or go back to Log in if you used another email.';ui.editPerson=null;render();window.scrollTo(0,0);return}
   entered(r.body.me);
 }
 /* a new login starts from a clean page, so nothing of an earlier login stays in it */
@@ -2394,7 +2439,7 @@ function viewSignup(){
   const self=!p||p.id===ui.me;
   const showPos=!!p&&!!prodName;
   return `<form class="card" id="signupForm" novalidate style="max-width:560px">
-    ${!p?bigMark():''}<div><h2>${!p?'Sign up':(p.id===ui.me?'My role':'Edit details')}</h2>${!p?(ui.cloud?`<p class="muted small">Your first time here${ui.signupFor?` · <b dir="auto">${esc(ui.signupFor)}</b>`:''}. Fill in your details once; next you choose your position in the production.</p>`:'<p class="muted small">Producers create productions. Everyone else joins a production after signing up.</p>'):''}</div>
+    ${!p?bigMark():''}<div><h2>${!p?'Sign up':(p.id===ui.me?'My role':'Edit details')}</h2>${!p?'<p class="muted small">Producers create productions. Everyone else joins a production after signing up.</p>':''}</div>
     <label class="f">Full name<input type="text" id="f-name" dir="auto" autocomplete="name" value="${esc(f.name)}"></label>
     <label class="f">Phone number<input type="tel" id="f-phone" autocomplete="tel" value="${esc(f.phone)}"></label>
     <label class="f">Email<input type="email" id="f-email" autocomplete="email" value="${esc(f.email)}"></label>
@@ -2432,8 +2477,8 @@ function submitSignup(){
   if(dup)errs.push('This email is already signed up. Use Log in.');
   if(errs.length){const fe=$('#formErr');fe.textContent=errs.join(' ');fe.classList.add('flash');try{fe.scrollIntoView({block:'center',behavior:'smooth'})}catch(x){}return}
   if(!editing&&ui.cloud){ /* on the live site the server makes the new person, and only with a sign-up link */
-    const fe=$('#formErr'),b=$('#signupForm button[type=submit]');b.disabled=true;ui.loginEmail=email.toLowerCase();
-    account('signup',{link:ui.loginLink,name,phone,email,producer}).then(r=>{if(r.status===200)return entered(r.body.me);b.disabled=false;fe.textContent=loginErr(r.body.error);fe.classList.add('flash')});
+    const fe=$('#formErr'),b=$('#signupForm button[type=submit]');b.disabled=true;keepInvite();ui.loginEmail=email.toLowerCase();
+    account('signup',{link:ui.loginLink,name,phone,email,producer}).then(r=>{if(r.status===200)return entered(r.body.me);if(r.body.error==='dup_email'){ui.invTab='login';ui.invMsg='This email is already signed up. Press Log in.';render();return}b.disabled=false;fe.textContent=loginErr(r.body.error);fe.classList.add('flash')});
     return}
   const id=ui.editPerson||uid('p');
   const rec=old?clone(old):{id,limits:[],roles:{}};
@@ -5818,6 +5863,8 @@ document.addEventListener('click',e=>{
     case 'tab':goPage(d.t);break;
     case 'rename-prod':if(canRenameProd(d.id)){ui.renameProd=d.id;ui.prodMsg='';render();const i=$('#prodRen');if(i){i.focus();i.select()}}break;
     case 'rename-cancel':ui.renameProd='';ui.prodMsg='';render();break;
+    case 'inv-tab':keepInvite();ui.invTab=d.t;ui.invMsg='';ui.loginMsg='';render();break;
+    case 'inv-home':ui.invite=false;ui.loginLink='';ui.loginMsg='';ui.invMsg='';if(location.hash)history.replaceState(null,'',location.pathname);render();window.scrollTo(0,0);break;
     case 'lnk-retry':loadLinks();break;
     case 'lnk-ask':ui.confirm='lnk'+d.id;render();break;
     case 'lnk-keep':ui.confirm=null;render();break;
@@ -6468,8 +6515,7 @@ window.addEventListener('hashchange',()=>{
   const lk=joinOf(location.hash);if(!lk||!ui.cloud||!ui.ready)return;
   if(me()){const go=()=>location.reload();if(pendingSave)setTimeout(go,1200);else go();return}
   const em=$('#l-email');if(em)ui.loginEmail=em.value.trim();
-  ui.loginLink=joinUrl(lk);ui.loginMsg='';ui.view='avail';render();window.scrollTo(0,0);
-  const f=$(ui.loginEmail?'#loginForm .btn.pri':'#l-email');if(f)f.focus();
+  openInvite(lk).then(()=>{render();window.scrollTo(0,0);const f=$(ui.loginEmail?'#loginForm .btn.pri':'#l-email');if(f)f.focus()});
 });
 /* the + between two parts: one button, centred on the table, shown where the mouse is near the border between two rows */
 (()=>{let fl=null;const hide=()=>{if(fl)fl.style.display='none'};

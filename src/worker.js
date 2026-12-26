@@ -76,7 +76,7 @@ function buildFeed(prodId, events, now) {
    Everything under /api is private unless it is listed here: a request without a valid login gets 401.
    Somebody enters with their email and a sign-up link of a production. The browser then gets a long random key in a cookie
    (page scripts cannot read it), and only its SHA-256 is kept here. */
-const OPEN = new Set(['me', 'login', 'signup', 'logout', 'adopt', 'cal']);
+const OPEN = new Set(['me', 'login', 'signup', 'logout', 'adopt', 'link', 'cal']);
 /* the admin's person id. It is public, so it opens nothing by itself: the admin enters with her own link, whose SHA-256 is ADMIN_LINK. A browser where she did that once is remembered (the devices table), and there the link of any production opens her account too. Anywhere else it does not, because every member has such a link and can see her email */
 const ADMIN = 'pag11e9z';
 const ADMIN_LINK = 'b24726b92d2ec884fc40a527085e19bd94c37d0e35be2fa2a2914e78bfe67eaa';
@@ -195,6 +195,16 @@ export class Store extends DurableObject {
       if (Date.now() > ADOPT_UNTIL || id === ADMIN || !p || !this.allowed(id, p).size || n >= ADOPT_MAX) return this.fail(ip, 'login_needed', 401);
       this.sql.exec('INSERT INTO adopted (person, n) VALUES (?, 1) ON CONFLICT(person) DO UPDATE SET n = adopted.n + 1', id);
       return this.open(url, id);
+    }
+
+    /* what a link opens: only the name of its production, for the screen that the link leads to */
+    if (parts[0] === 'link' && method === 'POST') {
+      if (this.tooMany(ip)) return json({ error: 'too_many' }, 429);
+      const token = linkToken(body.link), l = this.link(token);
+      if (TOKEN.test(token) && await sha(token) === ADMIN_LINK) return json({ admin: true });
+      if (!l) return this.fail(ip, 'bad_link');
+      if (l.off) return this.fail(ip, 'link_off');
+      return json({ name: (this.read('productions', l.prod) || {}).name || '' });
     }
 
     if ((parts[0] === 'login' || parts[0] === 'signup') && method === 'POST') {
