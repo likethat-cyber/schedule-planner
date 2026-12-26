@@ -145,7 +145,7 @@ export class Store extends DurableObject {
       (plan.sections || []).forEach(x => { if (x.cof === id) x.cof = ''; });
       (plan.events || []).forEach(e => {
         if (e.ad === id) delete e.ad;
-        ['people', 'exclude'].forEach(k => { if (Array.isArray(e[k])) e[k] = e[k].filter(not); });
+        ['people', 'exclude', 'insts'].forEach(k => { if (Array.isArray(e[k])) e[k] = e[k].filter(not); });
         if (alone && e.mgr === name) e.mgr = '';
       });
       ['cast', 'orch'].forEach(k => (((plan.pub || {})[k] || {}).events || []).forEach(e => {

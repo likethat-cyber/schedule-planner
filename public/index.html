@@ -490,7 +490,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 153. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 154. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1422,7 +1422,7 @@ function auditLog(act,tx,x){
 }
 const audWhat=e=>{let t='';try{t=contentLabel(e)}catch(x){}return (t||e.type||'event')+' · '+e.date+(e.time?' '+e.time:'')};
 /* what counts as a change of an event: a suggested one only when it was moved, a hand-made one in any of its details */
-const audSig=e=>e.sug?{date:e.date,time:e.time,len:e.len,ids:e.ids,work:e.work}:{type:e.type,date:e.date,time:e.time,len:e.len,mode:e.mode,ids:e.ids,from:e.from,to:e.to,sec:e.sec,loc:e.loc,work:e.work,note:e.note,title:e.title,people:e.people,exclude:e.exclude,ad:e.ad,mgr:e.mgr,core:e.core};
+const audSig=e=>e.sug?{date:e.date,time:e.time,len:e.len,ids:e.ids,work:e.work}:{type:e.type,date:e.date,time:e.time,len:e.len,mode:e.mode,ids:e.ids,from:e.from,to:e.to,sec:e.sec,loc:e.loc,work:e.work,note:e.note,title:e.title,people:e.people,exclude:e.exclude,ad:e.ad,mgr:e.mgr,insts:e.insts,core:e.core};
 function audReset(){AUD_PREV=new Map((S.plan&&S.plan.events||[]).map(e=>[e.id,{sug:!!e.sug,frz:!!e.frz,auto:!!e.auto,sig:audSig(e),what:audWhat(e)}]))}
 function audSync(){
   if(!S.plan||!Array.isArray(S.plan.events))return;
@@ -1505,7 +1505,7 @@ function dropFromPlan(id,name){
   S.plan.sections.forEach(x=>{if(x.cof===id)x.cof=''});
   S.plan.events.forEach(e=>{
     if(e.ad===id)delete e.ad;
-    ['people','exclude'].forEach(k=>{if((e[k]||[]).includes(id))e[k]=e[k].filter(x=>x!==id)});
+    ['people','exclude','insts'].forEach(k=>{if((e[k]||[]).includes(id))e[k]=e[k].filter(x=>x!==id)});
     if(alone&&e.mgr&&e.mgr===name)e.mgr=''});
   const mine=n=>n===name||n===name+' (assistant)';
   ['cast','orch'].forEach(k=>{const pub=S.plan.pub&&S.plan.pub[k];((pub&&pub.events)||[]).forEach(e=>{
@@ -1774,9 +1774,11 @@ let _pdm=null,_pdmSig='',_pdmPlan=null;
 function planDayMap(plan){
   plan=plan||S.plan;const f=plan.frame||{};
   const hasOr=/\sor\s/i.test((f.rule||'')+(f.subs||[]).map(x=>x.rule||'').join(' '));
-  const sig=JSON.stringify([f.first,f.last,f.days,f.rule,f.subs,plan.days,((plan.script||{}).scenes||[]).length,(plan.sections||[]).map(x=>x.id+x.name)]);
+  const sig=JSON.stringify([f.first,f.last,f.days,f.rule,f.subs,f.exact||0,plan.days,((plan.script||{}).scenes||[]).length,(plan.sections||[]).map(x=>x.id+x.name)]);
   if(!hasOr&&plan===_pdmPlan&&sig===_pdmSig)return _pdm;
   const reg=new Set(Object.keys(plan.days||{}).filter(d=>plan.days[d]==='reg'));
+  /* the dates of a schedule file are the rehearsal days, exactly: weekdays, frequency and sub-periods do not add any */
+  if((f.exact||[]).length){const out={dates:new Set(f.exact.map(x=>x.d).filter(d=>reg.has(d))),cond:{},errs:[]};_pdm=out;_pdmSig=sig;_pdmPlan=plan;return out}
   const subs=(f.subs||[]).filter(x=>x&&x.from&&x.to&&x.to>=x.from);
   const own=x=>(x.days&&x.days.length)||String(x.rule||'').trim();
   const out={dates:new Set(),cond:{},errs:[]};
@@ -1798,10 +1800,13 @@ function planDayMap(plan){
   }
   _pdm=out;_pdmSig=sig;_pdmPlan=plan;return out;
 }
-const hasDaySetting=()=>{const f=S.plan.frame||{};return !!((f.days||[]).length||String(f.rule||'').trim()||(f.subs||[]).some(x=>(x.days||[]).length||String(x.rule||'').trim()))};
+const hasDaySetting=()=>{const f=S.plan.frame||{};return !!((f.exact||[]).length||(f.days||[]).length||String(f.rule||'').trim()||(f.subs||[]).some(x=>(x.days||[]).length||String(x.rule||'').trim()))};
 const subAtDate=d=>d?((S.plan.frame&&S.plan.frame.subs)||[]).find(x=>x&&x.from&&x.to&&d>=x.from&&d<=x.to):null;
-const startAt=d=>{const x=subAtDate(d);return (x&&x.start)||S.plan.rehStart||'19:00'};
-const lenAt=d=>{const x=subAtDate(d);return (x&&+x.len>=5?+x.len:0)||rehLen()};
+/* a date of a schedule file has its own hours */
+let _exL=null,_exM=new Map();
+const exactAt=d=>{const l=(S.plan.frame&&S.plan.frame.exact)||null;if(!l||!d)return null;if(l!==_exL){_exL=l;_exM=new Map(l.map(x=>[x.d,x]))}return _exM.get(d)||null};
+const startAt=d=>{const q=exactAt(d);if(q&&q.s)return q.s;const x=subAtDate(d);return (x&&x.start)||S.plan.rehStart||'19:00'};
+const lenAt=d=>{const q=exactAt(d);if(q&&q.s&&q.l>=MINLEN)return q.l;const x=subAtDate(d);return (x&&+x.len>=5?+x.len:0)||rehLen()};
 const rateAt=d=>{const x=subAtDate(d);return x&&x.rate!=null&&x.rate!==''?+x.rate:S.plan.rate.reg};
 /* may this part, doing this kind of work, be rehearsed on that day? (the IF of the frequency rule) */
 function dayAllows(date,ids,work,dm){
@@ -1903,6 +1908,8 @@ function eventInstructors(e){
   const out=[],seen=new Set();
   const add=(p,role)=>{if(p&&!seen.has(p.id)){seen.add(p.id);out.push({p,role})}};
   const named=e.mgr&&Object.values(S.people).find(p=>p.name===e.mgr);
+  /* the instructors came with the event from a schedule file: they are the ones, whoever teaches the part otherwise */
+  if(!named&&(e.insts||[]).some(id=>S.people[id])){e.insts.forEach(id=>add(S.people[id],'Instructor'));return out}
   resolveIds(e).forEach(id=>{const s=scenes().find(x=>x.id===id);if(!s)return;sceneInstructors(s,e.work).forEach(x=>{if(x.cos&&named)return;add(x.p,x.role)})});
   add(named,'Instructor');
   return out;
@@ -2686,7 +2693,9 @@ function parseAbsences(sheets){
 /* the member a name of the file means: the same name, or the only member (or person of the file's cast) who has all its words. Anything else is left for the admin to choose. */
 function absMatch(key,cast){
   const ms=members().map(p=>({id:p.id,k:absKey(p.name)})),words=k=>k.split(' '),has=(k,q)=>words(q).every(w=>words(k).includes(w));
-  const by=k=>{const same=ms.filter(m=>m.k===k);if(same.length===1)return same[0].id;const x=ms.filter(m=>has(m.k,k)||(words(m.k).length>1&&has(k,m.k)));return x.length===1?x[0].id:''};
+  const by=k=>{const same=ms.filter(m=>m.k===k);if(same.length===1)return same[0].id;const x=ms.filter(m=>has(m.k,k)||(words(m.k).length>1&&has(k,m.k)));if(x.length)return x.length===1?x[0].id:'';
+    /* a short form: the beginning of one member's name or surname */
+    const y=!k.includes(' ')&&k.length>=3?ms.filter(m=>words(m.k).some(w=>w.startsWith(k))):[];return y.length===1?y[0].id:''};
   const one=by(key);if(one)return one;
   const c=cast.filter(k=>has(k,key));return c.length===1?by(c[0]):'';
 }
@@ -2743,67 +2752,109 @@ const rhKey=t=>String(t||'').toLowerCase().replace(/[׳’‘`´'"״“”]/g,''
 function parseRehearsals(sheets){
   let sh=null,hr=-1,C={};
   for(const x of sheets){for(let i=0;i<Math.min(x.rows.length,30)&&hr<0;i++){const f=re=>(x.rows[i]||[]).findIndex(c=>re.test(rhKey(c)));const d=f(/^(תאריך|date)$/),h=f(/^(שעות|שעה|hours|time)$/),t=f(/^(סצנה שיר|שיר סצנה|סצנה|שיר|scene song|song scene|scene|song|title|part)$/);
-    if(d>=0&&h>=0&&t>=0){sh=x;hr=i;C={d,h,t,w:f(/^(סוג חזרה|סוג|type|work)$/),l:f(/^(מיקום|location)$/),n:f(/^(הערות|notes?)$/)}}}if(sh)break}
+    if(d>=0&&h>=0&&t>=0){sh=x;hr=i;C={d,h,t,s:f(/^(שם של הסצנה בתסריט|שם הסצנה בתסריט|name in the script|script name)$/),g:f(/^(סצנות|מספר סצנה|scenes?|scene number)$/),a:f(/^(מערכה|act)$/),w:f(/^(סוג חזרה|סוג|type|work)$/),l:f(/^(מיקום|location)$/),n:f(/^(הערות|notes?)$/),c:f(/^(א מקטע|אחראי מקטע|ראש מקטע|chief of section|cos)$/),m:f(/^(ניהול חזרה|מנהל חזרה|מנהלת חזרה|instructor|manager)$/),k:f(/^(משתתפים|participants)$/)}}}if(sh)break}
   if(!sh)throw new Error('No columns named תאריך (date), שעות (hours) and סצנה/שיר (scene or song) were found in this file.');
-  const mg=sh.merges,top=(r,c)=>{const m=(mg||[]).find(m=>r>=m.r1&&r<=m.r2&&c>=m.c1&&c<=m.c2);return m?m.r1:r},at=(r,c)=>c<0?'':String((sh.rows[top(r,c)]||[])[c]||'').trim();
-  const out=[],by={};let date='',lastH=-1;
+  const mg=sh.merges,top=(r,c)=>{const m=(mg||[]).find(m=>r>=m.r1&&r<=m.r2&&c>=m.c1&&c<=m.c2);return m?m.r1:r},at=(r,c)=>{const v=c<0?'':String((sh.rows[top(r,c)]||[])[c]||'').trim();return /^#(N\/A|REF|VALUE|NAME)/i.test(v)?'':v};
+  const out=[],by={},cast=new Set();let date='',lastH=-1,last='',perf=[];
   for(let r=hr+1;r<sh.rows.length;r++){
     const d=absDate(at(r,C.d));if(d){if(d!==date)lastH=-1;date=d}
+    [C.k,C.c].forEach(c=>at(r,c).split(/[,\/]/).forEach(n=>{const k=absKey(n);if(k.includes(' '))cast.add(k)}));
     const title=at(r,C.t);if(!title||!date)continue;
     /* a sheet without merged cells (.csv): an empty hours cell goes with the row above it */
     let hc=top(r,C.h);if(!mg){if(at(r,C.h))lastH=r;else if(lastH>=0)hc=lastH}
     const m=/(\d{1,2}):(\d\d)\s*[-–—]\s*(\d{1,2}):(\d\d)/.exec(at(hc,C.h)),k=date+'|'+hc;
     let g=by[k];
     if(!g){g=by[k]={id:out.length,date,time:m?m[1].padStart(2,'0')+':'+m[2]:'',len:m?(+m[3]*60+ +m[4])-(+m[1]*60+ +m[2]):0,rows:[],loc:'',on:true};if(g.len<30||!m){g.time='';g.len=0;g.on=false}out.push(g)}
-    const w=at(r,C.w),kd=RH_KIND.find(x=>x[0].test(title.trim()));
-    g.rows.push({t:title.replace(/\s+/g,' '),k:rhKey(title),w,ws:RH_WORK.filter(x=>x[0].test(w)).map(x=>x[1]),n:at(r,C.n),kind:kd?kd[1]:''});
+    const w=at(r,C.w),sn=at(r,C.s),kd=sn?null:RH_KIND.find(x=>x[0].test(title.trim())),act=+at(r,C.a)||0,no=at(r,C.g);
+    if(kd&&kd[1]==='show')perf.push(date);
+    g.rows.push({t:title.replace(/\s+/g,' '),s:sn.replace(/\s+/g,' '),act,no:/^\d/.test(no)&&!/^0(\.0)?$/.test(no)?no:'',k:act+'|'+rhKey(sn)+'|'+rhKey(title),w,ws:RH_WORK.filter(x=>x[0].test(w)).map(x=>x[1]),n:at(r,C.n),c:at(r,C.c),m:at(r,C.m),kind:kd?kd[1]:''});
     if(!g.loc)g.loc=at(r,C.l);
+    if(date>last)last=date;
   }
-  return out;
+  /* a buffer is time that is still free: it is left to the next plan unless the admin ticks it */
+  out.forEach(g=>{if(g.rows.every(x=>x.kind==='tbd')){g.buf=true;g.on=false}});
+  return {groups:out,perf:[...new Set(perf)].sort(),cast:[...cast]};
 }
-/* the part a title of the file means: the same title, otherwise the same one without what is in brackets, when only one part and one title of the file fit */
+const rhRows=groups=>[...new Map(groups.flatMap(g=>g.rows).filter(x=>!x.kind).map(x=>[x.k,x])).values()];
+/* the part of a row is the one named in "שם של הסצנה בתסריט", in the act of the row. When the script has several parts of that name (Underscore, Finale), they are taken by the scene numbers if there are as many of them, and otherwise the admin chooses. Without a name in the script, or when no part has it, the title of the row is used. Returns the parts and which of them should be looked at. */
 function rhMatch(groups){
-  const sc=scenes(),who={},ts=[...new Map(groups.flatMap(g=>g.rows).filter(x=>!x.kind).map(x=>[x.k,x.t])).entries()];
-  const full=k=>sc.filter(s=>rhKey(s.title)===k||(s.titleHe&&rhKey(s.titleHe)===k));
-  ts.forEach(([k])=>{const f=full(k);who[k]=f.length===1?f[0].id:''});
-  const used=new Set(Object.values(who).filter(Boolean));
-  ts.forEach(([k,t])=>{if(who[k]||full(k).length)return;const q=partKey(t),f=sc.filter(s=>!used.has(s.id)&&(partKey(s.title)===q||(s.titleHe&&partKey(s.titleHe)===q)));if(q&&f.length===1&&ts.filter(x=>partKey(x[1])===q).length===1)who[k]=f[0].id});
-  return who;
+  const sc=scenes(),who={},look={},rows=rhRows(groups),acts=planActs(S.plan),am=actMap(S.plan);
+  const inAct=(s,a)=>!a||acts.length<2||acts.indexOf(am[s.id])===a-1;
+  const same=(t,a)=>{const k=rhKey(t),q=partKey(t);if(!k)return [];const l=sc.filter(s=>inAct(s,a)),f=l.filter(s=>rhKey(s.title)===k||(s.titleHe&&rhKey(s.titleHe)===k));return f.length?f:l.filter(s=>q&&(partKey(s.title)===q||(s.titleHe&&partKey(s.titleHe)===q)))};
+  const num=x=>{const m=/^(\d+)(?:\.(\d+))?/.exec(x.no||'');return m?+m[1]*1000+ +(m[2]||0):0};
+  rows.forEach(x=>{
+    const f=same(x.s,x.act),h=same(x.t,x.act);
+    if(f.length===1){who[x.k]=f[0].id;if(h.length===1&&h[0].id!==f[0].id)look[x.k]=true;return}
+    if(f.length>1){
+      const t=h.filter(s=>f.includes(s));if(t.length===1){who[x.k]=t[0].id;return}
+      if(h.length===1){who[x.k]=h[0].id;look[x.k]=true;return}
+      const ns=[...new Set(rows.filter(y=>y.act===x.act&&rhKey(y.s)===rhKey(x.s)&&num(y)).map(num))].sort((a,b)=>a-b);
+      who[x.k]=ns.length===f.length&&num(x)?f[ns.indexOf(num(x))].id:'';look[x.k]=true;return}
+    who[x.k]=h.length===1?h[0].id:'';if(!who[x.k])look[x.k]=true;
+  });
+  return {who,look};
 }
+/* the instructor of a row: whoever manages this rehearsal, and otherwise the Chief of its section */
+const rhInst=(x,a)=>a.ppl[absKey(x.m)]||a.ppl[absKey(x.c)]||'';
 /* the event that a group of rows makes */
-function rhEvent(g,who){
-  const parts=g.rows.filter(x=>!x.kind),ids=[...new Set(parts.map(x=>who[x.k]).filter(Boolean))],sp=parts.length?null:g.rows.find(x=>x.kind!=='tbd')||g.rows[0];
+function rhEvent(g,a){
+  const who=a.who,parts=g.rows.filter(x=>!x.kind),ids=[...new Set(parts.map(x=>who[x.k]).filter(Boolean))],sp=parts.length?null:g.rows.find(x=>x.kind!=='tbd')||g.rows[0];
   const e={id:'',date:g.date,type:'rehearsal',mode:'pick',ids,from:'',to:'',sec:'',time:g.time,len:g.len,loc:g.loc,mgr:'',ad:'',work:''},L=[];
   if(sp){e.ids=[];if(sp.kind==='tbd')e.mode='tbd';else{e.mode='full';if(sp.kind!=='full')e.type=sp.kind}L.push(sp.t)}
   else{
     if(!ids.length)e.mode='tbd';
-    const ws=[...new Set(parts.flatMap(x=>x.ws))];if(ids.length&&ws.length===1&&parts.every(x=>x.ws.length===1))e.work=ws[0];
-    /* what the event cannot say by itself goes to its note: two kinds of work, or a title that is not one of the parts */
-    if(!e.work||parts.some(x=>!who[x.k]))parts.forEach(x=>{if(x.w||!who[x.k])L.push(parts.length>1||!who[x.k]?x.t+(x.w?': '+x.w:''):x.w)});
+    const ws=[...new Set(parts.flatMap(x=>x.ws))];if(ids.length&&ws.length===1)e.work=ws[0];
+    /* the name in the schedule and its scene number; and the kinds of work, when there is more than one */
+    parts.forEach(x=>L.push([x.t,x.no?'#'+x.no:'',e.work?'':x.ws.map(w=>WORK[w].name).join(' + ')].filter(Boolean).join(' · ')));
   }
-  g.rows.forEach(x=>{if(x.n)L.push(g.rows.length>1?x.t+' - '+x.n:x.n);if(!sp&&x.kind)L.push(x.t)});
+  const ins=[...new Set((sp?[sp]:parts).map(x=>rhInst(x,a)).filter(Boolean))];if(ins.length&&e.type!=='setday')e.insts=ins;
+  g.rows.forEach(x=>{if(x.n)L.push(x.n);if(!sp&&x.kind)L.push(x.t)});
   if(L.length)e.note=[...new Set(L)].join('\n');
   return e;
 }
 const rhSame=(a,b)=>a.date===b.date&&(a.time||'')===b.time&&evLen(a)===b.len&&!a.sug&&a.type===b.type&&(b.mode==='pick'?(a.ids||[]).length===b.ids.length&&b.ids.every(i=>a.ids.includes(i)):a.mode===b.mode&&(a.note||'')===(b.note||''));
+/* the dates of the file with parts or buffers, each with its hours: the rehearsal days of the next plan. A day that is all a run or a full rehearsal has no room for a plan. */
+function rhDates(a){
+  const by={};
+  a.groups.forEach(g=>{if(!g.rows.some(x=>!x.kind||x.kind==='tbd'))return;const x=by[g.date]=by[g.date]||{d:g.date,a:1e9,b:0};if(g.time){x.a=Math.min(x.a,toMin(g.time));x.b=Math.max(x.b,toMin(g.time)+g.len)}});
+  a.groups.forEach(g=>{if(by[g.date]&&g.rows.some(x=>['run','dress','show','setday','full'].includes(x.kind)))delete by[g.date]});
+  return Object.values(by).sort((x,y)=>x.d.localeCompare(y.d)).map(x=>({d:x.d,s:x.b?fmtT(x.a):'',l:x.b?x.b-x.a:0}));
+}
+/* the dates of the file become the frame of the production: from the first date to the last, the performances, the runs after the last rehearsal of parts, and exactly these rehearsal days */
+function rhAdopt(a){
+  const ex=rhDates(a),all=[...new Set(a.groups.map(g=>g.date))].sort();if(!ex.length)return;
+  const f=S.plan.frame,end=ex[ex.length-1].d,run=all.find(d=>d>end&&!a.perf.includes(d))||'';
+  f.first=all[0];f.last=all[all.length-1];f.exact=ex;S.plan.days={};
+  for(let d=f.first;d<=f.last;d=addDays(d,1))S.plan.days[d]=a.perf.includes(d)?'perf':run&&d>=run?'runs':'reg';
+  /* the file has its own runs, and its acts are rehearsed together: no ACT 1 Run is added between them */
+  S.plan.actRun={date:'',off:true};
+  ['days','frame','actRun'].forEach(k=>released.add(k));
+}
 function rhCard(){
-  const a=ui.rh,im=S.plan.events.filter(e=>e.imp).length,when=d=>fmtDate(d,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
-  const top=`<div class="card" id="rhCard"><div><h2>Import rehearsal times</h2><p class="muted small">Upload a schedule file (.xlsx or .csv) with the columns תאריך, שעות and סצנה/שיר. Every rehearsal goes into the Production Plan with exactly the hours of the file, as an event by hand, so a suggested plan keeps it. You see everything first, and nothing is published.</p></div>
-    <div class="row"><label class="btn ${a?'':'pri'}">${a?'Choose another file':'Choose a file'}<input type="file" id="rhFile" accept=".xlsx,.csv" style="position:absolute;width:1px;height:1px;opacity:0"></label>${im?(ui.confirm==='rhrm'?`<span class="small">Remove ${im} imported event${im===1?'':'s'} from the plan?</span><button type="button" class="btn danger" data-act="rh-rm">Yes, remove them</button><button type="button" class="btn" data-act="no-confirm">Keep them</button>`:`<button type="button" class="btn" data-act="rh-ask">Remove the imported events (${im})</button>`):''}</div>
+  const a=ui.rh,im=S.plan.events.filter(e=>e.imp).length,dl=(d,o)=>fmtDate(d,o||{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+  const top=`<div class="card" id="rhCard"><div><h2>Import rehearsal times</h2><p class="muted small">Upload a schedule file (.xlsx or .csv) with the columns תאריך, שעות and סצנה/שיר. Every rehearsal goes into the Production Plan with exactly the hours of the file, as an event by hand. You see everything first, and nothing is published.</p></div>
+    <div class="row"><label class="btn ${a?'':'pri'}">${a?'Choose another file':'Choose a file'}<input type="file" id="rhFile" accept=".xlsx,.csv" style="position:absolute;width:1px;height:1px;opacity:0"></label>${im?(ui.confirm==='rhrm'?`<span class="small">Remove ${im} imported event${im===1?'':'s'} from the plan? The rehearsal days stay.</span><button type="button" class="btn danger" data-act="rh-rm">Yes, remove them</button><button type="button" class="btn" data-act="no-confirm">Keep them</button>`:`<button type="button" class="btn" data-act="rh-ask">Remove the imported events (${im})</button>`):''}</div>
     ${ui.rhMsg?`<div class="note" role="status">${esc(ui.rhMsg)}</div>`:''}`;
   if(!a||a.prod!==ui.prod)return top+'</div>';
-  const sc=scenes(),ts=[...new Map(a.groups.flatMap(g=>g.rows).filter(x=>!x.kind).map(x=>[x.k,x.t])).entries()],miss=ts.filter(([k])=>!a.first[k]);
-  const sel=([k,t])=>`<label class="f"><span dir="auto">${esc(t)}</span><select data-rhname="${esc(k)}" dir="auto"><option value="">Not one of the parts</option>${sc.map(s=>`<option value="${esc(s.id)}" ${a.who[k]===s.id?'selected':''}>${esc(sceneLabel(s))}</option>`).join('')}</select></label>`;
-  const ev=a.groups.map(g=>rhEvent(g,a.who)),st=ev.map(e=>!e.time?'nohour':S.plan.events.some(x=>rhSame(x,e))?'have':'new'),n=a.groups.filter((g,i)=>g.on&&st[i]==='new').length;
-  return top+`<h3>The parts</h3>${!sc.length?'<div class="note warn">This production has no parts yet, so the rehearsals would have no content and nobody would be required. Upload the script or a parts list on the Parts page first, then come back.</div>':miss.length?`<div class="note warn">${miss.length} of ${ts.length} titles are not the same as a part. Choose the part of each one. A title without a part becomes a rehearsal “to be decided”, with the title in its note and nobody required.</div><div class="formgrid">${miss.map(sel).join('')}</div>`:`<p class="small muted">All ${ts.length} titles of the file are parts of this production.</p>`}
-    ${sc.length&&ts.length>miss.length?`<details><summary class="small">Check the ${ts.length-miss.length} titles that were found</summary><div class="formgrid" style="margin-top:8px">${ts.filter(([k])=>a.first[k]).map(sel).join('')}</div></details>`:''}
-    <h3>The rehearsals</h3><div class="tblwrap scroll" style="max-height:480px"><table class="tbl"><thead><tr><th>Add</th><th>Date</th><th>Hours</th><th>Content</th><th>Type</th><th>Location</th><th>Note</th><th></th></tr></thead><tbody>${a.groups.map((g,i)=>{const e=ev[i];
-      return `<tr><td><input type="checkbox" data-rhrow="${g.id}" aria-label="Add this rehearsal" ${g.on&&st[i]==='new'?'checked':''} ${st[i]==='new'?'':'disabled'}></td><td class="nowrap">${esc(when(e.date))}</td><td class="nowrap">${e.time?esc(evRange(e)):'—'}</td><td dir="auto">${e.mode==='tbd'?'To be decided':e.mode==='full'?'Full production':esc(contentLabel(e))}</td><td>${esc(EVT[e.type].name)}</td><td dir="auto" class="small">${esc(e.loc)}</td><td dir="auto" class="small" style="white-space:pre-line">${esc(e.note||'')}</td><td class="small">${st[i]==='have'?'Already there':st[i]==='nohour'?'No hours in the file':''}</td></tr>`}).join('')}</tbody></table></div>
+  const sc=scenes(),am=actMap(S.plan),rows=rhRows(a.groups),miss=rows.filter(x=>a.look[x.k]),open=miss.filter(x=>!a.who[x.k]).length;
+  const sel=x=>`<label class="f"><span dir="auto">${esc(x.t)}</span><span class="small muted" dir="auto">${esc([x.s?'In the script: '+x.s:'No name in the script',x.act?'act '+x.act:'',x.no?'#'+x.no:''].filter(Boolean).join(' · '))}</span><select data-rhname="${esc(x.k)}" dir="auto"><option value="">No part</option>${sc.map(s=>`<option value="${esc(s.id)}" ${a.who[x.k]===s.id?'selected':''}>${esc(sceneLabel(s)+(am[s.id]?' · '+am[s.id]:''))}</option>`).join('')}</select></label>`;
+  const names=[...new Map(a.groups.flatMap(g=>g.rows).flatMap(x=>[x.m,x.c]).filter(Boolean).map(n=>[absKey(n),n])).entries()],ms=members().sort((x,y)=>x.name.localeCompare(y.name)),nob=names.filter(([k])=>!a.ppl[k]).length;
+  const others=S.plan.events.filter(e=>!e.imp),ev=a.groups.map(g=>rhEvent(g,a)),st=ev.map(e=>!e.time?'nohour':others.some(x=>rhSame(x,e))?'have':'new'),n=a.groups.filter((g,i)=>g.on&&st[i]==='new').length,ex=rhDates(a);
+  const nm=ids=>(ids||[]).map(id=>S.people[id]?S.people[id].name:'').filter(Boolean).join(', ');
+  return top+`<h3>The parts</h3>${!sc.length?'<div class="note warn">This production has no parts yet, so the rehearsals would have no content and nobody would be required. Upload the script or a parts list on the Parts page first, then come back.</div>':miss.length?`<div class="note warn">${open?`${open} title${open===1?' has':'s have'} no part. `:''}Check ${miss.length===1?'this one':'these '+miss.length}: the name in the script fits no part, or more than one. A title without a part becomes a rehearsal “to be decided” with nobody required.</div><div class="formgrid">${miss.map(sel).join('')}</div>`:`<p class="small muted">Every title was found by its name in the script.</p>`}
+    ${sc.length&&rows.length>miss.length?`<details><summary class="small">See the ${rows.length-miss.length} titles that were found</summary><div class="formgrid" style="margin-top:8px">${rows.filter(x=>!a.look[x.k]).map(sel).join('')}</div></details>`:''}
+    ${names.length?`<h3>The instructors</h3><p class="small muted">Whoever is in ניהול חזרה, and otherwise the Chief of Section in the file.${nob?` <b>${nob===1?'1 name was':nob+' names were'} not matched to one member.</b> Without a choice, the Chief of Section teaches.`:''}</p><div class="formgrid">${names.map(([k,t])=>`<label class="f"><span dir="auto">${esc(t)}</span><select data-rhwho="${esc(k)}" dir="auto"><option value="">Nobody chosen</option>${ms.map(p=>`<option value="${esc(p.id)}" ${a.ppl[k]===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`).join('')}</div>`:''}
+    <h3>The rehearsal days</h3><label class="pick" style="align-self:flex-start"><input type="checkbox" data-rhadopt ${a.adopt?'checked':''}><span>Use the ${ex.length} dates of the file as the rehearsal days of the next plan</span></label><p class="small muted">${ex.length?`From ${esc(dl(ex[0].d))} to ${esc(dl(ex[ex.length-1].d))}, each with the hours of the file.${a.perf.length?` The performances: ${a.perf.map(d=>esc(dl(d,{day:'numeric',month:'short'}))).join(', ')}.`:''} This replaces the first and last dates, the periods and the rehearsal weekdays in Production Setting, and turns off the automatic run of the first act, because the file has its own runs.`:'The file has no rehearsal days.'}</p>
+    <h3>The rehearsals</h3><div class="tblwrap scroll" style="max-height:480px"><table class="tbl"><thead><tr><th>Add</th><th>Date</th><th>Hours</th><th>Part</th><th>Type</th><th>Instructor</th><th>Location</th><th>Note</th><th></th></tr></thead><tbody>${a.groups.map((g,i)=>{const e=ev[i];
+      return `<tr><td><input type="checkbox" data-rhrow="${g.id}" aria-label="Add this rehearsal" ${g.on&&st[i]==='new'?'checked':''} ${st[i]==='new'?'':'disabled'}></td><td class="nowrap">${esc(dl(e.date))}</td><td class="nowrap">${e.time?esc(evRange(e)):'—'}</td><td dir="auto">${e.mode==='tbd'?'To be decided':e.mode==='full'?'Full production':esc(contentBase(e))}</td><td>${e.type!=='rehearsal'?esc(EVT[e.type].name):e.work?WORK[e.work].name:[...new Set(g.rows.flatMap(x=>x.ws))].map(w=>WORK[w].name).join(' + ')||'—'}</td><td dir="auto">${esc(nm(e.insts))||'<span class="muted">—</span>'}</td><td dir="auto" class="small">${esc(e.loc)}</td><td dir="auto" class="small" style="white-space:pre-line">${esc(e.note||'')}</td><td class="small">${st[i]==='have'?'Already there':st[i]==='nohour'?'No hours in the file':g.buf?'Left free for the next plan. Tick it to add it as “to be decided”.':''}</td></tr>`}).join('')}</tbody></table></div>
+    ${im?`<p class="small">The ${im} events of the earlier import are replaced by these. Imported events that you edited since stay.</p>`:''}
     <div class="row"><button type="button" class="btn pri" data-act="rh-save" ${n?'':'disabled'}>Add ${n} rehearsal${n===1?'':'s'} to the plan</button><button type="button" class="btn" data-act="rh-cancel">Cancel</button></div></div>`;
 }
 function readRhFile(f){
   ui.rh=null;ui.rhMsg='Reading '+f.name+'…';render();
-  readPartsFile(f).then(sh=>{const groups=parseRehearsals(sh);if(!groups.length)throw new Error('No rehearsals were found in this file.');const who=rhMatch(groups);ui.rh={prod:ui.prod,groups,who,first:{...who}};ui.rhMsg=''})
+  readPartsFile(f).then(sh=>{const r=parseRehearsals(sh);if(!r.groups.length)throw new Error('No rehearsals were found in this file.');const m=rhMatch(r.groups),ppl={};
+    r.groups.forEach(g=>g.rows.forEach(x=>[x.m,x.c].forEach(n=>{const k=absKey(n);if(k&&!(k in ppl))ppl[k]=absMatch(k,r.cast)})));
+    ui.rh={prod:ui.prod,groups:r.groups,perf:r.perf,who:m.who,look:m.look,ppl,adopt:rhDates(r).length>0};ui.rhMsg=''})
     .catch(e=>{ui.rhMsg=e.message||'Could not read that file.'}).then(()=>render());
 }
 /* one line in the record for the whole import, not one for every event */
@@ -2812,9 +2863,11 @@ function saveRh(){
   const a=ui.rh;if(!a||!isAdmin()||a.prod!==ui.prod)return;
   const imp=uid('a'),lm={by:ui.me,at:Date.now()};let n=0;
   if(!AUD_PREV)audReset();
-  a.groups.forEach(g=>{if(!g.on)return;const e=rhEvent(g,a.who);if(!e.time||S.plan.events.some(x=>rhSame(x,e)))return;e.id=uid('e');e.imp=imp;e.lm=lm;S.plan.events.push(e);audKnow(e);n++});
-  if(n)auditLog('add','Imported '+n+' rehearsals from a schedule file');
-  released.add('events');ui.rh=null;ui.rhMsg=`Added ${n} rehearsal${n===1?'':'s'} to the Production Plan. They are not published yet.`;commit();
+  S.plan.events.filter(e=>e.imp).forEach(e=>AUD_PREV.delete(e.id));S.plan.events=S.plan.events.filter(e=>!e.imp);
+  a.groups.forEach(g=>{if(!g.on)return;const e=rhEvent(g,a);if(!e.time||S.plan.events.some(x=>rhSame(x,e)))return;e.id=uid('e');e.imp=imp;e.lm=lm;S.plan.events.push(e);audKnow(e);n++});
+  if(a.adopt){rhAdopt(a);syncPlanned()}
+  if(n)auditLog('add','Imported '+n+' rehearsals from a schedule file'+(a.adopt?' and its rehearsal days':''));
+  released.add('events');ui.rh=null;ui.rhMsg=`Added ${n} rehearsal${n===1?'':'s'} to the Production Plan. They are not published yet.`+(a.adopt?` The ${S.plan.frame.exact.length} dates of the file are now the rehearsal days.`:'');commit();
 }
 function rmRh(){
   if(!isAdmin())return;const out=S.plan.events.filter(e=>e.imp);
@@ -3075,7 +3128,7 @@ function liveSugg(){
   return {made:evs.length,conflicts,instConflicts,left,at:g.at,sig:g.sig};
 }
 function planSig(){
-  const raw=JSON.stringify(['alg82',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify(['alg82',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,...(S.plan.frame.exact?[S.plan.frame.exact]:[]),S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -4067,6 +4120,7 @@ function frameCard(){
       <label class="f">Usual start time <span class="small muted">(every event starts then unless changed)</span><input type="time" id="fr-start" required value="${esc(S.plan.rehStart||'19:00')}"></label>
       <label class="f">Usual end time <span class="small muted">(start + length)</span><input type="time" id="fr-end" value="${esc(rehWindow()[1])}"></label></div>
     <p class="small muted">A rehearsal runs ${esc(S.plan.rehStart||'19:00')}–${esc(rehWindow()[1])}, ${rehLen()} minutes. Change the end time and the length follows; change the length and the end time follows.</p>
+    ${(f.exact||[]).length?`<div class="note"><b>The rehearsal days are the ${f.exact.length} dates of the imported schedule</b>, ${esc(fmtDate(f.exact[0].d,{day:'numeric',month:'short',year:'numeric'}))} to ${esc(fmtDate(f.exact[f.exact.length-1].d,{day:'numeric',month:'short',year:'numeric'}))}, each with its own hours. A suggested plan uses only these dates; the weekdays, the frequency and the sub-periods below are not used. <button type="button" class="btn sm" data-act="exact-off">Use the weekdays instead</button></div>`:''}
     <div class="f"><span>Rehearsal days <span class="small muted">(optional)</span></span>
       <div class="chips">${DOW.map((x,i)=>`<label class="pick"><input type="checkbox" name="fr-day" value="${i}" ${days.includes(i)?'checked':''}><span>${x}</span></label>`).join('')}</div></div>
     <div class="formgrid">${ruleFieldHTML('id="fr-rule"',f.rule,f.first,f.last)}</div>
@@ -4338,6 +4392,7 @@ function readEvForm(){
   if(full){const pp=[...new Set((dr.people||[]).filter(id=>S.people[id]))];if(pp.length)ev.people=pp;if(mode!=='tbd'){const ex=[...new Set((dr.exclude||[]).filter(id=>S.people[id]))];if(ex.length)ev.exclude=ex}}
   else{if(prev&&prev.people)ev.people=prev.people.slice();if(prev&&prev.exclude)ev.exclude=prev.exclude.slice()}
   if(prev&&prev.dbl)ev.dbl=prev.dbl;
+  if(prev&&prev.insts&&!ev.mgr)ev.insts=prev.insts.slice();
   {const st=$('#ev-status');if(st){ev.__st=st.value;if(st.value==='frozen')ev.frz=true}}
   {const u=$('#ev-uni');ev.uni=u?u.checked:!!(prev&&prev.uni);if(!ev.uni)delete ev.uni;else if(prev&&prev.inst)ev.inst=prev.inst}
   let ln=+g('ev-len');
@@ -4390,7 +4445,7 @@ function newEventDraft(date,time){
 function evSig(x){const IGN=new Set(['id','sug','src','dbl','par','dblAuto','adNone','hand','locDef','lm']);return JSON.stringify(Object.keys(x).filter(k=>!IGN.has(k)&&x[k]!==''&&x[k]!==undefined).sort().map(k=>[k,x[k]]))}
 /* A person who only supports is needed for part of an event, as long as their weight (a third for a supporting role). Needed in two events at the same time, they can attend each for its own part, as long as the two parts fit in the time the two events cover together. This is how manual changes are judged; the automatic planner still keeps such people out of overlapping rehearsals. */
 let SN_CACHE=null; /* while a plan is made the same parts are compared again and again: who they need is remembered for that one plan */
-const snInfo=e=>{if(!SN_CACHE)return {ps:eventParticipants(e),tm:null};const k=[resolveIds(e).join(','),e.work||'',e.mgr||'',e.ad||'',(e.people||[]).join(','),(e.exclude||[]).join(','),e.uni?1:0].join('|');let v=SN_CACHE.get(k);if(!v){v={ps:eventParticipants(e),tm:null};SN_CACHE.set(k,v)}return v};
+const snInfo=e=>{if(!SN_CACHE)return {ps:eventParticipants(e),tm:null};const k=[resolveIds(e).join(','),e.work||'',e.mgr||'',(e.insts||[]).join(','),e.ad||'',(e.people||[]).join(','),(e.exclude||[]).join(','),e.uni?1:0].join('|');let v=SN_CACHE.get(k);if(!v){v={ps:eventParticipants(e),tm:null};SN_CACHE.set(k,v)}return v};
 function sharedNeed(a,b){
   const ia=snInfo(a),ib=snInfo(b),A=new Set(ia.ps),ids=ib.ps.filter(i=>A.has(i));
   if(!ids.length)return {hard:[],soft:[]};
@@ -4463,7 +4518,7 @@ function evForm(){
       ${(()=>{const pe=dr.id?S.plan.events.find(x=>x.id===dr.id):null;if(!(full&&pe&&pe.type==='rehearsal'&&!pe.auto))return '';const cur=pe.frz?'frozen':pe.sug?'sug':'hand';
         return `<label class="f" style="grid-column:1/-1">Status <span class="small muted">What the next suggested plan does with this event</span><select id="ev-status"><option value="hand" ${cur==='hand'?'selected':''}>By hand: kept as it is, the plan works around it</option><option value="sug" ${cur==='sug'?'selected':''}>Suggested: the next plan may replace or move it</option><option value="frozen" ${cur==='frozen'?'selected':''}>Frozen: kept exactly as it is, like an event added by hand</option></select></label>`})()}
       ${setd||!adList().length||dr.type!=='rehearsal'?'':`<label class="f">Assistant director<select id="ev-ad"><option value="">Automatic: the planner picks one who is free (none for vocal rehearsals)</option><option value="none" ${dr.ad==='none'?'selected':''}>None</option>${adList().map(p=>`<option value="${p.id}" ${p.id===dr.ad?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`}
-      ${setd?'':`<label class="f">Instructor (optional)<select id="ev-mgr" dir="auto"><option value="">Default: the part's instructors, or its Chief of Section</option>${(dr.mgr&&!names.includes(dr.mgr)?[dr.mgr,...names]:names).map(n=>`<option value="${esc(n)}" ${n===dr.mgr?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`}
+      ${setd?'':`<label class="f">Instructor (optional)<select id="ev-mgr" dir="auto"><option value="">${(dr.insts||[]).some(id=>S.people[id])?'From the schedule file: '+esc(dr.insts.filter(id=>S.people[id]).map(id=>S.people[id].name).join(', ')):"Default: the part's instructors, or its Chief of Section"}</option>${(dr.mgr&&!names.includes(dr.mgr)?[dr.mgr,...names]:names).map(n=>`<option value="${esc(n)}" ${n===dr.mgr?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`}
     </div>
     ${full?`<div class="groupbox"><span class="small muted"><b>Content</b></span>
       <div class="chips">${[['full','Full production'],['section','A section'],['pick','Selected scenes and songs'],['range','A range'],['tbd','TBD (to be decided)']].map(([v,t])=>`<label class="pick"><input type="radio" name="evmode" value="${v}" data-act="evmode" ${dr.mode===v?'checked':''} ${v==='section'?(!sections().length?'disabled':''):(v!=='full'&&v!=='tbd'&&!sc.length?'disabled':'')}><span>${t}</span></label>`).join('')}</div>
@@ -6115,6 +6170,7 @@ document.addEventListener('click',e=>{
     case 'inv-tab':keepInvite();ui.invTab=d.t;ui.invMsg='';ui.loginMsg='';render();break;
     case 'inv-home':ui.invite=false;ui.loginLink='';ui.loginMsg='';ui.invMsg='';if(location.hash)history.replaceState(null,'',location.pathname);render();window.scrollTo(0,0);break;
     case 'rh-save':saveRh();break;
+    case 'exact-off':if(isProducer()&&ui.edit.frame){delete S.plan.frame.exact;syncPlanned();commit()}break;
     case 'rh-ask':ui.confirm='rhrm';render();break;
     case 'rh-rm':rmRh();break;
     case 'rh-cancel':ui.rh=null;ui.rhMsg='';render();break;
@@ -6479,6 +6535,8 @@ document.addEventListener('change',e=>{
   const el=e.target;
   if(el.name==='f-kind'){umChanged();return}
   if(el.id==='rhFile'){if(el.files[0]&&isAdmin())readRhFile(el.files[0]);return}
+  if(el.dataset&&el.dataset.rhwho!==undefined){if(ui.rh){ui.rh.ppl[el.dataset.rhwho]=el.value;render()}return}
+  if(el.dataset&&el.dataset.rhadopt!==undefined){if(ui.rh){ui.rh.adopt=el.checked;render()}return}
   if(el.dataset&&el.dataset.rhname!==undefined){if(ui.rh){ui.rh.who[el.dataset.rhname]=el.value;render()}return}
   if(el.dataset&&el.dataset.rhrow!==undefined){const g=ui.rh&&ui.rh.groups.find(x=>x.id===+el.dataset.rhrow);if(g){g.on=el.checked;render()}return}
   if(el.id==='absFile'){if(el.files[0]&&isAdmin())readAbsFile(el.files[0]);return}
