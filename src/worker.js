@@ -88,6 +88,8 @@ const COOKIE_AGE = 400 * 86400; /* the longest that browsers allow; it is renewe
 const DAY = 864e5;
 const TRIES = 30, TRIES_MS = 10 * 60000; /* failed attempts from one address */
 const EMAIL = /^[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{1,40}$/;
+/* positions that nobody gives themselves: only a producer of the production, or the admin, gives them */
+const GRANTED = x => /^(orchestra )?producer$/i.test(x);
 const isProducerPos = x => /^producer$/i.test(x);
 const lower = x => String(x || '').trim().toLowerCase();
 const randomId = n => { const a = crypto.getRandomValues(new Uint8Array(n)); return btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''); };
@@ -230,7 +232,7 @@ export class Store extends DurableObject {
       if (!name || phone.replace(/\D/g, '').length < 7) return json({ error: 'bad_body' }, 400);
       const id = 'p' + randomId(9);
       this.sql.exec("INSERT INTO docs (col, id, data, rev, updated) VALUES ('people', ?, ?, 1, ?)", id,
-        JSON.stringify({ id, name, phone, email: String(body.email).trim(), producer: body.producer === true, limits: [], roles: {}, ts: Date.now() }), Date.now());
+        JSON.stringify({ id, name, phone, email: String(body.email).trim(), limits: [], roles: {}, ts: Date.now() }), Date.now());
       this.used(l, id);
       return this.open(url, id);
     }
@@ -268,7 +270,7 @@ export class Store extends DurableObject {
     if (col === 'plan') return me.prods.has(id) && (positions(me.person, id).length || (this.read('productions', id) || {}).by === me.id) ? '' : 'forbidden';
     const old = this.read(col, id);
     if (col === 'productions') {
-      if (!old) return next.by === me.id ? '' : 'forbidden';
+      if (!old) return next.by === me.id && this.isAnyProducer(me) ? '' : 'only_producer';
       if (!me.prods.has(id)) return 'forbidden';
       return (old.name !== next.name || old.by !== next.by) && !roleIn(id, /^producer$/i) ? 'forbidden' : '';
     }
@@ -278,16 +280,19 @@ export class Store extends DurableObject {
     if (!self && !shared.some(k => roleIn(k, /^(orchestra )?producer$/i))) return 'forbidden';
     if (id === ADMIN && lower(old.email) !== lower(next.email)) return 'forbidden';
     if (lower(old.email) !== lower(next.email)) { const d = this.byEmail(next.email); if (d && d.id !== id) return 'dup_email'; }
-    /* positions change only in productions the editor may change, and only a producer makes another producer (the first one of a production may do it alone) */
+    /* positions change only in productions the editor may change, and only a producer makes another producer (whoever created the production is its first one) */
     const a = old.roles || {}, b = next.roles || {};
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
       if (JSON.stringify(a[k] || []) === JSON.stringify(b[k] || [])) continue;
       if (!Array.isArray(b[k] || [])) return 'forbidden';
       if (self ? !me.prods.has(k) : !roleIn(k, /^(orchestra )?producer$/i)) return 'forbidden';
-      if ((b[k] || []).some(isProducerPos) && !(a[k] || []).some(isProducerPos) && !roleIn(k, /^producer$/i) && this.hasProducer(k)) return 'only_producer';
+      const had = (a[k] || []).map(lower), more = (b[k] || []).filter(x => GRANTED(x) && !had.includes(lower(x)));
+      if (more.length && !roleIn(k, /^producer$/i) && !(self && (this.read('productions', k) || {}).by === me.id && !this.hasProducer(k))) return 'only_producer';
     }
     return '';
   }
+  /* who may create a production: a producer of another one (saying so about oneself is not enough). The admin always may. */
+  isAnyProducer(me) { return me.admin || Object.keys(me.person.roles || {}).some(k => positions(me.person, k).some(isProducerPos)); }
   hasProducer(prod) { return this.q("SELECT data FROM docs WHERE col = 'people'").some(r => positions(JSON.parse(r.data), prod).some(isProducerPos)); }
   /* what follows a save */
   saved(me, col, id, next, old) {
