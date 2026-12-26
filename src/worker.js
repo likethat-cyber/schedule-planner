@@ -7,8 +7,8 @@ const COLS = new Set(['people', 'productions', 'plan']);
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const MAX = 1500000;
 
-const json = (o, status = 200) =>
-  new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+const json = (o, status = 200, more = {}) =>
+  new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...more } });
 const asDoc = r => ({ col: r.col, id: r.id, data: JSON.parse(r.data), rev: r.rev });
 
 /* ---------- ככהלנדר: a calendar feed for each person, made of the published schedule ---------- */
@@ -69,6 +69,31 @@ function buildFeed(prodId, events, now) {
   return L.map(icsFold).join('\r\n') + '\r\n';
 }
 
+/* ---------- who may enter ----------
+   Everything under /api is private unless it is listed here: a request without a valid login gets 401.
+   Somebody enters with their email and a sign-up link of a production. The browser then gets a long random key in a cookie
+   (page scripts cannot read it), and only its SHA-256 is kept here. */
+const OPEN = new Set(['me', 'login', 'signup', 'logout', 'adopt', 'cal']);
+/* the admin's person id. It is public, so it opens nothing by itself: the admin enters only with her own link, whose SHA-256 is ADMIN_LINK, and never with the link of a production */
+const ADMIN = 'pag11e9z';
+const ADMIN_LINK = 'b24726b92d2ec884fc40a527085e19bd94c37d0e35be2fa2a2914e78bfe67eaa';
+/* browsers that were logged in before there were links keep their login, once each, until this date (the admin's never) */
+const ADOPT_UNTIL = Date.parse('2027-01-04T00:00:00Z');
+const ADOPT_MAX = 6;
+const COOKIE = 'rp_s';
+const COOKIE_AGE = 400 * 86400; /* the longest that browsers allow; it is renewed on every visit */
+const DAY = 864e5;
+const TRIES = 30, TRIES_MS = 10 * 60000; /* failed attempts from one address */
+const EMAIL = /^[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{1,40}$/;
+const isProducerPos = x => /^producer$/i.test(x);
+const lower = x => String(x || '').trim().toLowerCase();
+const randomId = n => { const a = crypto.getRandomValues(new Uint8Array(n)); return btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''); };
+const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+/* the token out of whatever was pasted: the whole link, or only its end */
+const linkToken = v => { const t = String(v || '').trim(), m = t.match(/[#?&]join=([A-Za-z0-9_-]+)/); return m ? m[1] : t; };
+/* a calendar month later (31 January becomes 28 February), at the end of that day */
+const monthAfter = d => { const [y, m, x] = d.split('-').map(Number), last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return Date.UTC(y, m, Math.min(x, last)) + DAY; };
+
 export class Store extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -76,6 +101,176 @@ export class Store extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS docs (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1, updated INTEGER NOT NULL, PRIMARY KEY (col, id))');
     /* when each ככהלנדר link was last fetched, so producers can see who subscribed */
     this.sql.exec('CREATE TABLE IF NOT EXISTS feeds (token TEXT PRIMARY KEY, person TEXT NOT NULL, prod TEXT NOT NULL, last INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0)');
+    /* sign-up links, one or more for each production; off = when the admin turned it off */
+    this.sql.exec('CREATE TABLE IF NOT EXISTS links (token TEXT PRIMARY KEY, prod TEXT NOT NULL, note TEXT NOT NULL DEFAULT \'\', created INTEGER NOT NULL, off INTEGER NOT NULL DEFAULT 0, uses INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, created INTEGER NOT NULL)');
+    /* productions a person may open before they have a position there: through a link, or because they created it */
+    this.sql.exec('CREATE TABLE IF NOT EXISTS access (person TEXT NOT NULL, prod TEXT NOT NULL, PRIMARY KEY (person, prod))');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS adopted (person TEXT PRIMARY KEY, n INTEGER NOT NULL)');
+    this.fails = new Map();
+    this.lastShow = new Map();
+  }
+  read(col, id) { const r = this.q('SELECT data FROM docs WHERE col = ? AND id = ?', col, id)[0]; return r ? JSON.parse(r.data) : null; }
+  byEmail(email) { const r = this.q("SELECT id, data FROM docs WHERE col = 'people' AND lower(trim(json_extract(data, '$.email'))) = ? ORDER BY updated DESC", lower(email))[0]; return r ? { id: r.id, data: JSON.parse(r.data) } : null; }
+
+  /* the productions this person may open */
+  allowed(id, p) {
+    if (id === ADMIN) return new Set(this.q("SELECT id FROM docs WHERE col = 'productions'").map(r => r.id));
+    const s = new Set(this.q('SELECT prod FROM access WHERE person = ?', id).map(r => r.prod));
+    Object.keys((p && p.roles) || {}).forEach(k => { if (positions(p, k).length) s.add(k); });
+    return s;
+  }
+  /* the date of the last performance of a production, kept until its plan is saved again */
+  lastPerformance(prod) {
+    if (!this.lastShow.has(prod)) {
+      const plan = this.read('plan', prod) || {};
+      const ds = Object.keys(plan.days || {}).filter(d => plan.days[d] === 'perf').concat((plan.events || []).filter(e => e && e.type === 'show').map(e => e.date)).filter(d => DATE.test(d || '')).sort();
+      this.lastShow.set(prod, ds.length ? ds[ds.length - 1] : '');
+    }
+    return this.lastShow.get(prod);
+  }
+  /* a login ends a month after the last performance of the person's last production. Whoever logs in again after that gets a month. A production without performances yet keeps it open. */
+  ended(s, prods, now) {
+    let end = 0;
+    for (const x of prods) { const d = this.lastPerformance(x); if (!d) return false; end = Math.max(end, monthAfter(d)); }
+    if (!end || now < end) return false;
+    return s.created < end || now > s.created + 30 * DAY;
+  }
+  async session(request) {
+    const m = (request.headers.get('cookie') || '').match(/(?:^|;\s*)rp_s=([A-Za-z0-9_-]{20,100})/);
+    if (!m) return null;
+    const hash = await sha(m[1]), s = this.q('SELECT person, created FROM sessions WHERE hash = ?', hash)[0];
+    if (!s) return null;
+    const person = this.read('people', s.person);
+    const prods = person ? this.allowed(s.person, person) : null;
+    if (!person || this.ended(s, prods, Date.now())) { this.sql.exec('DELETE FROM sessions WHERE hash = ?', hash); return null; }
+    return { id: s.person, person, prods, admin: s.person === ADMIN, hash, key: m[1] };
+  }
+  cookie(url, key, age) { return `${COOKIE}=${key}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Lax${url.protocol === 'https:' ? '; Secure' : ''}`; }
+  async open(url, id) {
+    const key = randomId(32);
+    this.sql.exec('INSERT INTO sessions (hash, person, created) VALUES (?, ?, ?)', await sha(key), id, Date.now());
+    return json({ me: id }, 200, { 'set-cookie': this.cookie(url, key, COOKIE_AGE) });
+  }
+  tooMany(ip) { const f = (this.fails.get(ip) || []).filter(t => t > Date.now() - TRIES_MS); this.fails.set(ip, f); return f.length >= TRIES; }
+  fail(ip, code, status = 403) { if (this.fails.size > 5000) this.fails.clear(); this.fails.set(ip, (this.fails.get(ip) || []).concat(Date.now())); return json({ error: code }, status); }
+  link(token) { return TOKEN.test(token) ? this.q('SELECT token, prod, off FROM links WHERE token = ?', token)[0] || null : null; }
+  used(l, person) {
+    this.sql.exec('INSERT OR IGNORE INTO access (person, prod) VALUES (?, ?)', person, l.prod);
+    this.sql.exec('UPDATE links SET uses = uses + 1, last = ? WHERE token = ?', Date.now(), l.token);
+  }
+
+  /* logging in, signing up, logging out, and the admin's links. Returns null for the other addresses. */
+  async account(request, url, parts, method, me) {
+    const ip = request.headers.get('cf-connecting-ip') || '-';
+    let body = {};
+    if (method === 'POST') { try { body = await request.json(); } catch (e) { body = {}; } if (!body || typeof body !== 'object') body = {}; }
+
+    if (parts[0] === 'me' && method === 'GET')
+      return json({ me: me ? me.id : null, admin: !!me && me.admin }, 200, me ? { 'set-cookie': this.cookie(url, me.key, COOKIE_AGE) } : {});
+
+    if (parts[0] === 'logout' && method === 'POST') {
+      if (me) this.sql.exec('DELETE FROM sessions WHERE hash = ?', me.hash);
+      return json({ ok: true }, 200, { 'set-cookie': this.cookie(url, '', 0) });
+    }
+
+    if (parts[0] === 'adopt' && method === 'POST') {
+      const id = String(body.id || ''), n = (this.q('SELECT n FROM adopted WHERE person = ?', id)[0] || {}).n || 0;
+      if (this.tooMany(ip)) return json({ error: 'too_many' }, 429);
+      const p = ID.test(id) ? this.read('people', id) : null;
+      if (Date.now() > ADOPT_UNTIL || id === ADMIN || !p || !this.allowed(id, p).size || n >= ADOPT_MAX) return this.fail(ip, 'login_needed', 401);
+      this.sql.exec('INSERT INTO adopted (person, n) VALUES (?, 1) ON CONFLICT(person) DO UPDATE SET n = adopted.n + 1', id);
+      return this.open(url, id);
+    }
+
+    if ((parts[0] === 'login' || parts[0] === 'signup') && method === 'POST') {
+      if (this.tooMany(ip)) return json({ error: 'too_many' }, 429);
+      const token = linkToken(body.link);
+      if (TOKEN.test(token) && await sha(token) === ADMIN_LINK) {
+        const a = this.read('people', ADMIN);
+        return a && parts[0] === 'login' && lower(a.email) === lower(body.email) ? this.open(url, ADMIN) : this.fail(ip, 'bad_link');
+      }
+      const l = this.link(token);
+      if (!l) return this.fail(ip, 'bad_link');
+      if (l.off) return this.fail(ip, 'link_off');
+      if (!EMAIL.test(lower(body.email))) return json({ error: 'bad_email' }, 400);
+      const p = this.byEmail(body.email);
+      if (parts[0] === 'login') {
+        if (!p) return json({ signup: true, name: (this.read('productions', l.prod) || {}).name || '' });
+        if (p.id === ADMIN) return this.fail(ip, 'admin_link');
+        this.used(l, p.id);
+        return this.open(url, p.id);
+      }
+      if (p) return json({ error: 'dup_email' }, 409);
+      const name = String(body.name || '').trim().slice(0, 120), phone = String(body.phone || '').trim().slice(0, 40);
+      if (!name || phone.replace(/\D/g, '').length < 7) return json({ error: 'bad_body' }, 400);
+      const id = 'p' + randomId(9);
+      this.sql.exec("INSERT INTO docs (col, id, data, rev, updated) VALUES ('people', ?, ?, 1, ?)", id,
+        JSON.stringify({ id, name, phone, email: String(body.email).trim(), producer: body.producer === true, limits: [], roles: {}, ts: Date.now() }), Date.now());
+      this.used(l, id);
+      return this.open(url, id);
+    }
+
+    /* somebody who is logged in opens the link of another production */
+    if (parts[0] === 'join' && method === 'POST') {
+      const l = this.link(linkToken(body.link));
+      if (!l) return this.fail(ip, 'bad_link');
+      if (l.off) return this.fail(ip, 'link_off');
+      if (!me.admin && !me.prods.has(l.prod)) this.used(l, me.id);
+      return json({ prod: l.prod });
+    }
+
+    if (parts[0] === 'links') {
+      if (!me.admin) return json({ error: 'forbidden' }, 403);
+      const prod = parts[1] || '';
+      if (!ID.test(prod) || !this.read('productions', prod)) return json({ error: 'bad_path' }, 400);
+      if (method === 'POST' && parts.length === 2)
+        this.sql.exec('INSERT INTO links (token, prod, note, created) VALUES (?, ?, ?, ?)', randomId(18), prod, String(body.note || '').trim().slice(0, 80), Date.now());
+      else if (method === 'POST' && parts[2] === 'off')
+        this.sql.exec('UPDATE links SET off = ? WHERE token = ? AND prod = ? AND off = 0', Date.now(), String(body.token || ''), prod);
+      else if (method !== 'GET') return json({ error: 'not_found' }, 404);
+      return json({ links: this.q('SELECT token, note, created, off, uses, last FROM links WHERE prod = ? ORDER BY created DESC, rowid DESC', prod) });
+    }
+    return null;
+  }
+
+  /* a person is seen by whoever shares a production with them */
+  sees(me, id, p) { return id === me.id || me.admin || Object.keys((p && p.roles) || {}).some(k => me.prods.has(k) && positions(p, k).length); }
+
+  /* may this person save this document? Returns the reason when not */
+  refuse(me, col, id, next) {
+    if (me.admin) return '';
+    const roleIn = (prod, re) => positions(me.person, prod).some(x => re.test(x));
+    if (col === 'plan') return me.prods.has(id) && (positions(me.person, id).length || (this.read('productions', id) || {}).by === me.id) ? '' : 'forbidden';
+    const old = this.read(col, id);
+    if (col === 'productions') {
+      if (!old) return next.by === me.id ? '' : 'forbidden';
+      if (!me.prods.has(id)) return 'forbidden';
+      return (old.name !== next.name || old.by !== next.by) && !roleIn(id, /^producer$/i) ? 'forbidden' : '';
+    }
+    /* people: everybody edits themselves; a producer edits the members of their production, and an orchestra producer too. New people come only through a link. */
+    if (!old || !this.sees(me, id, old)) return 'forbidden';
+    const self = id === me.id, shared = [...me.prods].filter(k => positions(old, k).length);
+    if (!self && !shared.some(k => roleIn(k, /^(orchestra )?producer$/i))) return 'forbidden';
+    if (id === ADMIN && lower(old.email) !== lower(next.email)) return 'forbidden';
+    if (lower(old.email) !== lower(next.email)) { const d = this.byEmail(next.email); if (d && d.id !== id) return 'dup_email'; }
+    /* positions change only in productions the editor may change, and only a producer makes another producer (the first one of a production may do it alone) */
+    const a = old.roles || {}, b = next.roles || {};
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (JSON.stringify(a[k] || []) === JSON.stringify(b[k] || [])) continue;
+      if (!Array.isArray(b[k] || [])) return 'forbidden';
+      if (self ? !me.prods.has(k) : !roleIn(k, /^(orchestra )?producer$/i)) return 'forbidden';
+      if ((b[k] || []).some(isProducerPos) && !(a[k] || []).some(isProducerPos) && !roleIn(k, /^producer$/i) && this.hasProducer(k)) return 'only_producer';
+    }
+    return '';
+  }
+  hasProducer(prod) { return this.q("SELECT data FROM docs WHERE col = 'people'").some(r => positions(JSON.parse(r.data), prod).some(isProducerPos)); }
+  /* what follows a save */
+  saved(me, col, id, next, old) {
+    if (col === 'plan') this.lastShow.delete(id);
+    if (col === 'productions' && !old) this.sql.exec('INSERT OR IGNORE INTO access (person, prod) VALUES (?, ?)', me.id, id);
+    /* somebody who was taken out of a production needs a link to come back */
+    if (col === 'people' && old) Object.keys(old.roles || {}).forEach(k => { if (positions(old, k).length && !positions(next, k).length) this.sql.exec('DELETE FROM access WHERE person = ? AND prod = ?', id, k); });
   }
   q(sql, ...a) { return this.sql.exec(sql, ...a).toArray(); }
 
@@ -90,18 +285,26 @@ export class Store extends DurableObject {
     }
 
     try {
+      const me = parts[0] === 'cal' ? null : await this.session(request);
+      if (!me && !OPEN.has(parts[0])) return json({ error: 'login_needed' }, 401);
+      const acc = await this.account(request, url, parts, method, me);
+      if (acc) return acc;
+
       /* everything that changed since a time, in one request: people, productions, and the plan being worked on */
       if (parts[0] === 'sync' && method === 'GET') {
         const since = Math.max(0, Number(url.searchParams.get('since')) || 0);
         const plan = url.searchParams.get('plan') || '';
         const force = url.searchParams.get('force') === '1' ? 1 : 0;
         const now = Date.now();
-        const docs = this.q("SELECT col, id, data, rev FROM docs WHERE col IN ('people','productions') AND updated > ?", since).map(asDoc);
-        if (plan && ID.test(plan)) {
+        const docs = [], gone = [];
+        this.q("SELECT col, id, data, rev FROM docs WHERE col IN ('people','productions') AND updated > ?", since).map(asDoc)
+          .forEach(d => { if (d.col === 'productions' ? me.prods.has(d.id) : this.sees(me, d.id, d.data)) docs.push(d); else if (since && d.col === 'people') gone.push(d.id); });
+        if (plan && ID.test(plan) && me.prods.has(plan)) {
           const r = this.q("SELECT col, id, data, rev FROM docs WHERE col = 'plan' AND id = ? AND (updated > ? OR ? = 1)", plan, since, force)[0];
           if (r) docs.push(asDoc(r));
         }
-        return json({ now, docs });
+        /* gone: people who are no longer in a production of this person; prods: the productions they may open now */
+        return json({ now, docs, gone, prods: [...me.prods] });
       }
 
       /* ככהלנדר: /api/cal/<production>/<token>.ics. Always a valid calendar: an unknown or old link, a person who left
@@ -128,6 +331,7 @@ export class Store extends DurableObject {
       if (parts[0] === 'cal-status' && parts.length === 2 && method === 'GET') {
         const prod = parts[1];
         if (!ID.test(prod)) return json({ error: 'bad_path' }, 400);
+        if (!me.prods.has(prod)) return json({ error: 'forbidden' }, 403);
         const out = {};
         this.q('SELECT f.person, f.last FROM feeds f JOIN docs d ON d.col = \'people\' AND d.id = f.person AND json_extract(d.data, \'$.cal\') = f.token WHERE f.prod = ?', prod)
           .forEach(r => { if (!out[r.person] || r.last > out[r.person]) out[r.person] = r.last; });
@@ -140,6 +344,7 @@ export class Store extends DurableObject {
 
         if (method === 'GET') {
           const r = this.q('SELECT col, id, data, rev FROM docs WHERE col = ? AND id = ?', col, id)[0];
+          if (r && !(col === 'people' ? this.sees(me, id, JSON.parse(r.data)) : me.prods.has(id))) return json({ error: 'forbidden' }, 403);
           return json(r ? { exists: true, ...asDoc(r) } : { exists: false });
         }
 
@@ -149,6 +354,9 @@ export class Store extends DurableObject {
           if (!body || typeof body.data !== 'object' || body.data === null) return json({ error: 'bad_body' }, 400);
           const data = JSON.stringify(body.data);
           if (data.length > MAX) return json({ error: 'too_large' }, 413);
+          const no = this.refuse(me, col, id, body.data);
+          if (no) return json({ error: no }, no === 'dup_email' ? 409 : 403);
+          const old = this.read(col, id);
           const now = Date.now();
           const base = body.base;
 
@@ -160,7 +368,7 @@ export class Store extends DurableObject {
           } else {
             row = this.q('UPDATE docs SET data = ?, rev = rev + 1, updated = ? WHERE col = ? AND id = ? AND rev = ? RETURNING rev', data, now, col, id, base)[0];
           }
-          if (row) return json({ rev: row.rev });
+          if (row) { this.saved(me, col, id, body.data, old); return json({ rev: row.rev }); }
           /* someone saved first: hand back their version so the page can merge */
           const cur = this.q('SELECT col, id, data, rev FROM docs WHERE col = ? AND id = ?', col, id)[0];
           return json({ conflict: true, ...(cur ? { rev: cur.rev, data: JSON.parse(cur.data) } : { rev: 0, data: null }) }, 409);

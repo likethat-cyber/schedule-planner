@@ -324,6 +324,27 @@ table.tbl input[type=text],table.tbl select{width:100%;min-width:0}
 .dots .dt.bad{background:var(--bad)}
 .dots b{font-size:9px;color:var(--muted);line-height:1}
 @media (max-width:900px){.gc-q{grid-template-columns:minmax(0,1fr)}}
+/* ---------- home page ---------- */
+.home{display:flex;flex-direction:column;gap:40px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);gap:24px 56px;align-items:center;min-height:min(74vh,680px);padding:28px 48px;border-radius:16px;background:var(--accent-soft);border:1px solid var(--line)}
+.hero-say{display:flex;flex-direction:column;gap:14px;align-items:flex-start}
+.hero-say .mark.big{width:132px;height:132px;margin:0}
+.hero-say h2{font-size:clamp(28px,4vw,44px);line-height:1.08}
+.hero-say p{font-size:16px;max-width:40ch}
+.hero .card{padding:24px;gap:16px}
+.hero .card input{padding:12px;font-size:16px}
+.hero .card .btn.pri{padding:12px 20px;font-size:16px;font-weight:600;width:100%}
+.home-about{display:flex;flex-direction:column;gap:36px;padding:0 8px}
+.home-about>div>p{max-width:68ch;margin-top:8px;font-size:15px}
+.home-role{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:16px 40px;align-items:start;border-top:1px solid var(--line);padding-top:28px}
+.home-role h3{font-size:20px;margin-bottom:10px}
+.home-role ul{margin:0;padding-left:18px;display:grid;gap:8px;font-size:14px;max-width:52ch}
+.home-role figure{margin:0;display:grid;gap:6px}
+.home-role img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+.homefoot{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:18px 8px 0;font-size:13px}
+.homefoot a{color:var(--accent)}
+@media (max-width:820px){.home{gap:28px}.hero{grid-template-columns:minmax(0,1fr);padding:20px 16px;min-height:0;gap:18px}.hero-say{flex-direction:row;align-items:center}.hero-say .mark.big{width:64px;height:64px}.hero-say h2{font-size:24px}.hero-say p{display:none}.hero .card{padding:16px}.home-about{padding:0}.home-role{grid-template-columns:minmax(0,1fr)}}
+.lnk-off td{opacity:.55}
 .buildstamp{font-size:11px;color:var(--muted);opacity:.8}
 
 .chip.orc,.gc-block.orc{background:var(--ok-bg);color:var(--ok)}
@@ -452,7 +473,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar newver" id="newVer" role="status" hidden><span>A newer version of the planner is available.</span> <button type="button" class="btn sm" data-act="reload-new">Update now</button></div>
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-22 · 142. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 143. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1432,7 +1453,7 @@ window.addEventListener('beforeunload',e=>{if(pendingSave||ui.saveErr){e.prevent
 document.addEventListener('mousedown',e=>{const t=e.target;if(t&&t.closest&&t.closest('[data-act="edit-save"]'))e.preventDefault()});
 async function savePerson(p){
   S.people[p.id]=p;
-  if(db){try{await db.collection('people').doc(p.id).set(clone(p));ui.status='Shared · saved'}catch(e){ui.status='Could not save ('+(e.code||'error')+'). Signing in as a contributor may be required.';setSync();return false}}
+  if(db){try{await db.collection('people').doc(p.id).set(clone(p));ui.status='Shared · saved'}catch(e){ui.status='Could not save ('+(e.code||'error')+').';setSync();return false}}
   else lsSave();
   setSync();return true;
 }
@@ -1486,7 +1507,7 @@ function watchPlan(){
   if(typeof u==='function')unsubPlan=u;
 }
 async function maybeMigrate(){
-  if(!db||ui.migrated||Object.keys(S.prods).length)return;
+  if(!db||ui.cloud||ui.migrated||Object.keys(S.prods).length)return;
   ui.migrated=true;
   let legacy=null;
   try{const d=await db.doc('plan/main').get();if(d&&d.exists)legacy=clone(d.data())}catch(e){}
@@ -1527,9 +1548,12 @@ function cloudDb(){
     try{
       const wasForce=force,pid=planId;
       const {status,body}=await J('/api/sync?since='+since+(pid?'&plan='+encodeURIComponent(pid):'')+(wasForce?'&force=1':''));
+      if(status===401){loginEnded();return}
       if(status!==200||!body||typeof body.now!=='number')throw {code:status===503?'not_set_up':'http_'+status};
       since=Math.max(0,body.now-3000);if(wasForce&&pid===planId)force=false;
       const changed=new Set();
+      (body.gone||[]).forEach(id=>{if(cache.people.delete(id))changed.add('people')});
+      if(body.prods)[...cache.productions.keys()].forEach(id=>{if(!body.prods.includes(id)){cache.productions.delete(id);changed.add('productions')}});
       body.docs.forEach(d=>{const cur=cache[d.col]&&cache[d.col].get(d.id);if(cache[d.col]&&(!cur||cur.rev!==d.rev)){cache[d.col].set(d.id,{data:d.data,rev:d.rev});changed.add(d.col+(d.col==='plan'?'/'+d.id:''))}});
       subs.forEach(s=>{
         const key=s.col+(s.col==='plan'?'/'+s.id:'');
@@ -1563,7 +1587,8 @@ function cloudDb(){
         base=r.body.rev;cur={data:r.body.data,rev:r.body.rev};
         continue;
       }
-      const e=new Error('save failed');e.code=r.status===413?'too_large':'http_'+r.status;throw e;
+      if(r.status===401)loginEnded();
+      const e=new Error('save failed');e.code=r.body&&(r.body.error==='dup_email'||r.body.error==='only_producer')?r.body.error:r.status===403?'permission-denied':r.status===413?'too_large':'http_'+r.status;throw e;
     }
     const e=new Error('conflict');e.code='conflict';throw e;
   }
@@ -1586,28 +1611,34 @@ function cloudDb(){
   api.counts=()=>({people:cache.people.size,productions:cache.productions.size});
   return api;
 }
-/* a producer's earlier work lives in the browser that made it: when the shared store has no productions yet, it moves there */
-async function uploadLocal(c){
-  try{
-    if(c.counts().productions)return;
-    const j=JSON.parse(localStorage.getItem(LS)||'null');if(!j||!Object.keys(j.prods||{}).length)return;
-    for(const id of Object.keys(j.prods))await c.doc('productions/'+id).set(j.prods[id]);
-    for(const id of Object.keys(j.plans||{}))if(j.prods[id])await c.doc('plan/'+id).set(normPlan(j.plans[id]));
-    const have=new Set();
-    for(const id of Object.keys(j.people||{}))await c.doc('people/'+id).set(j.people[id]);
-    ui.status='Your earlier work was moved to the shared store';
-  }catch(e){}
-}
+/* the live site: the server says who is logged in. 'local' = this copy has no server (a file, or another host); 'out' = nobody is logged in; 'down' = the server does not answer */
 async function connectCloud(){
-  if(location.protocol==='file:'||!window.fetch)return null;
+  if(location.protocol==='file:'||!window.fetch)return 'local';
+  let r=await account('me');
+  if(r.status===404||r.status===405||(r.status===200&&r.body.me===undefined))return 'local';
+  if(r.status===503){ui.cloudMsg='The shared store is not set up yet. Saved in this browser only';return 'local'}
+  ui.cloud=true;
+  if(r.status!==200){ui.down=true;return 'down'}
+  const lk=joinOf(location.hash);
+  if(!r.body.me){
+    /* a browser that was logged in before the sign-up links came keeps its login */
+    const old=getMe();if(old&&!lk){const a=await account('adopt',{id:old});if(a.status===200)r=a}
+    if(!r.body.me){ui.loginLink=lk?joinUrl(lk):'';return 'out'}
+  }
+  ui.me=r.body.me;setMe(ui.me);
+  if(lk){ /* already logged in, and opened the link of a production: it is added to theirs */
+    const j=await account('join',{link:lk});history.replaceState(null,'',location.pathname);
+    if(j.status===200){ui.prod=j.body.prod;setProd(j.body.prod)}else ui.prodMsg=loginErr(j.body.error)}
   const c=cloudDb();
-  try{await c.ping();return c}
-  catch(e){ui.cloudMsg=e&&e.code==='not_set_up'?'The shared store is not set up yet. Saved in this browser only':'';return null}
+  try{await c.ping();return c}catch(e){ui.down=true;return 'down'}
 }
 async function initStore(){
   const timer=setTimeout(()=>{ui.status='Still connecting to the shared store…';setSync()},10000);
   try{db=window.claude&&window.claude.use?await window.claude.use('db'):null}catch(e){db=null}
-  if(!db){const c=await connectCloud();if(c){db=c;ui.cloud=true;await uploadLocal(c);c.onState=(st)=>{ui.status=st==='live'?'Shared · live':'Offline: retrying…';setSync()}}}
+  if(!db){const c=await connectCloud();if(c==='out'||c==='down'){
+    clearTimeout(timer);ui.me='';ui.prod='';if(!ui.loginEmail)try{ui.loginEmail=localStorage.getItem('rp-email')||'';ui.loginMsg=sessionStorage.getItem('rp-say')||'';sessionStorage.removeItem('rp-say')}catch(e){}
+    ui.status='';ui.ready=true;setSync();render();return}
+  if(typeof c==='object'){db=c;c.onState=(st)=>{ui.status=st==='live'?'Shared · live':'Offline: retrying…';setSync()}}}
   if(!db){
     clearTimeout(timer);lsLoad();ui.status=ui.cloudMsg||'Saved in this browser only';
     if(ui.prod&&!S.prods[ui.prod])ui.prod='';
@@ -2226,7 +2257,7 @@ function peopleBanner(){
 /* ---------- log in, sign up, productions ---------- */
 const RESTRICTED=n=>isProd(n);
 /* a producer gives the Producer role; so does someone who signed up as a producer, and anyone when the production has none yet */
-const canGrant=()=>!Object.values(S.people).some(p=>posOf(p).some(isProd))||isProducer()||canCreateProd(me());
+const canGrant=()=>!Object.values(S.people).some(p=>posOf(p).some(isProd))||isProducer()||(ui.cloud?isAdmin():canCreateProd(me()));
 function posChipsHTML(){
   return ui.form.pos.map((n,i)=>`<span class="chip acc" dir="auto">${esc(n)}<button type="button" class="chipx" data-act="pos-del" data-i="${i}" aria-label="Remove ${esc(n)}">×</button></span>`).join('')||'<span class="small muted">No position chosen yet</span>';
 }
@@ -2285,23 +2316,85 @@ function posBoxHTML(){
     </div>`;
 }
 const bigMark=()=>document.querySelector('.brand .mark').outerHTML.replace('class="mark"','class="mark big"');
-function viewLogin(){
-  const n=Object.keys(S.people).length;
-  return `<form class="card" id="loginForm" novalidate style="max-width:460px">
-    ${bigMark()}<div><h2>Log in</h2><p class="muted small">Use the email you signed up with.</p></div>
-    <label class="f">Email<input type="email" id="l-email" autocomplete="email" value="${esc(ui.loginEmail||'')}"></label>
-    <div class="err" id="loginErr" role="alert">${esc(ui.loginMsg)}</div>
-    <div class="row"><button class="btn pri" type="submit">Log in</button><button type="button" class="btn" data-act="go-signup">New here? Sign up</button></div>
-    <p class="small muted">${n?'':'No one has signed up yet. '}There is no password yet: this sign-in only picks who you are. Passwords come with the online version.</p>
-  </form>`;
+/* the end of the address of a sign-up link: #join=…; it stays in the browser, it is not sent when the page is asked for */
+const joinOf=t=>{const m=/[#?&]join=([A-Za-z0-9_-]+)/.exec(t||'');return m?m[1]:''};
+const joinUrl=t=>location.origin+'/#join='+t;
+const LOGIN_ERR={
+  bad_link:'This sign-up link is not valid. Copy the whole link again, or ask your producer for it.',
+  link_off:'This sign-up link was turned off. Ask your producer for the current one.',
+  admin_link:'This account opens only with its own admin link.',
+  bad_email:'Enter a valid email address.',
+  dup_email:'This email is already signed up. Go back and log in with it.',
+  too_many:'Too many attempts. Wait 10 minutes and try again.'};
+const loginErr=c=>LOGIN_ERR[c]||'The server could not be reached. Check the connection and try again.';
+async function account(path,body){
+  try{const r=await fetch('/api/'+path,{method:body?'POST':'GET',cache:'no-store',credentials:'same-origin',headers:body?{'content-type':'application/json'}:{},body:body?JSON.stringify(body):undefined});let b=null;try{b=await r.json()}catch(e){}return {status:r.status,body:b||{}}}
+  catch(e){return {status:0,body:{}}}
 }
+/* the Home page: what everybody sees who is not logged in. Members come first: logging in takes most of the screen, the explanation for guests is below it. */
+function viewLogin(){
+  const strict=ui.cloud;
+  return `<div class="home">
+  <section class="hero" aria-labelledby="heroT">
+    <div class="hero-say">${bigMark()}<h2 id="heroT">Log in to your production</h2><p class="muted">Your rehearsals, your parts and the dates you cannot come, in one place.</p></div>
+    <form class="card" id="loginForm" novalidate>
+      ${ui.down?'<div class="note warn" role="alert">The server cannot be reached right now. Nothing was lost. <button type="button" class="btn sm" data-act="reload-new">Try again</button></div>':''}
+      <label class="f">Email<input type="email" id="l-email" autocomplete="email" value="${esc(ui.loginEmail||'')}"></label>
+      <label class="f">Sign-up link<input type="text" id="l-link" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(ui.loginLink||'')}"></label>
+      <p class="small">Ensemble members received a sign-up link per current production, use it here!<br><span class="muted">Not a LikeThat Ensemble member? Sorry, only ensemble members are allowed.</span></p>
+      <div class="err" id="loginErr" role="alert">${esc(ui.loginMsg)}</div>
+      <button class="btn pri" type="submit" ${ui.loginBusy?'disabled':''}>${ui.loginBusy?'Logging in…':'Log in'}</button>
+      ${strict?'':'<p class="small muted">This copy of the planner is not connected to the live site, so the link is not checked here. <button type="button" class="btn sm" data-act="go-signup">Sign up</button></p>'}
+    </form>
+  </section>
+  <section class="home-about" aria-labelledby="aboutT">
+    <div><h2 id="aboutT">What this app does</h2><p>The Rehearsal Planner builds and shares the rehearsal schedule of a musical production. It knows which people each song and scene needs and when each of them cannot come, and it suggests a schedule from that. Everybody in the production sees the same schedule.</p></div>
+    ${HOME_ROLES.map(r=>`<article class="home-role"><div><h3>${r.t}</h3><ul>${r.l.map(x=>`<li>${x}</li>`).join('')}</ul></div><figure><img src="img/${r.i}" width="${r.w}" height="${r.h}" loading="lazy" alt="${esc(r.a)}"><figcaption class="small muted">${r.c}</figcaption></figure></article>`).join('')}
+  </section>
+  <footer class="homefoot"><span>A product of Like That Ensemble, Cyber Department. All rights reserved.</span><span>Contact: <a href="mailto:likethat@8200.org.il">likethat@8200.org.il</a></span></footer>
+  </div>`;
+}
+const HOME_ROLES=[
+  {t:'Producers',i:'home-producer.webp',w:1740,h:1110,a:'The producer\'s calendar with rehearsals, and a table of the rehearsal plan',c:'The rehearsal plan on the producer’s calendar. The production and the names are invented.',l:[
+    'Upload the script or a list of songs and scenes. The app finds the parts and the characters.',
+    'Set the rehearsal days and the performances, and how much time each part gets.',
+    'Get a suggested schedule that takes everybody’s availability into account, change it by hand, and freeze what is final.',
+    'Publish the schedule, so that the cast and the players see it.']},
+  {t:'Cast members',i:'home-cast.webp',w:1740,h:1110,a:'The availability page of a cast member, with the dates they cannot come marked on a calendar',c:'A cast member’s availability.',l:[
+    'Sign up with your characters and roles in the production.',
+    'Mark the dates and hours you cannot come. The planner works around them.',
+    'See the published rehearsals, and which of them need you.',
+    'Get your own rehearsals in your phone’s calendar.']},
+  {t:'Players',i:'home-player.webp',w:1740,h:1110,a:'The published calendar with orchestra rehearsals and unified rehearsals',c:'The published schedule, with orchestra and unified rehearsals.',l:[
+    'Sign up with your instrument.',
+    'See the orchestra’s own rehearsals, and the unified ones with the cast.',
+    'See which songs are played in each rehearsal.',
+    'Mark when you cannot come, and get your rehearsals in your phone’s calendar.']}];
+/* logging in on the live site: the server checks the email and the link; an email it does not know yet goes on to the sign-up form */
+async function submitLogin(){
+  const em=($('#l-email').value||'').trim().toLowerCase(),lk=($('#l-link').value||'').trim();ui.loginEmail=em;ui.loginLink=lk;
+  const say=t=>{ui.loginMsg=t;ui.loginBusy=false;render()};
+  if(!em)return say('Enter your email.');
+  if(!lk)return say('Paste the sign-up link of your production. If you do not have it, ask your producer.');
+  ui.loginBusy=true;ui.loginMsg='';render();
+  const r=await account('login',{email:em,link:lk});
+  if(r.status!==200)return say(loginErr(r.body.error));
+  ui.loginBusy=false;
+  if(r.body.signup){resetForm();ui.form.email=em;ui.signupFor=r.body.name||'';ui.view='signup';ui.editPerson=null;render();return}
+  entered(r.body.me);
+}
+/* a new login starts from a clean page, so nothing of an earlier login stays in it */
+function entered(id){setMe(id);try{localStorage.setItem('rp-email',ui.loginEmail||'')}catch(e){}if(location.hash)history.replaceState(null,'',location.pathname);location.reload()}
+/* the server ended the login (a month after the last performance, or it was closed in another tab) */
+let endedOnce=false;
+function loginEnded(){if(endedOnce)return;endedOnce=true;setMe('');try{sessionStorage.setItem('rp-say','You were logged out. Log in again to continue.')}catch(e){}location.reload()}
 function viewSignup(){
   const f=ui.form,p=ui.editPerson?S.people[ui.editPerson]:null;
   const prodName=S.prods[ui.prod]?S.prods[ui.prod].name:'';
   const self=!p||p.id===ui.me;
   const showPos=!!p&&!!prodName;
   return `<form class="card" id="signupForm" novalidate style="max-width:560px">
-    ${!p?bigMark():''}<div><h2>${!p?'Sign up':(p.id===ui.me?'My role':'Edit details')}</h2>${!p?'<p class="muted small">Producers create productions. Everyone else joins a production after signing up.</p>':''}</div>
+    ${!p?bigMark():''}<div><h2>${!p?'Sign up':(p.id===ui.me?'My role':'Edit details')}</h2>${!p?(ui.cloud?`<p class="muted small">Your first time here${ui.signupFor?` · <b dir="auto">${esc(ui.signupFor)}</b>`:''}. Fill in your details once; next you choose your position in the production.</p>`:'<p class="muted small">Producers create productions. Everyone else joins a production after signing up.</p>'):''}</div>
     <label class="f">Full name<input type="text" id="f-name" dir="auto" autocomplete="name" value="${esc(f.name)}"></label>
     <label class="f">Phone number<input type="tel" id="f-phone" autocomplete="tel" value="${esc(f.phone)}"></label>
     <label class="f">Email<input type="email" id="f-email" autocomplete="email" value="${esc(f.email)}"></label>
@@ -2338,6 +2431,10 @@ function submitSignup(){
   const dup=Object.values(S.people).find(p=>(p.email||'').toLowerCase()===email.toLowerCase()&&p.id!==ui.editPerson);
   if(dup)errs.push('This email is already signed up. Use Log in.');
   if(errs.length){const fe=$('#formErr');fe.textContent=errs.join(' ');fe.classList.add('flash');try{fe.scrollIntoView({block:'center',behavior:'smooth'})}catch(x){}return}
+  if(!editing&&ui.cloud){ /* on the live site the server makes the new person, and only with a sign-up link */
+    const fe=$('#formErr'),b=$('#signupForm button[type=submit]');b.disabled=true;ui.loginEmail=email.toLowerCase();
+    account('signup',{link:ui.loginLink,name,phone,email,producer}).then(r=>{if(r.status===200)return entered(r.body.me);b.disabled=false;fe.textContent=loginErr(r.body.error);fe.classList.add('flash')});
+    return}
   const id=ui.editPerson||uid('p');
   const rec=old?clone(old):{id,limits:[],roles:{}};
   Object.assign(rec,{id,name,phone,email,ts:Date.now()});
@@ -2345,7 +2442,7 @@ function submitSignup(){
   if(!rec.roles){rec.roles={};if(rec.positions&&ui.prod)rec.roles[ui.prod]=rec.positions;delete rec.positions}
   if(inProd){rec.roles[ui.prod]=pos;rec.assist=rec.assist||{};if(pos.some(isAssistPos))rec.assist[ui.prod]=assist;else delete rec.assist[ui.prod]}
   savePerson(rec).then(ok=>{
-    if(!ok){const fe=$('#formErr');if(fe){fe.textContent='Could not save the change. Check the connection and press Save again.';fe.classList.add('flash');try{fe.scrollIntoView({block:'center'})}catch(x){}}return}
+    if(!ok){const fe=$('#formErr');if(fe){fe.textContent=/dup_email/.test(ui.status)?'Another person is already signed up with this email.':/only_producer|permission/.test(ui.status)?'You are not allowed to make this change. Only a producer of this production can.':'Could not save the change. Check the connection and press Save again.';fe.classList.add('flash');try{fe.scrollIntoView({block:'center'})}catch(x){}}return}
     if(inProd)applyCos(id,pos,cosSecs);
     resetForm();
     if(editing){
@@ -2390,7 +2487,7 @@ function viewPick(){
 }
 function viewJoin(){
   const x=S.prods[ui.prod];
-  {const m=me();if(m&&canCreateProd(m)&&!ui.form.pos.length&&!posOf(m).length)ui.form.pos=['Producer']}
+  {const m=me();if(m&&canCreateProd(m)&&canGrant()&&!ui.form.pos.length&&!posOf(m).length)ui.form.pos=['Producer']}
   return `<div class="card" style="max-width:560px"><div><h2>Join <span dir="auto">${esc(x?x.name:'')}</span></h2><p class="muted small">Choose your position in this production. A producer can change it later.</p></div>
     ${posBoxHTML()}
     <div class="err" id="formErr" role="alert">${esc(ui.joinMsg)}</div>
@@ -2421,6 +2518,21 @@ function viewPeople(){
 /* the Admin tab: everything that was recorded, newest first */
 const AUD_GROUPS=[['all','Everything',null],['gen','Generated plans',['gen','gen-orch']],['frz','Freezes',['freeze','unfreeze']],['hand','By hand',['add','edit','del']],['pub','Publishes',['pub']],['rst','Restores',['restore']]];
 const AUD_NAMES={gen:'Generated',['gen-orch']:'Generated (orchestra)',freeze:'Froze',unfreeze:'Unfroze',add:'Added',edit:'Changed',del:'Deleted',pub:'Published',restore:'Restored'};
+/* the sign-up links of this production: a new one leaves the others on, and a link stops working only when it is turned off here */
+function loadLinks(path,body){
+  const prod=ui.prod;ui.lnkFor=prod;
+  return account('links/'+prod+(path||''),body).then(r=>{if(ui.prod!==prod)return;if(r.status===200){ui.links=r.body.links;ui.lnkMsg=''}else ui.lnkMsg='Could not reach the server. Try again.';refresh()});
+}
+function linksCard(){
+  if(!ui.cloud)return '<div class="card"><h2>Sign-up links</h2><p class="muted small">Sign-up links are made on the live site. This copy is not connected to it.</p></div>';
+  if(ui.lnkFor!==ui.prod){ui.links=null;ui.lnkMsg='';loadLinks()}
+  const L=ui.links,day=t=>new Date(t).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}),pn=S.prods[ui.prod]?S.prods[ui.prod].name:'';
+  return `<div class="card" id="linksCard"><div><h2>Sign-up links</h2><p class="muted small">Whoever has a link that is on can log in or sign up to <b dir="auto">${esc(pn)}</b> with their email. A new link does not replace the earlier ones. Turning a link off stops new logins with it; people who are already logged in stay in.</p></div>
+    <form id="linkForm" class="row" novalidate style="align-items:end"><label class="f" style="flex:1;min-width:200px;max-width:360px">Who is it for? (optional)<input type="text" id="lnk-note" dir="auto" maxlength="80" placeholder="e.g. Cast, Orchestra"></label><button class="btn pri" type="submit">Create a link</button></form>
+    <div class="err" role="alert">${esc(ui.lnkMsg||'')}</div>
+    ${!L?(ui.lnkMsg?'<button type="button" class="btn sm" data-act="lnk-retry">Try again</button>':'<p class="muted small">Loading…</p>'):!L.length?'<p class="muted small">No links yet. Until you create one, nobody who is logged out can enter this production.</p>':`<div class="tblwrap"><table class="tbl"><thead><tr><th>Link</th><th>For</th><th>Created</th><th>Logins with it</th><th></th></tr></thead><tbody>${L.map(x=>`<tr class="${x.off?'lnk-off':''}"><td><input type="text" readonly value="${esc(joinUrl(x.token))}" aria-label="Sign-up link" style="min-width:220px"></td><td dir="auto">${esc(x.note||'—')}</td><td class="nowrap">${day(x.created)}</td><td>${x.uses}</td><td class="nowrap">${x.off?`Turned off ${day(x.off)}`:ui.confirm==='lnk'+x.token?`<button type="button" class="btn sm danger" data-act="lnk-off" data-id="${esc(x.token)}">Yes, turn it off for good</button> <button type="button" class="btn sm" data-act="lnk-keep">Keep it</button>`:`<button type="button" class="btn sm" data-act="lnk-copy" data-id="${esc(x.token)}">${ui.lnkCopied===x.token?'Copied':'Copy'}</button> <button type="button" class="btn sm danger" data-act="lnk-ask" data-id="${esc(x.token)}">Turn off</button>`}</td></tr>`).join('')}</tbody></table></div>`}
+  </div>`;
+}
 function tabAdmin(){
   if(!isAdmin())return '<div class="card"><p class="muted">This page is not available to you.</p></div>';
   const all=(S.plan.audit||[]).slice().sort((a,b)=>b.at-a.at),g=AUD_GROUPS.find(x=>x[0]===(ui.audG||'all'))||AUD_GROUPS[0];
@@ -2428,7 +2540,7 @@ function tabAdmin(){
   const rows=all.filter(a=>(!g[2]||g[2].includes(a.act))&&(!ui.audP||a.by===ui.audP));
   const n=ui.audN||100,shown=rows.slice(0,n);
   const when=t=>{try{return new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})}catch(x){return ''}};
-  return `<div class="card" style="gap:12px"><h2 style="margin:0">Admin</h2>
+  return linksCard()+`<div class="card" style="gap:12px"><h2 style="margin:0">Admin</h2>
     <p class="small muted">A record of who generated a plan, froze or unfroze, published, and added, changed or deleted an event by hand, and when. It starts with Build 134: nothing before that was recorded. The last ${AUD_MAX} entries are kept. Only you see this tab, but the record is stored in the plan.</p>
     <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">${AUD_GROUPS.map(x=>`<button type="button" class="chip btnchip" data-act="aud-g" data-g="${x[0]}" aria-pressed="${g[0]===x[0]}">${x[1]}</button>`).join('')}
       <label class="small muted" style="display:flex;gap:6px;align-items:center">Who <select id="aud-p"><option value="">Everybody</option>${people.map(([id,nm])=>`<option value="${esc(id)}" ${ui.audP===id?'selected':''}>${esc(nm||'—')}</option>`).join('')}</select></label>
@@ -5706,9 +5818,15 @@ document.addEventListener('click',e=>{
     case 'tab':goPage(d.t);break;
     case 'rename-prod':if(canRenameProd(d.id)){ui.renameProd=d.id;ui.prodMsg='';render();const i=$('#prodRen');if(i){i.focus();i.select()}}break;
     case 'rename-cancel':ui.renameProd='';ui.prodMsg='';render();break;
+    case 'lnk-retry':loadLinks();break;
+    case 'lnk-ask':ui.confirm='lnk'+d.id;render();break;
+    case 'lnk-keep':ui.confirm=null;render();break;
+    case 'lnk-off':ui.confirm=null;if(isAdmin())loadLinks('/off',{token:d.id});break;
+    case 'lnk-copy':{const u=joinUrl(d.id),inp=[...document.querySelectorAll('#linksCard input[readonly]')].find(x=>x.value===u),done=()=>{ui.lnkCopied=d.id;render()};
+      const hand=()=>{if(inp){inp.focus();inp.select()}};if(navigator.clipboard)navigator.clipboard.writeText(u).then(done,hand);else hand();break}
     case 'go-login':ui.view='avail';ui.loginMsg='';resetForm();render();break;
     case 'go-signup':ui.view='signup';ui.editPerson=null;resetForm();render();break;
-    case 'logout':ui.me='';setMe('');ui.prod='';ui.lastProd=getProd();watchPlan();ui.view='avail';ui.editPerson=null;ui.availPerson='';ui.welcome=null;ui.loginMsg='';render();break;
+    case 'logout':if(ui.cloud){const out=()=>account('logout',{}).then(r=>{if(r.status!==200){ui.status='Could not log out: the server cannot be reached.';setSync();return}setMe('');setProd('');location.reload()});if(pendingSave)setTimeout(out,1200);else out();break}ui.me='';setMe('');ui.prod='';ui.lastProd=getProd();watchPlan();ui.view='avail';ui.editPerson=null;ui.availPerson='';ui.welcome=null;ui.loginMsg='';render();break;
     case 'switch-prod':ui.lastProd=ui.prod||ui.lastProd;ui.prod='';watchPlan();ui.editPerson=null;ui.review=null;ui.prodMsg='';render();break;
     case 'my-details':goPage('role');break;
     case 'open-prod':{resetForm();ui.joinMsg='';openProd(d.id);break}
@@ -6202,10 +6320,12 @@ document.addEventListener('submit',e=>{
   if(e.target.id==='oForm'){orchSubmit();return}
   if(e.target.id==='signupForm')return submitSignup();
   if(e.target.id==='loginForm'){
+    if(ui.cloud){submitLogin();return}
     const em=($('#l-email').value||'').trim().toLowerCase();ui.loginEmail=em;
     const p=Object.values(S.people).find(x=>(x.email||'').toLowerCase()===em);
     if(!em||!p){ui.loginMsg=!em?'Enter your email.':'No one is signed up with this email. Check the spelling, or sign up.';render();return}
     ui.me=p.id;setMe(p.id);ui.availPerson='';ui.lastProd=getProd();ui.prod='';watchPlan();ui.view='avail';ui.loginMsg='';ui.loginEmail='';render();return}
+  if(e.target.id==='linkForm'){if(isAdmin())loadLinks('',{note:($('#lnk-note').value||'').trim()});return}
   if(e.target.id==='renameForm'){
     const id=e.target.dataset.id,v=($('#prodRen').value||'').trim().replace(/\s+/g,' ');
     if(!S.prods[id]||!canRenameProd(id))return;
