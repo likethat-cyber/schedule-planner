@@ -490,7 +490,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-27 · 157. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-27 · 158. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1994,7 +1994,7 @@ const minsTxt=m=>m<60?m+' min':r2(m/60)+' h';
 const partNm=id=>{const s=scenes().find(x=>x.id===id);return s?(s.title||sceneLabel(s)):''};
 const togChip=ev=>{const n=togetherIds(ev).length;return n?` <span class="chip acc grpchip" title="One long rehearsal of ${n} parts together. Everybody in them is called for all of it.">Group · ${n} parts</span>`:''};
 const togLine=ev=>{const ids=togetherIds(ev);if(!ids.length)return '';
-  return `<div class="evnote grpnote" dir="auto"><b>Group rehearsal:</b> ${ids.map(i=>'<b>'+esc(partNm(i))+'</b>').join(' + ')}, together in one ${ev.time?minsTxt(evLen(ev))+' ':''}rehearsal${ev.time?' ('+esc(evRange(ev))+')':''}, not one after the other. Everybody in these parts is called for all of it.</div>`};
+  return `<div class="evnote grpnote" dir="auto"><b>Group rehearsal:</b> ${ids.map(i=>'<b>'+esc(partNm(i))+'</b>').join(' + ')}</div>`};
 /* the time a part spends in rehearsals it shares with other parts, and with which: {part: {u, n, w}} (u in rehearsals) */
 function sharedTime(){const m={};S.plan.events.forEach(e=>{const ids=togetherIds(e);ids.forEach(id=>{const o=m[id]=m[id]||{u:0,n:0,w:new Set()};o.u+=workLen(e)/rehLen();o.n++;ids.forEach(x=>{if(x!==id)o.w.add(x)})})});return m}
 /* how much a part should have on the calendar: its own allocation, or, in a group, the time of the group, because its parts are always rehearsed together. lo is enough, more than hi is extra (a group whose time was not chosen may be anything from its longest part to the sum). */
@@ -3924,7 +3924,7 @@ function evDescr(e){
   const L=[pn];
   if(r.people.length)L.push('Required: '+r.people.map(x=>`${x.p.name} (${x.role})`).join(', '));
   if(r.roles.length)L.push('Not signed up yet: '+r.roles.join(', '));
-  if(togetherIds(e).length)L.push('Group rehearsal: '+togetherIds(e).map(partNm).join(' + ')+', together for the whole time');
+  if(togetherIds(e).length)L.push('Group rehearsal: '+togetherIds(e).map(partNm).join(' + '));
   if(e.note)L.push('Notes: '+e.note);
   return L.filter(Boolean).join('\n');
 }
@@ -5928,7 +5928,7 @@ function tabCalendar(){
     const byName=new Map(e.who.map(id=>[pname(id),id])),nm=n=>{const id=byName.get(n)||byName.get(n.replace(/ \(assistant\)$/,''));return mg&&id?whoHTML(n,off.has(id)):esc(n)};
     const parts=q&&q.parts&&q.parts.length?q.parts.map(x=>`<div class="small" dir="auto"><b>${esc(x.t)}</b>${x.inst.length?` · Instructor: ${x.inst.map(nm).join(', ')}`:''}${x.roles.map(r=>`<div style="margin-left:12px"><span class="${r.sup?'muted':''}">${esc(r.r)}${r.sup?' <i>(supporting)</i>':''}</span>${r.p.length?': '+r.p.map(nm).join(', '):' <span class="muted">· not assigned</span>'}</div>`).join('')}</div>`).join(''):'';
     const names=[...new Set(e.who)].map(pname).filter(Boolean).sort((a,b)=>a.localeCompare(b));
-    return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?`<div class="small"><b>★ ${viewAsP()?esc(viewAsP().name)+' is':'You are'} required</b></div>`:''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span>${e.addr?` <span dir="auto" class="muted">(${esc(e.addr)})</span>`:''}${e.locDef?` <span class="chip" title="${esc('This is the '+e.locDef)}">default</span>`:''}</div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${pubTog(e).length?`<div class="small" dir="auto"><b>Group rehearsal:</b> ${pubTog(e).map(esc).join(' + ')}, together for the whole time, not one after the other.</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${nm(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${names.map(nm).join(', ')}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
+    return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?`<div class="small"><b>★ ${viewAsP()?esc(viewAsP().name)+' is':'You are'} required</b></div>`:''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span>${e.addr?` <span dir="auto" class="muted">(${esc(e.addr)})</span>`:''}${e.locDef?` <span class="chip" title="${esc('This is the '+e.locDef)}">default</span>`:''}</div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${pubTog(e).length?`<div class="small" dir="auto"><b>Group rehearsal:</b> ${pubTog(e).map(esc).join(' + ')}</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${nm(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${names.map(nm).join(', ')}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
   const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${pubGroupDay(byDate[d]).map(e=>{const open=!!(ui.pubOpen&&ui.pubOpen[e.id]);return `<div class="small" style="padding:3px 0;${e.who.includes(calMe())?'font-weight:600':''}"><button type="button" class="linkish" data-act="o-pub-open" data-id="${esc(e.id)}" aria-expanded="${open}" style="all:unset;cursor:pointer;display:block;width:100%" title="${open?'Hide the details':'Show who is required, the notes and more'}"><span aria-hidden="true">${open?'▾':'▸'}</span> <span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${e.ranges&&e.ranges.length?esc(e.ranges.map(r=>fmtT(r[0])+'–'+fmtT(r[1])).join(', ')):'All day'} · <span dir="auto">${esc(pubTitle(e))}</span>${e.who.includes(calMe())?' · <b>★ you are needed</b>':''}</button>${open?detail({...e.parts[0],who:e.who}):''}</div>`}).join('')}</div>`).join('');
   const lay=(k,t)=>`<label class="pick"><input type="checkbox" data-o="layer" data-k="${k}" ${L[k]?'checked':''}><span>${t}</span></label>`;
   return `<div class="card"><div class="row between"><div><h2>Calendar</h2><p class="muted small">The latest published schedule of the production. Choose which schedules to show.</p></div>

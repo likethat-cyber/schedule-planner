@@ -67,7 +67,7 @@ function buildFeed(prodId, events, now) {
     if (e.loc) L.push('LOCATION:' + icsEsc(e.loc + (e.addr ? ', ' + e.addr : '')));
     /* several parts in one event are rehearsed together, not one after the other: the calendar says so */
     const parts = e.kind !== 'orch' && e.type === 'rehearsal' && e.req && Array.isArray(e.req.parts) ? e.req.parts.map(x => x.t).filter(Boolean) : [];
-    const descr = [parts.length > 1 ? 'Group rehearsal: ' + parts.join(' + ') + ', together for the whole time' : '', e.note || ''].filter(Boolean).join('\n');
+    const descr = [parts.length > 1 ? 'Group rehearsal: ' + parts.join(' + ') : '', e.note || ''].filter(Boolean).join('\n');
     if (descr) L.push('DESCRIPTION:' + icsEsc(descr));
     L.push('END:VEVENT');
   });
