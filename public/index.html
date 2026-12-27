@@ -490,7 +490,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-26 · 154. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-27 · 155. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2690,6 +2690,47 @@ function parseAbsences(sheets){
   });
   return {rows:out,cast:[...cast]};
 }
+/* ---------- a file of limitations ----------
+   One row for each limitation of a person: a name (שם), its kind (סוג אי זמינות: נקודתי once, שבועי every week, דו-שבועי every other week), its dates, the fixed weekday (יום קבוע בשבוע) and the hours (שעות).
+   Hours: גורף or nothing = the whole day; בוקר = until 14:00; ערב = from 17:00; "עד 20:00" and "מ-21:20" as written. A weekly limitation without dates runs from the first rehearsal until the day before the first performance, because everybody comes to the shows. */
+const AV_DAY=[[/ראשון|sunday/i,0],[/שני(?!ם)|monday/i,1],[/שלישי|tuesday/i,2],[/רביעי|wednesday/i,3],[/חמישי|thursday/i,4],[/שישי|friday/i,5],[/שבת|saturday/i,6]];
+const AV_MORNING='14:00',AV_EVENING='17:00';
+const firstShow=()=>[...Object.keys(S.plan.days||{}).filter(d=>S.plan.days[d]==='perf'),...S.plan.events.filter(e=>e.type==='show').map(e=>e.date)].sort()[0]||'';
+/* returns null when the file is not of this kind */
+function parseLimits(sheets){
+  let sh=null,hr=-1,C={};
+  for(const x of sheets){for(let i=0;i<Math.min(x.rows.length,30)&&hr<0;i++){const r=x.rows[i]||[],f=re=>r.findIndex(c=>re.test(absKey(c))),l=re=>{let k=-1;r.forEach((c,j)=>{if(re.test(absKey(c)))k=j});return k};
+    const n=f(/^(שם|שם מלא|name)$/),k=f(/^(סוג אי זמינות|סוג|kind|type)$/),a=l(/^(תאריך התחלה|start date)$/),d=f(/^(תאריך|date)$/),w=f(/^(יום קבוע בשבוע|weekday)$/);
+    if(n>=0&&k>=0&&(a>=0||d>=0)&&w>=0){sh=x;hr=i;C={n,k,a,d,b:l(/^(תאריך סיום|end date)$/),w,h:f(/^(שעות|hours)$/),t:f(/^(תיאור מילולי|תיאור|description)$/),o:f(/^(הערות|notes?)$/)}}}if(sh)break}
+  if(!sh)return null;
+  const at=(r,c)=>c<0?'':String(r[c]||'').trim(),rows=sh.rows.slice(hr+1).filter(r=>r&&at(r,C.n)),pad=t=>{const m=/(\d{1,2})(?::(\d\d))?/.exec(t);return m&&+m[1]<24?m[1].padStart(2,'0')+':'+(m[2]||'00'):''};
+  const show=firstShow(),end=show?addDays(show,-1):'',start=(S.plan.frame&&S.plan.frame.first)||rows.map(r=>absDate(at(r,C.a))||absDate(at(r,C.d))).filter(Boolean).sort()[0]||iso(new Date());
+  return {limits:true,show,cast:[],rows:rows.map((r,i)=>{
+    const kd=at(r,C.k),name=at(r,C.n),h=at(r,C.h),desc=at(r,C.t),two=/דו.?שבועי|every other|biweekly/i.test(kd),wk=two||/שבועי|weekly/i.test(kd);
+    const a=absDate(at(r,C.a))||absDate(at(r,C.d)),b=absDate(at(r,C.b)),days=wk?AV_DAY.filter(x=>x[0].test(at(r,C.w))).map(x=>x[1]):[];
+    /* what is in brackets explains the dates; the rest of the description is the title */
+    const ttl=desc.replace(/\([^)]*\)/g,' ').replace(/^[-–—\s]+$/,'').trim(),notes=[/\(/.test(desc)?desc:'',at(r,C.o)].filter(Boolean);
+    const e={id:i,kind:wk?'weekly':'once',date:a||(wk?start:''),endDate:!wk&&b&&b!==a?b:'',days,every:two?2:1,until:wk?(b&&a?b:end):'',raw:[kd,desc.replace(/^-$/,''),h].filter(Boolean).join(' · '),name,key:absKey(name),title:ttl,allDay:true,start:'',end:'',note:notes.join('\n'),ask:'',on:true};
+    const span=(x,y)=>{e.allDay=false;e.start=x;e.end=y},t=h.replace(/\s+/g,' '),two_=/(\d{1,2}(?::\d\d)?)\s*[-–—]\s*(\d{1,2}(?::\d\d)?)/.exec(t);
+    if(!t||/^(גורף|-|כל היום|all day)$/i.test(t));
+    else if(/^(בוקר|morning)$/i.test(t))span('00:00',AV_MORNING);
+    else if(/^(ערב|evening)$/i.test(t))span(AV_EVENING,'23:59');
+    else if(/^(עד|until)/i.test(t)&&pad(t))span('00:00',pad(t));
+    else if(two_&&pad(two_[1])<pad(two_[2]))span(pad(two_[1]),pad(two_[2]));
+    else if(/^(מ|החל|from)/i.test(t)&&pad(t))span(pad(t),'23:59');
+    else{e.on=false;e.ask='The hours were not understood. Tick it to mark the whole day.'}
+    if(wk&&!days.length){e.no='No weekday in the file: add it by hand'}
+    else if(two&&!a)e.no='Every other week, with no start date: add it by hand when you know it';
+    else if(!e.date)e.no='No date in the file';
+    else if((e.endDate&&e.endDate<e.date)||(e.until&&e.until<e.date))e.no='The end is before the start';
+    return e}).filter(e=>e.key)};
+}
+/* the dates of an entry, in words */
+function absWhen(e){
+  const s=d=>fmtDate(d,{day:'numeric',month:'short',year:'numeric'});
+  if(e.kind==='weekly')return (e.every===2?'Every other ':'Every ')+e.days.map(i=>DOW[i]).join(', ')+(e.no?'':', '+s(e.date)+(e.until?' to '+s(e.until):', no end'));
+  return !e.date?'—':e.endDate?s(e.date)+' to '+s(e.endDate):fmtDate(e.date,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+}
 /* the member a name of the file means: the same name, or the only member (or person of the file's cast) who has all its words. Anything else is left for the admin to choose. */
 function absMatch(key,cast){
   const ms=members().map(p=>({id:p.id,k:absKey(p.name)})),words=k=>k.split(' '),has=(k,q)=>words(q).every(w=>words(k).includes(w));
@@ -2699,42 +2740,49 @@ function absMatch(key,cast){
   const one=by(key);if(one)return one;
   const c=cast.filter(k=>has(k,key));return c.length===1?by(c[0]):'';
 }
-const absState=(e,p)=>{if(!p)return 'who';const ls=limitsOn(p,e.date);return ls.some(l=>l.allDay||(!e.allDay&&toMin(l.start)<=toMin(e.start)&&toMin(l.end)>=toMin(e.end)))?'have':'new'};
+const absCovers=(l,e)=>l.allDay||(!e.allDay&&toMin(l.start)<=toMin(e.start)&&toMin(l.end)>=toMin(e.end));
+function absState(e,p){
+  if(e.no)return 'no';if(!p)return 'who';
+  if(e.kind==='weekly')return (p.limits||[]).some(l=>l.kind==='weekly'&&!(l.skip||[]).length&&(l.every||1)===e.every&&(e.every===1||l.date===e.date)&&e.days.every(d=>(l.days||[]).includes(d))&&l.date<=e.date&&(!l.until||(e.until&&l.until>=e.until))&&absCovers(l,e))?'have':'new';
+  /* a period is there when every one of its days is */
+  for(let d=e.date,n=0;d<=(e.endDate||e.date)&&n<400;d=addDays(d,1),n++)if(!limitsOn(p,d).some(l=>absCovers(l,e)))return 'new';
+  return 'have';
+}
 function absCard(){
-  const a=ui.abs,when=d=>fmtDate(d,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
-  const top=`<div class="card" id="absCard"><div><h2>Import absences</h2><p class="muted small">Upload a schedule file (.xlsx or .csv) with the columns תאריך and העדרויות. You see everything first; nothing is saved until you press Save. The file itself is not kept.</p></div>
+  const a=ui.abs;
+  const top=`<div class="card" id="absCard"><div><h2>Import absences</h2><p class="muted small">Upload a schedule file with the columns תאריך and העדרויות, or a file of limitations with the columns שם, סוג אי זמינות, dates, יום קבוע בשבוע and שעות (.xlsx or .csv). You see everything first; nothing is saved until you press Save. The file itself is not kept.</p></div>
     <div class="row"><label class="btn ${a?'':'pri'}">${a?'Choose another file':'Choose a file'}<input type="file" id="absFile" accept=".xlsx,.csv" class="vh" style="position:absolute;width:1px;height:1px;opacity:0"></label>${ui.absUndo&&ui.absUndo.prod===ui.prod?`<button type="button" class="btn" data-act="abs-undo">Undo the last import (${ui.absUndo.n})</button>`:''}</div>
     ${ui.absMsg?`<div class="note" role="status">${esc(ui.absMsg)}</div>`:''}`;
   if(!a||a.prod!==ui.prod)return top+'</div>';
   const ms=members().sort((x,y)=>x.name.localeCompare(y.name)),names=[...new Map(a.rows.map(e=>[e.key,e.name])).entries()];
   const st=a.rows.map(e=>absState(e,S.people[a.who[e.key]])),n=a.rows.filter((e,i)=>e.on&&st[i]==='new').length,open=names.filter(([k])=>!a.who[k]).length;
-  return top+`<h3>Who is who</h3>${open?`<div class="note warn">${open===1?'1 name was':open+' names were'} not matched to one member. Choose the member, or leave it empty to skip.</div>`:'<p class="small muted">Every name was matched to a member. Check them before saving.</p>'}
+  return top+`${a.limits?`<div class="note">A file of limitations. בוקר is until ${AV_MORNING} and ערב is from ${AV_EVENING}. ${a.show?`Weekly limitations without dates end on ${esc(fmtDate(addDays(a.show,-1),{day:'numeric',month:'short',year:'numeric'}))}, the day before the first performance.`:'<b>This production has no performances in its calendar yet, so weekly limitations without dates have no end.</b> Set the performances first, or import the schedule with its rehearsal days, and then choose this file again.'}</div>`:''}<h3>Who is who</h3>${open?`<div class="note warn">${open===1?'1 name was':open+' names were'} not matched to one member. Choose the member, or leave it empty to skip.</div>`:'<p class="small muted">Every name was matched to a member. Check them before saving.</p>'}
     <div class="formgrid">${names.map(([k,nm])=>`<label class="f"><span dir="auto">${esc(nm)}</span><select data-absname="${esc(k)}" dir="auto"><option value="">Skip this name</option>${ms.map(p=>`<option value="${esc(p.id)}" ${a.who[k]===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`).join('')}</div>
     <h3>The absences</h3><div class="tblwrap scroll" style="max-height:480px"><table class="tbl"><thead><tr><th>Add</th><th>Date</th><th>Member</th><th>Unavailable</th><th>In the file</th><th></th></tr></thead><tbody>${a.rows.map((e,i)=>{const p=S.people[a.who[e.key]];
-      return `<tr><td><input type="checkbox" data-absrow="${e.id}" aria-label="Add this absence" ${e.on&&st[i]==='new'?'checked':''} ${st[i]==='new'?'':'disabled'}></td><td class="nowrap">${esc(when(e.date))}</td><td dir="auto">${p?esc(p.name):'<span class="muted">—</span>'}</td><td class="nowrap">${e.allDay?'All day':e.start+'–'+e.end}</td><td dir="auto">${esc(e.raw)}</td><td class="small">${st[i]==='have'?'Already there':st[i]==='who'?'<b>No member chosen</b>':esc(e.ask||e.note)}</td></tr>`}).join('')}</tbody></table></div>
+      return `<tr><td><input type="checkbox" data-absrow="${e.id}" aria-label="Add this absence" ${e.on&&st[i]==='new'?'checked':''} ${st[i]==='new'?'':'disabled'}></td><td class="${a.limits?'':'nowrap'}">${esc(absWhen(e))}</td><td dir="auto">${p?esc(p.name):'<span class="muted">—</span>'}</td><td class="nowrap">${e.allDay?'All day':e.start+'–'+e.end}</td><td dir="auto">${esc(e.raw)}</td><td class="small">${st[i]==='have'?'Already there':st[i]==='who'?'<b>No member chosen</b>':st[i]==='no'?`<b>${esc(e.no)}</b>`:esc(e.ask||[e.title,e.note].filter(Boolean).join(' · '))}</td></tr>`}).join('')}</tbody></table></div>
     <div class="row"><button type="button" class="btn pri" data-act="abs-save" ${n&&!ui.absBusy?'':'disabled'}>${ui.absBusy?'Saving…':`Save ${n} absence${n===1?'':'s'}`}</button><button type="button" class="btn" data-act="abs-cancel" ${ui.absBusy?'disabled':''}>Cancel</button></div></div>`;
 }
 function readAbsFile(f){
   ui.abs=null;ui.absMsg='Reading '+f.name+'…';render();
-  readPartsFile(f).then(sh=>{const r=parseAbsences(sh),who={};if(!r.rows.length)throw new Error('The absences column of this file is empty.');r.rows.forEach(e=>{if(!(e.key in who))who[e.key]=absMatch(e.key,r.cast)});ui.abs={prod:ui.prod,rows:r.rows,who};ui.absMsg=''})
+  readPartsFile(f).then(sh=>{const r=parseLimits(sh)||parseAbsences(sh),who={};if(!r.rows.length)throw new Error('The absences column of this file is empty.');r.rows.forEach(e=>{if(!(e.key in who))who[e.key]=absMatch(e.key,r.cast)});ui.abs={prod:ui.prod,rows:r.rows,who,limits:!!r.limits,show:r.show||''};ui.absMsg=''})
     .catch(e=>{ui.absMsg=e.message||'Could not read that file.'}).then(()=>render());
 }
 /* one save for each person, on top of what they have now */
 async function saveAbs(){
   const a=ui.abs;if(!a||ui.absBusy||!isAdmin()||a.prod!==ui.prod)return;
-  const imp=uid('a'),by={};let n=0;const bad=[];
+  const imp=uid('a'),by={};let n=0,dup=0;const bad=[];
   a.rows.forEach(e=>{const id=a.who[e.key],p=S.people[id];if(e.on&&absState(e,p)==='new')(by[id]=by[id]||[]).push(e)});
   ui.absBusy=true;render();
   for(const id of Object.keys(by)){
     const old=S.people[id];if(!old){bad.push(id);continue}
     const p=clone(old),prev=clone(p.limits||[]);p.limits=p.limits||[];let k=0;
-    by[id].forEach(e=>{if(absState(e,p)!=='new')return;k++;p.limits.push({id:uid('l'),title:'Absent (schedule file)',kind:'once',date:e.date,endDate:'',allDay:e.allDay,start:e.allDay?'19:00':e.start,end:e.allDay?'22:00':e.end,days:[],every:1,until:'',note:e.note,imp})});
+    by[id].forEach(e=>{if(absState(e,p)!=='new'){dup++;return}k++;p.limits.push({id:uid('l'),title:e.title||(a.limits?'Unavailable':'Absent (schedule file)'),kind:e.kind||'once',date:e.date,endDate:e.endDate||'',allDay:e.allDay,start:e.allDay?'19:00':e.start,end:e.allDay?'22:00':e.end,days:e.days||[],every:e.every||1,until:e.until||'',note:e.note,imp})});
     stampAtt(p,prev);
     if(await savePerson(p)!==false)n+=k;else{S.people[id]=old;bad.push(old.name)}
   }
   ui.absBusy=false;
   if(n)ui.absUndo={imp,n,prod:ui.prod};
-  ui.absMsg=`Saved ${n} absence${n===1?'':'s'} of ${Object.keys(by).length-bad.length} people.`+(bad.length?' Could not save: '+bad.join(', ')+'. Press Save to try them again.':'');
+  ui.absMsg=`Saved ${n} absence${n===1?'':'s'} of ${Object.keys(by).length-bad.length} people.`+(dup?` ${dup} more ${dup===1?'was':'were'} not needed: another row of the file already covers ${dup===1?'it':'them'}.`:'')+(bad.length?' Could not save: '+bad.join(', ')+'. Press Save to try them again.':'');
   if(!bad.length)ui.abs=null;
   render();
 }
