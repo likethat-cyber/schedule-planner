@@ -490,7 +490,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-27 · 155. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-27 · 156. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2027,6 +2027,8 @@ function perSceneScheduled(){
   S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full').forEach(e=>resolveIds(e).forEach(id=>{m[id]=(m[id]||0)+workLen(e)/rehLen()}));
   return m;
 }
+/* the most a part may get: twice what it was allocated (100% extra), so that nobody comes for no reason. A part of a few minutes still gets one rehearsal of the shortest length. In rehearsals. */
+const partCap=s=>{const u=unitsOf(s);return u>0?Math.max(2*u,MINLEN/rehLen()):0};
 /* the same, per kind of work: m[part][work] (work '' for an event with no kind of work) */
 function perSceneScheduledT(){
   const m={};
@@ -3176,7 +3178,7 @@ function liveSugg(){
   return {made:evs.length,conflicts,instConflicts,left,at:g.at,sig:g.sig};
 }
 function planSig(){
-  const raw=JSON.stringify(['alg82',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,...(S.plan.frame.exact?[S.plan.frame.exact]:[]),S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify(['alg83',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,...(S.plan.frame.exact?[S.plan.frame.exact]:[]),S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -3459,10 +3461,35 @@ function suggestPlanCore(opt){
   const CAPMIN=Math.max(MINLEN,Math.min(PIECE_CAP,L));
   const capOf=()=>CAPMIN/L;
   const queue=[];let needAll=0;
-  order.forEach(x=>{needAll+=x.need;(x.s.isGroup?[{t:'',u:x.need}]:(x.byT||workSplit(x.s,x.need))).forEach(w=>{let rem=w.u;const cs=[];while(rem>0.001){const c=Math.min(capOf(),rem);cs.push(c);rem-=c}
+  const mnU=MINLEN/L,cutUp=u=>{let rem=u;const cs=[];while(rem>0.001){const c=Math.min(capOf(),rem);cs.push(c);rem-=c}
     /* a small remainder is not stretched to the shortest rehearsal: it takes its time from the piece before it, so the total stays what was allocated */
-    const mn=MINLEN/L,n=cs.length;if(n>1&&cs[n-1]<mn-0.001){const df=mn-cs[n-1];if(cs[n-2]-df>=mn-0.001){cs[n-2]-=df;cs[n-1]=mn}}
-    cs.forEach(c=>queue.push({s:x.s,t:w.t,c:Math.max(c,mn)}))})});
+    const n=cs.length;if(n>1&&cs[n-1]<mnU-0.001){const df=mnU-cs[n-1];if(cs[n-2]-df>=mnU-0.001){cs[n-2]-=df;cs[n-1]=mnU}}
+    return cs.map(c=>Math.max(c,mnU))};
+  /* no part gets more than partCap(): what is left of it after what is already on the calendar */
+  const roomOf=id=>{const s=sc.find(q=>q.id===id);return s?Math.max(0,partCap(s)-(done[id]||0)):0};
+  /* a group: its parts are rehearsed together, but a short part leaves the group's rehearsals when it has had its most, and the longer parts go on without it */
+  const layers=x=>{
+    const room={};x.s.ids.forEach(id=>{room[id]=roomOf(id)});
+    const out=[];let rem=x.need,ids=x.s.ids.slice();
+    while(rem>0.001){
+      ids=ids.filter(id=>room[id]>=mnU-0.001);if(!ids.length)break;
+      let w=Math.min(rem,...ids.map(id=>room[id]));
+      const tail=rem-w;if(tail>0.001&&tail<mnU-0.001&&w-(mnU-tail)>=mnU-0.001)w-=mnU-tail; /* what remains for the others is a whole rehearsal too */
+      w=Math.max(w,mnU);out.push({ids:ids.slice(),u:w});ids.forEach(id=>{room[id]-=w});rem-=w}
+    return out};
+  order.forEach(x=>{
+    let ps;
+    if(x.s.isGroup)ps=layers(x).flatMap(y=>{const all=y.ids.length===x.s.ids.length,s=all?x.s:{...x.s,ids:y.ids,sub:'|'+y.ids.join('+')};return cutUp(y.u).map(c=>({s,t:'',c}))});
+    else{
+      const by=x.byT||workSplit(x.s,x.need),room=roomOf(x.s.id);
+      ps=by.flatMap(w=>cutUp(w.u).map(c=>({s:x.s,t:w.t,c})));
+      /* kinds of work that are too short for a rehearsal of their own share one: three times ten minutes are one rehearsal of 30 minutes, not three */
+      if(ps.reduce((a,q)=>a+q.c,0)>room+0.001)ps=room<mnU-0.001?[]:cutUp(Math.min(x.need,room)).map(c=>({s:x.s,t:by.length===1?by[0].t:'',c}));
+    }
+    x.need=Math.min(x.need,ps.reduce((a,q)=>a+q.c,0));needAll+=x.need;ps.forEach(q=>queue.push(q))});
+  /* the part or group an event with these parts belongs to: s is the whole of it, q is what goes back to the queue (a group can go on with only some of its parts) */
+  const ordOf=ids=>{const x=order.find(x=>x.s.isGroup?(ids||[]).length>0&&ids.every(i=>x.s.ids.includes(i)):(ids.length===1&&x.s.id===ids[0]));if(!x)return null;
+    return {s:x.s,q:x.s.isGroup&&ids.length<x.s.ids.length?{...x.s,ids:ids.slice(),sub:'|'+ids.join('+')}:x.s}};
   const anyDbl=dates.some(dayDoubles);
   const lenOf=c=>Math.max(MINLEN,Math.round(c*L/5)*5);
   const coreN={};
@@ -3512,7 +3539,7 @@ function suggestPlanCore(opt){
   /* the best day for one piece, or for two pieces worked on together at the same time */
   const memo=new Map(),sizeMemo=new Map();
   const sizeOf=s=>{if(!sizeMemo.has(s.id))sizeMemo.set(s.id,size(s));return sizeMemo.get(s.id)};
-  const rOf=(x,d,t,len,ev)=>{const k=x.s.id+'|'+x.t+'|'+d+'|'+t+'|'+len;let r=memo.get(k);if(!r){r=sc1(ev);memo.set(k,r)}return r};
+  const rOf=(x,d,t,len,ev)=>{const k=x.s.id+(x.s.sub||'')+'|'+x.t+'|'+d+'|'+t+'|'+len;let r=memo.get(k);if(!r){r=sc1(ev);memo.set(k,r)}return r};
   function best(items){
     if(items.some(blocked))return null;
     const c=Math.max(items[0].c,MINLEN/L),len=lenOf(c);let bst=null;
@@ -3602,9 +3629,9 @@ function suggestPlanCore(opt){
         }
         if(!off)break;
         const key=a=>(a||[]).slice().sort().join();
-        const os=order.find(x=>x.s.isGroup?key(x.s.ids)===key(off.ids):(off.ids.length===1&&x.s.id===off.ids[0]));
+        const os=ordOf(off.ids);
         S.plan.events=S.plan.events.filter(x=>x!==off);g.splice(g.indexOf(off),1);made--;
-        if(os){const c=workLen(off)/L;gotBy[os.s.id]=Math.max(0,(gotBy[os.s.id]||0)-c);queue.push({s:os.s,t:off.work||'',c:Math.max(c,MINLEN/L)})}
+        if(os){const c=workLen(off)/L;gotBy[os.s.id]=Math.max(0,(gotBy[os.s.id]||0)-c);queue.push({s:os.q,t:off.work||'',c:Math.max(c,MINLEN/L)})}
         if(g.length===1){delete g[0].dbl;delete g[0].dblAuto}
       }
     });
@@ -3716,9 +3743,10 @@ function suggestPlanCore(opt){
     if(gap>=5&&grow.length){
       let rest=gap;
       /* first the parts that still need rehearsal time (what was added by hand already counts), then what is left to all of them */
-      const dfcM=m=>Math.max(0,...resolveIds(m).map(id=>{const s=sc.find(x=>x.id===id);if(!s)return 0;
+      const capLeft=m=>Math.max(0,Math.min(...resolveIds(m).map(id=>{const s=sc.find(x=>x.id===id);return s?(partCap(s)-(sched[id]||0))*L-(extra[id]||0):0})));
+      const dfcM=m=>Math.min(capLeft(m),Math.max(0,...resolveIds(m).map(id=>{const s=sc.find(x=>x.id===id);if(!s)return 0;
         if(m.work){const w=workSplit(s,unitsOf(s)).find(q=>q.t===m.work);return (w?w.u:0)*L-((schedT[id]||{})[m.work]||0)*L-(extra[id+'|'+m.work]||0)} /* a kind of work grows only to what was allocated to that kind */
-        return (unitsOf(s)-(sched[id]||0))*L-(extra[id]||0)}));
+        return (unitsOf(s)-(sched[id]||0))*L-(extra[id]||0)})));
       const dfc=e=>Math.max(0,...(e.dbl?evs.filter(x=>x.dbl===e.dbl):[e]).map(dfcM));
       for(;rest>=5;){let bu=null,bd=4;grow.forEach(g=>{if(workLen(g)+add.get(g)+5>Math.max(CAPMIN,workLen(g)))return;const dd=dfc(g)-add.get(g);if(dd>bd){bd=dd;bu=g}});if(!bu)break;add.set(bu,add.get(bu)+5);rest-=5}
       /* what is left of the evening stays free: a part is never stretched beyond the time it was allocated */
@@ -3756,7 +3784,8 @@ function suggestPlanCore(opt){
    S.plan.events.forEach(e=>{
      if(e.type!=='rehearsal'||!e.sug||e.frz||!e.time||e.auto||e.mode==='full'||!dates.includes(e.date)||!instBad(e))return;
      e.__drop=1;resolveIds(e).forEach(id=>{gotBy[id]=Math.max(0,(gotBy[id]||0)-workLen(e)/L)});
-     if(e.mode==='pick'&&(e.ids||[]).length===1){const sc0=sc.find(x=>x.id===e.ids[0]);if(sc0)back.push({s:sc0,t:e.work||'',c:Math.max(MINLEN,workLen(e))/L})}
+     if(e.mode==='pick'&&(e.ids||[]).length>1){const o=ordOf(e.ids);if(o){gotBy[o.s.id]=Math.max(0,(gotBy[o.s.id]||0)-workLen(e)/L);back.push({s:o.q,t:e.work||'',c:Math.max(MINLEN,workLen(e))/L})}}
+     else if(e.mode==='pick'&&(e.ids||[]).length===1){const sc0=sc.find(x=>x.id===e.ids[0]);if(sc0)back.push({s:sc0,t:e.work||'',c:Math.max(MINLEN,workLen(e))/L})}
    });
    if(back.length){
      S.plan.events=S.plan.events.filter(e=>!e.__drop);
@@ -3781,6 +3810,18 @@ function suggestPlanCore(opt){
     e.__drop=1;resolveIds(e).forEach(id=>{gotBy[id]=Math.max(0,(gotBy[id]||0)-(b-a)/L)});
   });
   S.plan.events=S.plan.events.filter(e=>!e.__drop);
+  /* the last check of the limit: a part that still has more than partCap() leaves the planner's own rehearsals until it is inside it. What was added by hand or frozen is never touched */
+  sc.forEach(s=>{
+    if(!(unitsOf(s)>0))return;
+    const cap=Math.round(partCap(s)*L);let got=Math.round((perSceneScheduled()[s.id]||0)*L);
+    const mine=S.plan.events.filter(e=>e.type==='rehearsal'&&e.sug&&!e.frz&&!e.hand&&!e.auto&&e.mode==='pick'&&!frozenDate(e.date)&&(e.ids||[]).includes(s.id)).sort((a,b)=>b.ids.length-a.ids.length||evLen(a)-evLen(b));
+    for(const e of mine){const ov=got-cap;if(ov<=1)break;const l=evLen(e);
+      if(e.ids.length===1&&l-ov>=MINLEN){e.len=l-ov;got=cap;break}
+      if(got-l<Math.min(MINLEN,unitsOf(s)*L)-1)continue; /* it never loses everything */
+      if(e.ids.length>1)e.ids=e.ids.filter(i=>i!==s.id);else e.__drop=1;
+      got-=l}
+  });
+  if(S.plan.events.some(e=>e.__drop)){S.plan.events=S.plan.events.filter(e=>!e.__drop);const dl={};S.plan.events.forEach(e=>{if(e.dbl)dl[e.dbl]=(dl[e.dbl]||0)+1});S.plan.events.forEach(e=>{if(e.dbl&&dl[e.dbl]<2){delete e.dbl;delete e.dblAuto}})}
   assignAssistants(rnd);
   applyLocations(); /* the last step: the locations of the days go in, the default ones marked */
   order.forEach(x=>{const got=gotBy[x.s.id]||0;if(x.need-got>=(MINLEN-0.01)/L)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
@@ -4592,7 +4633,7 @@ function groupsCard(){
   if(!canGroupAny()){
     const g0=groups();if(!g0.length||!canManage())return '';
     const nm=id=>{const s=scenes().find(x=>x.id===id);return s?(s.title||sceneLabel(s)):''};
-    return `<div class="card" id="groupsCard"><div><h2>Groups of parts</h2><p class="muted small">Parts in a group are rehearsed together and planned as one part. The producers manage the groups.</p></div><div class="grpgrid">${g0.map(g=>`<div class="groupbox grpbox" style="gap:6px"><b dir="auto">${esc(groupName(g))}</b><div class="chips">${g.ids.map(id=>`<span class="chip acc" dir="auto">${esc(nm(id))}</span>`).join('')}</div><span class="small muted">${r2(groupUnits(g))} rehearsals (${hrs(groupUnits(g))}) for the whole group</span></div>`).join('')}</div></div>`;
+    return `<div class="card" id="groupsCard"><div><h2>Groups of parts</h2><p class="muted small">Parts in a group are rehearsed together and planned as one part. A short part leaves the group’s rehearsals once it has had twice its own time. The producers manage the groups.</p></div><div class="grpgrid">${g0.map(g=>`<div class="groupbox grpbox" style="gap:6px"><b dir="auto">${esc(groupName(g))}</b><div class="chips">${g.ids.map(id=>`<span class="chip acc" dir="auto">${esc(nm(id))}</span>`).join('')}</div><span class="small muted">${r2(groupUnits(g))} rehearsals (${hrs(groupUnits(g))}) for the whole group</span></div>`).join('')}</div></div>`;
   }
   const sc=scenes(),gs=groups(),dr=(ui.grpDraft||[]).filter(id=>sc.some(s=>s.id===id));
   const free=sc.filter(s=>!groupOfPart(s.id)&&!dr.includes(s.id)&&canGroupIds([s.id]));
@@ -4605,7 +4646,7 @@ function groupsCard(){
     const own=m==='own'?`<span class="stepper"><button type="button" data-act="grp-own-step" data-g="${g.id}" data-d="-0.25" aria-label="A quarter fewer">−</button><input type="number" min="0" max="99" step="0.25" data-act="grp-own" data-g="${g.id}" value="${sh(groupUnits(g))}" aria-label="Time of the group in ${unit}"><button type="button" data-act="grp-own-step" data-g="${g.id}" data-d="0.25" aria-label="A quarter more">+</button></span> <span class="small muted">${unit} for the whole group</span>`:'';
     if(!canGroupIds(g.ids))return `<div class="groupbox grpbox" style="gap:6px"><b dir="auto">${esc(groupName(g))}</b><div class="chips">${g.ids.map(id=>`<span class="chip acc" dir="auto">${esc(nm(id))}</span>`).join('')}</div><span class="small muted">${r2(groupUnits(g))} rehearsals for the whole group · includes parts outside your sections, so a producer manages it</span></div>`;
     return `<div class="groupbox grpbox" style="gap:8px"><div class="row" style="align-items:center;gap:8px"><input type="text" class="grpname" dir="auto" data-act="grp-name" data-g="${g.id}" value="${esc(g.name||'')}" placeholder="${esc(groupPartNames(g).join(' + ').slice(0,60))}" aria-label="Name of the group" title="Name the group. The name replaces the list of parts on its rehearsals; the parts are listed in the event notes."><button type="button" class="btn sm danger" data-act="grp-del" data-g="${g.id}">Ungroup</button></div><div class="chips">${chips}</div>${seg}${own}${m?'':`<span class="small muted">Not chosen yet: the plan uses the sum, and squeezes the group only when time is short.</span>`}</div>`}).join('');
-  return `<div class="card" id="groupsCard"><div><h2>Groups of parts</h2><p class="muted small">Parts in a group are rehearsed together and planned as one part.${isProducer()?'':' You can group parts of your own sections.'}</p></div>
+  return `<div class="card" id="groupsCard"><div><h2>Groups of parts</h2><p class="muted small">Parts in a group are rehearsed together and planned as one part. A short part leaves the group’s rehearsals once it has had twice its own time.${isProducer()?'':' You can group parts of your own sections.'}</p></div>
     ${gh?`<div class="grpgrid">${gh}</div>`:'<p class="small muted">No groups yet.</p>'}
     <div class="groupbox grpbox" style="gap:8px"><b class="small">New group</b>
       ${dr.length?`<div class="chips">${dr.map(id=>`<span class="chip" dir="auto">${esc(nm(id))}<button type="button" class="chipx" data-act="grp-undraft" data-id="${id}" aria-label="Remove">×</button></span>`).join('')}</div>`:''}
