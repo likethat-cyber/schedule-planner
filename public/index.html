@@ -490,7 +490,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-27 · 156. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-27 · 157. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1988,6 +1988,18 @@ const groupHours=g=>allocBy(scenes().find(s=>s.id===(g.ids||[])[0]))==='hours';
 const groupUnits=(g,squeeze)=>g.mode==='own'?(g.own===undefined||g.own===''?groupLongest(g):Math.max(0,+g.own||0)):g.mode==='longest'||(squeeze&&g.mode!=='sum')?groupLongest(g):groupSum(g);
 /* the group an event works on: all of its parts, nothing else */
 const groupOfEvent=ev=>{if(!ev||ev.mode==='full'||ev.mode==='tbd'||ev.mode==='section')return null;const ids=resolveIds(ev);if(ids.length<2)return null;return groups().find(g=>g.ids.length===ids.length&&g.ids.every(i=>ids.includes(i)))||null};
+/* several parts in one event: it is one long rehearsal of all of them at once, not one part after the other. The words for it are the same everywhere. */
+const togetherIds=ev=>ev&&ev.type==='rehearsal'&&!ev.actrun&&ev.mode==='pick'?(ids=>ids.length>1?ids:[])(resolveIds(ev)):[];
+const minsTxt=m=>m<60?m+' min':r2(m/60)+' h';
+const partNm=id=>{const s=scenes().find(x=>x.id===id);return s?(s.title||sceneLabel(s)):''};
+const togChip=ev=>{const n=togetherIds(ev).length;return n?` <span class="chip acc grpchip" title="One long rehearsal of ${n} parts together. Everybody in them is called for all of it.">Group · ${n} parts</span>`:''};
+const togLine=ev=>{const ids=togetherIds(ev);if(!ids.length)return '';
+  return `<div class="evnote grpnote" dir="auto"><b>Group rehearsal:</b> ${ids.map(i=>'<b>'+esc(partNm(i))+'</b>').join(' + ')}, together in one ${ev.time?minsTxt(evLen(ev))+' ':''}rehearsal${ev.time?' ('+esc(evRange(ev))+')':''}, not one after the other. Everybody in these parts is called for all of it.</div>`};
+/* the time a part spends in rehearsals it shares with other parts, and with which: {part: {u, n, w}} (u in rehearsals) */
+function sharedTime(){const m={};S.plan.events.forEach(e=>{const ids=togetherIds(e);ids.forEach(id=>{const o=m[id]=m[id]||{u:0,n:0,w:new Set()};o.u+=workLen(e)/rehLen();o.n++;ids.forEach(x=>{if(x!==id)o.w.add(x)})})});return m}
+/* how much a part should have on the calendar: its own allocation, or, in a group, the time of the group, because its parts are always rehearsed together. lo is enough, more than hi is extra (a group whose time was not chosen may be anything from its longest part to the sum). */
+function partGoal(s){const own=unitsOf(s),g=groupOfPart(s.id);if(!g)return {g:null,lo:own,hi:own};
+  const hi=Math.max(own,groupUnits(g));return {g,lo:g.mode?hi:Math.max(own,groupLongest(g)),hi}}
 const groupPartNames=g=>g.ids.map(i=>{const s=scenes().find(x=>x.id===i);return s?(s.title||sceneLabel(s)):''}).filter(Boolean);
 const groupName=g=>g.name||g.ids.map(i=>{const s=scenes().find(x=>x.id===i);return s?(s.title||sceneLabel(s)):''}).join(' + ');
 /* doubles: two rehearsals at the same time, in two rooms. On by default; the venue and the days can switch them off. */
@@ -2027,8 +2039,6 @@ function perSceneScheduled(){
   S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full').forEach(e=>resolveIds(e).forEach(id=>{m[id]=(m[id]||0)+workLen(e)/rehLen()}));
   return m;
 }
-/* the most a part may get: twice what it was allocated (100% extra), so that nobody comes for no reason. A part of a few minutes still gets one rehearsal of the shortest length. In rehearsals. */
-const partCap=s=>{const u=unitsOf(s);return u>0?Math.max(2*u,MINLEN/rehLen()):0};
 /* the same, per kind of work: m[part][work] (work '' for an event with no kind of work) */
 function perSceneScheduledT(){
   const m={};
@@ -3139,7 +3149,7 @@ function passedParts(){
 const passedChip=' <span class="chip passed" title="It already took place">Passed</span>';
 /* the default order of the Parts table is by size (most roles first); the script table lists the show's order by default */
 const PF_ORD=[['','Default (by size)'],['show','Order of the show'],['size','Roles'],['time','Time allocated']];
-function partStatus(s,done){const a=unitsOf(s),d=done[s.id]||0;if(d>a+0.01)return 'over';if(a>0&&d<0.01)return 'none';if(d<a-0.01)return 'part';return a>0?'done':'nil'}
+function partStatus(s,done){const {lo,hi}=partGoal(s),d=done[s.id]||0;if(d>hi+0.01)return 'over';if(lo>0&&d<0.01)return 'none';if(d<lo-0.01)return 'part';return lo>0?'done':'nil'}
 const pfSel=k=>Array.isArray(ui[k])?ui[k]:[];
 /* a Chief of Section starts on their own sections until they choose otherwise */
 const pfSecSel=()=>Array.isArray(ui.planSec)?ui.planSec:(!isProducer()&&mySections().length?['mine']:[]);
@@ -3178,7 +3188,7 @@ function liveSugg(){
   return {made:evs.length,conflicts,instConflicts,left,at:g.at,sig:g.sig};
 }
 function planSig(){
-  const raw=JSON.stringify(['alg83',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,...(S.plan.frame.exact?[S.plan.frame.exact]:[]),S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify(['alg82',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,...(S.plan.frame.exact?[S.plan.frame.exact]:[]),S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -3461,35 +3471,10 @@ function suggestPlanCore(opt){
   const CAPMIN=Math.max(MINLEN,Math.min(PIECE_CAP,L));
   const capOf=()=>CAPMIN/L;
   const queue=[];let needAll=0;
-  const mnU=MINLEN/L,cutUp=u=>{let rem=u;const cs=[];while(rem>0.001){const c=Math.min(capOf(),rem);cs.push(c);rem-=c}
+  order.forEach(x=>{needAll+=x.need;(x.s.isGroup?[{t:'',u:x.need}]:(x.byT||workSplit(x.s,x.need))).forEach(w=>{let rem=w.u;const cs=[];while(rem>0.001){const c=Math.min(capOf(),rem);cs.push(c);rem-=c}
     /* a small remainder is not stretched to the shortest rehearsal: it takes its time from the piece before it, so the total stays what was allocated */
-    const n=cs.length;if(n>1&&cs[n-1]<mnU-0.001){const df=mnU-cs[n-1];if(cs[n-2]-df>=mnU-0.001){cs[n-2]-=df;cs[n-1]=mnU}}
-    return cs.map(c=>Math.max(c,mnU))};
-  /* no part gets more than partCap(): what is left of it after what is already on the calendar */
-  const roomOf=id=>{const s=sc.find(q=>q.id===id);return s?Math.max(0,partCap(s)-(done[id]||0)):0};
-  /* a group: its parts are rehearsed together, but a short part leaves the group's rehearsals when it has had its most, and the longer parts go on without it */
-  const layers=x=>{
-    const room={};x.s.ids.forEach(id=>{room[id]=roomOf(id)});
-    const out=[];let rem=x.need,ids=x.s.ids.slice();
-    while(rem>0.001){
-      ids=ids.filter(id=>room[id]>=mnU-0.001);if(!ids.length)break;
-      let w=Math.min(rem,...ids.map(id=>room[id]));
-      const tail=rem-w;if(tail>0.001&&tail<mnU-0.001&&w-(mnU-tail)>=mnU-0.001)w-=mnU-tail; /* what remains for the others is a whole rehearsal too */
-      w=Math.max(w,mnU);out.push({ids:ids.slice(),u:w});ids.forEach(id=>{room[id]-=w});rem-=w}
-    return out};
-  order.forEach(x=>{
-    let ps;
-    if(x.s.isGroup)ps=layers(x).flatMap(y=>{const all=y.ids.length===x.s.ids.length,s=all?x.s:{...x.s,ids:y.ids,sub:'|'+y.ids.join('+')};return cutUp(y.u).map(c=>({s,t:'',c}))});
-    else{
-      const by=x.byT||workSplit(x.s,x.need),room=roomOf(x.s.id);
-      ps=by.flatMap(w=>cutUp(w.u).map(c=>({s:x.s,t:w.t,c})));
-      /* kinds of work that are too short for a rehearsal of their own share one: three times ten minutes are one rehearsal of 30 minutes, not three */
-      if(ps.reduce((a,q)=>a+q.c,0)>room+0.001)ps=room<mnU-0.001?[]:cutUp(Math.min(x.need,room)).map(c=>({s:x.s,t:by.length===1?by[0].t:'',c}));
-    }
-    x.need=Math.min(x.need,ps.reduce((a,q)=>a+q.c,0));needAll+=x.need;ps.forEach(q=>queue.push(q))});
-  /* the part or group an event with these parts belongs to: s is the whole of it, q is what goes back to the queue (a group can go on with only some of its parts) */
-  const ordOf=ids=>{const x=order.find(x=>x.s.isGroup?(ids||[]).length>0&&ids.every(i=>x.s.ids.includes(i)):(ids.length===1&&x.s.id===ids[0]));if(!x)return null;
-    return {s:x.s,q:x.s.isGroup&&ids.length<x.s.ids.length?{...x.s,ids:ids.slice(),sub:'|'+ids.join('+')}:x.s}};
+    const mn=MINLEN/L,n=cs.length;if(n>1&&cs[n-1]<mn-0.001){const df=mn-cs[n-1];if(cs[n-2]-df>=mn-0.001){cs[n-2]-=df;cs[n-1]=mn}}
+    cs.forEach(c=>queue.push({s:x.s,t:w.t,c:Math.max(c,mn)}))})});
   const anyDbl=dates.some(dayDoubles);
   const lenOf=c=>Math.max(MINLEN,Math.round(c*L/5)*5);
   const coreN={};
@@ -3539,7 +3524,7 @@ function suggestPlanCore(opt){
   /* the best day for one piece, or for two pieces worked on together at the same time */
   const memo=new Map(),sizeMemo=new Map();
   const sizeOf=s=>{if(!sizeMemo.has(s.id))sizeMemo.set(s.id,size(s));return sizeMemo.get(s.id)};
-  const rOf=(x,d,t,len,ev)=>{const k=x.s.id+(x.s.sub||'')+'|'+x.t+'|'+d+'|'+t+'|'+len;let r=memo.get(k);if(!r){r=sc1(ev);memo.set(k,r)}return r};
+  const rOf=(x,d,t,len,ev)=>{const k=x.s.id+'|'+x.t+'|'+d+'|'+t+'|'+len;let r=memo.get(k);if(!r){r=sc1(ev);memo.set(k,r)}return r};
   function best(items){
     if(items.some(blocked))return null;
     const c=Math.max(items[0].c,MINLEN/L),len=lenOf(c);let bst=null;
@@ -3629,9 +3614,9 @@ function suggestPlanCore(opt){
         }
         if(!off)break;
         const key=a=>(a||[]).slice().sort().join();
-        const os=ordOf(off.ids);
+        const os=order.find(x=>x.s.isGroup?key(x.s.ids)===key(off.ids):(off.ids.length===1&&x.s.id===off.ids[0]));
         S.plan.events=S.plan.events.filter(x=>x!==off);g.splice(g.indexOf(off),1);made--;
-        if(os){const c=workLen(off)/L;gotBy[os.s.id]=Math.max(0,(gotBy[os.s.id]||0)-c);queue.push({s:os.q,t:off.work||'',c:Math.max(c,MINLEN/L)})}
+        if(os){const c=workLen(off)/L;gotBy[os.s.id]=Math.max(0,(gotBy[os.s.id]||0)-c);queue.push({s:os.s,t:off.work||'',c:Math.max(c,MINLEN/L)})}
         if(g.length===1){delete g[0].dbl;delete g[0].dblAuto}
       }
     });
@@ -3743,10 +3728,9 @@ function suggestPlanCore(opt){
     if(gap>=5&&grow.length){
       let rest=gap;
       /* first the parts that still need rehearsal time (what was added by hand already counts), then what is left to all of them */
-      const capLeft=m=>Math.max(0,Math.min(...resolveIds(m).map(id=>{const s=sc.find(x=>x.id===id);return s?(partCap(s)-(sched[id]||0))*L-(extra[id]||0):0})));
-      const dfcM=m=>Math.min(capLeft(m),Math.max(0,...resolveIds(m).map(id=>{const s=sc.find(x=>x.id===id);if(!s)return 0;
+      const dfcM=m=>Math.max(0,...resolveIds(m).map(id=>{const s=sc.find(x=>x.id===id);if(!s)return 0;
         if(m.work){const w=workSplit(s,unitsOf(s)).find(q=>q.t===m.work);return (w?w.u:0)*L-((schedT[id]||{})[m.work]||0)*L-(extra[id+'|'+m.work]||0)} /* a kind of work grows only to what was allocated to that kind */
-        return (unitsOf(s)-(sched[id]||0))*L-(extra[id]||0)})));
+        return (unitsOf(s)-(sched[id]||0))*L-(extra[id]||0)}));
       const dfc=e=>Math.max(0,...(e.dbl?evs.filter(x=>x.dbl===e.dbl):[e]).map(dfcM));
       for(;rest>=5;){let bu=null,bd=4;grow.forEach(g=>{if(workLen(g)+add.get(g)+5>Math.max(CAPMIN,workLen(g)))return;const dd=dfc(g)-add.get(g);if(dd>bd){bd=dd;bu=g}});if(!bu)break;add.set(bu,add.get(bu)+5);rest-=5}
       /* what is left of the evening stays free: a part is never stretched beyond the time it was allocated */
@@ -3784,8 +3768,7 @@ function suggestPlanCore(opt){
    S.plan.events.forEach(e=>{
      if(e.type!=='rehearsal'||!e.sug||e.frz||!e.time||e.auto||e.mode==='full'||!dates.includes(e.date)||!instBad(e))return;
      e.__drop=1;resolveIds(e).forEach(id=>{gotBy[id]=Math.max(0,(gotBy[id]||0)-workLen(e)/L)});
-     if(e.mode==='pick'&&(e.ids||[]).length>1){const o=ordOf(e.ids);if(o){gotBy[o.s.id]=Math.max(0,(gotBy[o.s.id]||0)-workLen(e)/L);back.push({s:o.q,t:e.work||'',c:Math.max(MINLEN,workLen(e))/L})}}
-     else if(e.mode==='pick'&&(e.ids||[]).length===1){const sc0=sc.find(x=>x.id===e.ids[0]);if(sc0)back.push({s:sc0,t:e.work||'',c:Math.max(MINLEN,workLen(e))/L})}
+     if(e.mode==='pick'&&(e.ids||[]).length===1){const sc0=sc.find(x=>x.id===e.ids[0]);if(sc0)back.push({s:sc0,t:e.work||'',c:Math.max(MINLEN,workLen(e))/L})}
    });
    if(back.length){
      S.plan.events=S.plan.events.filter(e=>!e.__drop);
@@ -3810,18 +3793,6 @@ function suggestPlanCore(opt){
     e.__drop=1;resolveIds(e).forEach(id=>{gotBy[id]=Math.max(0,(gotBy[id]||0)-(b-a)/L)});
   });
   S.plan.events=S.plan.events.filter(e=>!e.__drop);
-  /* the last check of the limit: a part that still has more than partCap() leaves the planner's own rehearsals until it is inside it. What was added by hand or frozen is never touched */
-  sc.forEach(s=>{
-    if(!(unitsOf(s)>0))return;
-    const cap=Math.round(partCap(s)*L);let got=Math.round((perSceneScheduled()[s.id]||0)*L);
-    const mine=S.plan.events.filter(e=>e.type==='rehearsal'&&e.sug&&!e.frz&&!e.hand&&!e.auto&&e.mode==='pick'&&!frozenDate(e.date)&&(e.ids||[]).includes(s.id)).sort((a,b)=>b.ids.length-a.ids.length||evLen(a)-evLen(b));
-    for(const e of mine){const ov=got-cap;if(ov<=1)break;const l=evLen(e);
-      if(e.ids.length===1&&l-ov>=MINLEN){e.len=l-ov;got=cap;break}
-      if(got-l<Math.min(MINLEN,unitsOf(s)*L)-1)continue; /* it never loses everything */
-      if(e.ids.length>1)e.ids=e.ids.filter(i=>i!==s.id);else e.__drop=1;
-      got-=l}
-  });
-  if(S.plan.events.some(e=>e.__drop)){S.plan.events=S.plan.events.filter(e=>!e.__drop);const dl={};S.plan.events.forEach(e=>{if(e.dbl)dl[e.dbl]=(dl[e.dbl]||0)+1});S.plan.events.forEach(e=>{if(e.dbl&&dl[e.dbl]<2){delete e.dbl;delete e.dblAuto}})}
   assignAssistants(rnd);
   applyLocations(); /* the last step: the locations of the days go in, the default ones marked */
   order.forEach(x=>{const got=gotBy[x.s.id]||0;if(x.need-got>=(MINLEN-0.01)/L)left.push({id:x.s.id,title:x.s.title||sceneLabel(x.s),size:size(x.s),need:x.need,got})});
@@ -3953,6 +3924,7 @@ function evDescr(e){
   const L=[pn];
   if(r.people.length)L.push('Required: '+r.people.map(x=>`${x.p.name} (${x.role})`).join(', '));
   if(r.roles.length)L.push('Not signed up yet: '+r.roles.join(', '));
+  if(togetherIds(e).length)L.push('Group rehearsal: '+togetherIds(e).map(partNm).join(' + ')+', together for the whole time');
   if(e.note)L.push('Notes: '+e.note);
   return L.filter(Boolean).join('\n');
 }
@@ -4040,20 +4012,20 @@ function partsTableHTML(){
   const done=perSceneScheduled(),evOnly=pfSel('planEv').length>0,list=pfList(sc,done,'size').filter(s=>!evOnly||S.plan.events.some(x=>x.type==='rehearsal'&&x.mode!=='full'&&!x.auto&&resolveIds(x).includes(s.id)&&evStatOk(x))).map(s=>({s})); /* the Order chosen above decides; with none chosen, the biggest first */
   /* the part of the allocated time that is fixed: frozen, or put there by hand (the planner does not move it) */
   const fixed={};S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full'&&!e.auto&&!e.sug).forEach(e=>resolveIds(e).forEach(id=>{fixed[id]=(fixed[id]||0)+workLen(e)/rehLen()}));
-  let tn=0,tg=0,tf=0,tl=0;
+  let tn=0,tg=0,tf=0,tl=0;const seenG=new Set(); /* in the totals a group is counted once: its parts share the same rehearsals */
   const rows=list.map(({s})=>{
-    const need=unitsOf(s),got=done[s.id]||0,first=firstEventOf(s.id),all=S.plan.events.filter(x=>x.type==='rehearsal'&&x.mode!=='full'&&resolveIds(x).includes(s.id)&&evStatOk(x)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')));tn+=need;tg+=got;const fx=fixed[s.id]||0,left=Math.max(0,need-got);tf+=fx;tl+=left;
-    const leftR=Math.round(left*100)/100,st=need<=0.001&&got<=0.001?'ok':got<=0?'bad':leftR>0?'warn':'ok'; /* nothing needed and nothing scheduled is fine: 0 is 0 */
+    const need=unitsOf(s),goal=partGoal(s),once=!goal.g||!seenG.has(goal.g.id),got=done[s.id]||0,first=firstEventOf(s.id),all=S.plan.events.filter(x=>x.type==='rehearsal'&&x.mode!=='full'&&resolveIds(x).includes(s.id)&&evStatOk(x)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')));const fx=fixed[s.id]||0,left=Math.max(0,goal.lo-got);if(once){tn+=goal.hi;tg+=got;tf+=fx;tl+=left}if(goal.g)seenG.add(goal.g.id);
+    const leftR=Math.round(left*100)/100,st=goal.hi<=0.001&&got<=0.001?'ok':got<=0?'bad':leftR>0?'warn':'ok'; /* nothing needed and nothing scheduled is fine: 0 is 0 */
     return `<tr class="${first?'go':''}" ${first?`data-act="goto-part" data-id="${s.id}" tabindex="0" title="Open its first rehearsal on ${esc(fmtDate(first.date,{day:'numeric',month:'short'}))}"`:'title="Not on the calendar yet"'}>
-      <td dir="auto"><b>${esc(s.title||sceneLabel(s))}</b>${groupOfPart(s.id)?' <span class="chip acc" title="Rehearsed together with the rest of its group">Group</span>':''}${all.length?`<div class="rdates">${all.map(x=>`<button type="button" class="chip lnk ${eventConflicts(x).length?'bad':''}" data-act="goto-event" data-id="${x.id}" title="Open this rehearsal on the calendar${x.work?' · '+esc(WORK[x.work].name):''}">${esc(fmtDate(x.date,{day:'numeric',month:'short'}))}${x.time?' '+esc(x.time):''}</button>`).join('')}</div>`:''}</td>
+      <td dir="auto"><b>${esc(s.title||sceneLabel(s))}</b>${goal.g?` <span class="chip acc grpchip" title="Rehearsed together with the rest of its group, in the same rehearsals">Group with ${esc(goal.g.ids.filter(i=>i!==s.id).map(partNm).join(', '))}</span>`:''}${all.length?`<div class="rdates">${all.map(x=>`<button type="button" class="chip lnk ${eventConflicts(x).length?'bad':''}" data-act="goto-event" data-id="${x.id}" title="${togetherIds(x).length?'One rehearsal together with '+esc(togetherIds(x).filter(i=>i!==s.id).map(partNm).join(', '))+'. ':''}Open this rehearsal on the calendar${x.work?' · '+esc(WORK[x.work].name):''}">${esc(fmtDate(x.date,{day:'numeric',month:'short'}))}${x.time?' '+esc(x.time):''}${togetherIds(x).length?' · group, '+minsTxt(evLen(x)):''}</button>`).join('')}</div>`:''}</td>
       <td class="c" title="${esc(castTip(s))}">${castN(s)}</td>
-      <td class="c">${r2(need)}${hasAlloc(s)?'':' <span class="small muted" title="Default: no allocation yet">·</span>'}</td>
+      <td class="c">${r2(need)}${hasAlloc(s)?'':' <span class="small muted" title="Default: no allocation yet">·</span>'}${goal.g?`<div class="small muted nowrap" title="The time of the whole group: its parts are rehearsed together">group: ${r2(goal.hi)}</div>`:''}</td>
       <td class="c"><span class="chip ${st}">${r2(got)}</span></td>
       <td class="c">${fx>0?`<span class="chip" title="Frozen or by hand: the planner keeps it as it is">${r2(fx)}</span>`:'<span class="muted">–</span>'}</td>
-      <td class="c">${leftR>0?`<span class="chip ${got<=0?'bad':'warn'}" title="Still to be scheduled">${r2(left)}</span>`:need>0?'<span class="chip ok" title="Everything needed is scheduled">0</span>':'<span class="chip ok" title="Nothing is needed, nothing is left">0</span>'}${got>need+0.001?` <span class="chip bad" title="More is scheduled than needed">+${r2(got-need)}</span>`:''}</td></tr>`}).join('');
+      <td class="c">${leftR>0?`<span class="chip ${got<=0?'bad':'warn'}" title="Still to be scheduled">${r2(left)}</span>`:need>0||goal.g?'<span class="chip ok" title="Everything needed is scheduled">0</span>':'<span class="chip ok" title="Nothing is needed, nothing is left">0</span>'}${got>goal.hi+0.001?` <span class="chip bad" title="More is scheduled than needed">+${r2(got-goal.hi)}</span>`:''}</td></tr>`}).join('');
   return `<div class="groupbox" style="gap:8px"><div><b>Parts, ${esc(({show:'in the order of the show',time:'most time allocated first'})[ui.planOrd]||'biggest first')}</b> <span class="small muted">· click a date to open that rehearsal on the calendar</span></div>${pfBar(evStatBar())}
     <div class="tblwrap scroll" style="max-height:420px"><table class="tbl parts-sched"><thead><tr><th>Part</th><th title="The number of roles listed for the part">Roles</th><th title="Rehearsals the part needs. A dot marks the default, used until someone allocates rehearsals to the part.">Rehearsals needed</th><th title="Rehearsals of this part that are on the calendar">Allocated</th><th title="How much of the allocated time is frozen or put there by hand (in rehearsals): the planner keeps it as it is">Frozen / by hand</th><th title="How much of the rehearsals needed is still to be scheduled">Left to schedule</th></tr></thead><tbody>${rows}</tbody>
-    <tfoot><tr><td><b>Total</b></td><td></td><td class="c"><b>${r2(tn)}</b></td><td class="c"><b>${r2(tg)}</b></td><td class="c"><b>${r2(tf)}</b></td><td class="c"><b>${r2(tl)}</b></td></tr></tfoot></table></div></div>`;
+    <tfoot><tr><td><b>Total</b>${seenG.size?' <span class="small muted">(a group is counted once)</span>':''}</td><td></td><td class="c"><b>${r2(tn)}</b></td><td class="c"><b>${r2(tg)}</b></td><td class="c"><b>${r2(tf)}</b></td><td class="c"><b>${r2(tl)}</b></td></tr></tfoot></table></div></div>`;
 }
 /* the rehearsals one by one: the day, what is worked on at which time, who is needed and who cannot come */
 function rehDays(){
@@ -4063,7 +4035,7 @@ function rehDays(){
 }
 function rehLineHTML(e){
   const ins=eventInstructors(e).map(x=>x.p.name),cf=eventConflicts(e);
-  return `<button type="button" class="rp ${cf.length?'bad':''}" data-act="goto-event" data-id="${e.id}" title="Open this rehearsal on the calendar"><b dir="auto">${esc(contentBase(e))}</b>${e.work&&e.mode!=='full'?` <span class="chip">${esc(WORK[e.work].name)}</span>`:''}${ins.length?` <span class="small muted" dir="auto">· ${esc(ins.join(', '))}</span>`:''}${cf.length?` <span class="small" style="color:var(--bad)">· ✕${cf.length}</span>`:''}${!e.auto&&!e.sug&&e.type==='rehearsal'?' <span class="chip" title="Added or edited by hand. The plan is built around it.">By hand</span>':''}</button>`;
+  return `<button type="button" class="rp ${cf.length?'bad':''}" data-act="goto-event" data-id="${e.id}" title="Open this rehearsal on the calendar"><b dir="auto">${esc(contentBase(e))}</b>${togChip(e)}${e.work&&e.mode!=='full'?` <span class="chip">${esc(WORK[e.work].name)}</span>`:''}${ins.length?` <span class="small muted" dir="auto">· ${esc(ins.join(', '))}</span>`:''}${cf.length?` <span class="small" style="color:var(--bad)">· ✕${cf.length}</span>`:''}${!e.auto&&!e.sug&&e.type==='rehearsal'?' <span class="chip" title="Added or edited by hand. The plan is built around it.">By hand</span>':''}</button>`;
 }
 function rehTableHTML(){
   const all=rehDays(),dayPassed=D=>D.evs.every(evPassed),w=all.some(dayPassed)?(ui.rehWhen||''):'';
@@ -4105,7 +4077,7 @@ function planCard(){
     ${prod?`<div class="sumbar"><div class="stat"><small>Rehearsals needed</small><strong>${r2(need)}</strong><span class="small muted">${r2(m.alloc)} allocated${noDef?` + ${r2(m.def)} default for ${noDef} parts`:''}</span></div>
       <div class="stat ${need>days.length*(rehLen()-brkMin())/rehLen()?'bad':''}"><small>Rehearsal days</small><strong>${days.length}</strong><span class="small muted">${rehLen()} min each</span></div>
       <div class="stat"><small>Parts</small><strong>${sc.length}</strong></div>
-      ${(()=>{const dn=perSceneScheduled(),open=sc.filter(s=>['none','part'].includes(partStatus(s,dn))),left=open.reduce((a,s)=>a+Math.max(0,unitsOf(s)-(dn[s.id]||0)),0);return `<button type="button" class="stat btnlike ${open.length?'warn':''}" data-act="goto-open" title="Open the parts that still need rehearsals placed by hand, the biggest first"><small>Left to allocate manually</small><strong>${r2(left)} <span style="font-size:13px;font-weight:400">${r2(left)===1?'rehearsal':'rehearsals'}</span></strong><span class="small muted">${hrs(left)} · ${open.length} ${open.length===1?'part':'parts'} · open the list</span></button>`})()}</div>
+      ${(()=>{const dn=perSceneScheduled(),open=sc.filter(s=>['none','part'].includes(partStatus(s,dn))),seenG=new Set(),left=open.reduce((a,s)=>{const q=partGoal(s);if(q.g){if(seenG.has(q.g.id))return a;seenG.add(q.g.id)}return a+Math.max(0,q.lo-(dn[s.id]||0))},0);return `<button type="button" class="stat btnlike ${open.length?'warn':''}" data-act="goto-open" title="Open the parts that still need rehearsals placed by hand, the biggest first"><small>Left to allocate manually</small><strong>${r2(left)} <span style="font-size:13px;font-weight:400">${r2(left)===1?'rehearsal':'rehearsals'}</span></strong><span class="small muted">${hrs(left)} · ${open.length} ${open.length===1?'part':'parts'} · open the list</span></button>`})()}</div>
     ${need>days.length*(rehLen()-brkMin())/rehLen()&&days.length?`<div class="note warn">There are more rehearsals than days. The biggest parts are placed first and the rest are listed as left out.</div>`:''}
     ${attBannerHTML()}
     ${stale?`<div class="note warn">Availability, roles, allocations or rehearsals added by hand changed since the last suggestion. Click Suggest a plan to update it.</div>`:''}
@@ -4279,7 +4251,7 @@ function evRowHTML(e,prod,sub){
   const ins0=e.mode!=='full'||e.mgr?(()=>{const n=eventInstructors(e).map(x=>whoHTML(x.p.name,cant(x.p.id)));return n.length?' · Instructor: '+n.join(', '):e.mgr?' · Instructor: '+esc(e.mgr):''})():'';
   const ins=ins0+adn;
   const byPart=e.actrun||(e.type==='rehearsal'&&e.mode!=='full');
-  const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}`:`<b>${EVT[e.type].name}</b>`;
+  const head=sub||byPart?`<b dir="auto">${esc(contentLabel(e))}</b>${e.dbl?' <span class="chip acc" title="Worked on at the same time as another part, in another room">Double</span>':''}${togChip(e)}`:`<b>${EVT[e.type].name}</b>`;
   const ms0=missOf(e),hz=evHeat(e),chips=`${me_?' <span class="chip acc">★ You are required</span>':''}${cf.length?` <span class="chip heat h${hz}" title="${esc(cf.map(x=>x.name).join(', '))}">✕ ${partCount(e).out?partCount(e).out+' of '+partCount(e).all+' participants unavailable':(cf.some(x=>x.id===e.ad)&&!eventInstructors(e).some(x=>cf.some(c=>c.id===x.p.id))?'assistant director unavailable':'instructor unavailable')}</span>`:''}${evBadges(e)}${prod&&!e.auto?pubChip(e.id):''}${(!sub||sub==='seq'||sub==='lane')&&e.time?` <span class="chip">${esc(evRange(e))}</span>`:''}`;
   const sec=`${sub||byPart?`<div class="small muted" dir="auto">${[byPart&&!sub?(e.actrun?'Run':'Rehearsal'):'',e.loc?locShow(e):'',ins.replace(/^ · /,'')].filter(Boolean).join(' · ')}</div>`:`<div class="small muted" dir="auto">${esc(contentLabel(e))}${e.loc?' · '+locShow(e):''}${ins}</div>`}`;
   const btns=can?(()=>{
@@ -4291,7 +4263,7 @@ function evRowHTML(e,prod,sub){
   return `<div class="${sub?'evsub':'evrow'} ev2 ${cf.length?'bad h'+hz:''} ${fo?'focus':''}" data-ev="${e.id}"><div class="evtop"><div class="evhead">${head}${chips}</div>${btns}</div><div style="min-width:0">
       ${sec.replace(/^(<div[^>]*>)([\s\S]*)<\/div>$/,(m,o,c)=>o+c+(c.trim()?' · ':'')+gc+'</div>')}
       ${cf.length?missLine(e,new Map(requiredOf(e).people.map(x=>[x.p.id,x.role]))):''}
-      ${(()=>{const go=groupOfEvent(e);return go&&go.name?`<div class="evnote" dir="auto"><b>Parts:</b> ${esc(groupPartNames(go).join(', '))}</div>`:''})()}
+      ${togLine(e)}
       ${e.note&&e.note.trim()?`<div class="evnote" dir="auto">${esc(e.note)}</div>`:''}
       ${requiredHTML(e,fo)}</div></div>`;
 }
@@ -4633,7 +4605,7 @@ function groupsCard(){
   if(!canGroupAny()){
     const g0=groups();if(!g0.length||!canManage())return '';
     const nm=id=>{const s=scenes().find(x=>x.id===id);return s?(s.title||sceneLabel(s)):''};
-    return `<div class="card" id="groupsCard"><div><h2>Groups of parts</h2><p class="muted small">Parts in a group are rehearsed together and planned as one part. A short part leaves the group’s rehearsals once it has had twice its own time. The producers manage the groups.</p></div><div class="grpgrid">${g0.map(g=>`<div class="groupbox grpbox" style="gap:6px"><b dir="auto">${esc(groupName(g))}</b><div class="chips">${g.ids.map(id=>`<span class="chip acc" dir="auto">${esc(nm(id))}</span>`).join('')}</div><span class="small muted">${r2(groupUnits(g))} rehearsals (${hrs(groupUnits(g))}) for the whole group</span></div>`).join('')}</div></div>`;
+    return `<div class="card" id="groupsCard"><div><h2>Groups of parts</h2><p class="muted small">Parts in a group are rehearsed together and planned as one part. Each rehearsal of the group is one event with all its parts, not one part after the other, so everybody in them is called for all of it. The producers manage the groups.</p></div><div class="grpgrid">${g0.map(g=>`<div class="groupbox grpbox" style="gap:6px"><b dir="auto">${esc(groupName(g))}</b><div class="chips">${g.ids.map(id=>`<span class="chip acc" dir="auto">${esc(nm(id))}</span>`).join('')}</div><span class="small muted">${r2(groupUnits(g))} rehearsals (${hrs(groupUnits(g))}) for the whole group</span></div>`).join('')}</div></div>`;
   }
   const sc=scenes(),gs=groups(),dr=(ui.grpDraft||[]).filter(id=>sc.some(s=>s.id===id));
   const free=sc.filter(s=>!groupOfPart(s.id)&&!dr.includes(s.id)&&canGroupIds([s.id]));
@@ -4646,7 +4618,7 @@ function groupsCard(){
     const own=m==='own'?`<span class="stepper"><button type="button" data-act="grp-own-step" data-g="${g.id}" data-d="-0.25" aria-label="A quarter fewer">−</button><input type="number" min="0" max="99" step="0.25" data-act="grp-own" data-g="${g.id}" value="${sh(groupUnits(g))}" aria-label="Time of the group in ${unit}"><button type="button" data-act="grp-own-step" data-g="${g.id}" data-d="0.25" aria-label="A quarter more">+</button></span> <span class="small muted">${unit} for the whole group</span>`:'';
     if(!canGroupIds(g.ids))return `<div class="groupbox grpbox" style="gap:6px"><b dir="auto">${esc(groupName(g))}</b><div class="chips">${g.ids.map(id=>`<span class="chip acc" dir="auto">${esc(nm(id))}</span>`).join('')}</div><span class="small muted">${r2(groupUnits(g))} rehearsals for the whole group · includes parts outside your sections, so a producer manages it</span></div>`;
     return `<div class="groupbox grpbox" style="gap:8px"><div class="row" style="align-items:center;gap:8px"><input type="text" class="grpname" dir="auto" data-act="grp-name" data-g="${g.id}" value="${esc(g.name||'')}" placeholder="${esc(groupPartNames(g).join(' + ').slice(0,60))}" aria-label="Name of the group" title="Name the group. The name replaces the list of parts on its rehearsals; the parts are listed in the event notes."><button type="button" class="btn sm danger" data-act="grp-del" data-g="${g.id}">Ungroup</button></div><div class="chips">${chips}</div>${seg}${own}${m?'':`<span class="small muted">Not chosen yet: the plan uses the sum, and squeezes the group only when time is short.</span>`}</div>`}).join('');
-  return `<div class="card" id="groupsCard"><div><h2>Groups of parts</h2><p class="muted small">Parts in a group are rehearsed together and planned as one part. A short part leaves the group’s rehearsals once it has had twice its own time.${isProducer()?'':' You can group parts of your own sections.'}</p></div>
+  return `<div class="card" id="groupsCard"><div><h2>Groups of parts</h2><p class="muted small">Parts in a group are rehearsed together and planned as one part. Each rehearsal of the group is one event with all its parts, not one part after the other, so everybody in them is called for all of it.${isProducer()?'':' You can group parts of your own sections.'}</p></div>
     ${gh?`<div class="grpgrid">${gh}</div>`:'<p class="small muted">No groups yet.</p>'}
     <div class="groupbox grpbox" style="gap:8px"><b class="small">New group</b>
       ${dr.length?`<div class="chips">${dr.map(id=>`<span class="chip" dir="auto">${esc(nm(id))}<button type="button" class="chipx" data-act="grp-undraft" data-id="${id}" aria-label="Remove">×</button></span>`).join('')}</div>`:''}
@@ -4683,21 +4655,25 @@ function tabRehearse(noSum){
   const shown=pfList(sc,done);
   const mySum=mine.length&&!prodr?`<div class="note ok"><b>You are Chief of Section for:</b> <span dir="auto">${esc(mine.map(x=>x.name).join(', '))}</span>. You can change the rehearsals of the parts in ${mine.length>1?'these sections':'this section'}. Other parts are read only. Your sections have <b>${sc.filter(s=>mineIds.has(s.sec)).reduce((a,s)=>a+(+S.plan.alloc[s.id]||0),0)}</b> rehearsals allocated.</div>`
     :(!prodr?`<div class="note warn">You are not assigned to a section yet, so you can only look. Ask a producer to choose you as Chief of Section.</div>`:'');
+  const shr=sharedTime();
   const rows=shown.map((s,ix)=>{
     const nxt=shown[ix+1],gA=groupOfPart(s.id),adj=nxt&&sc.indexOf(nxt)===sc.indexOf(s)+1&&!(gA&&gA===groupOfPart(nxt.id))&&canGroupIds([...new Set([s.id,nxt.id,...(gA?gA.ids:[]),...((groupOfPart(nxt.id)||{ids:[]}).ids)])]);
     const def=!hasAlloc(s),a=unitsOf(s),d=done[s.id]||0,can=canAlloc(s),dis=can?'':'disabled',hr=allocBy(s)==='hours',u1=hr?' h':'';
-    const st=!a&&!d?'<span class="muted">·</span>':Math.abs(d-a)<0.01?'<span class="chip ok">Scheduled</span>':d<a?`<span class="chip warn">${r2(toShown(s,a-d))}${u1} to schedule</span>`:`<span class="chip bad">${r2(toShown(s,d-a))}${u1} extra scheduled</span>`;
+    const goal=partGoal(s),og=goal.g?' for the group':'',sh=shr[s.id];
+    const st=!goal.hi&&!d?'<span class="muted">·</span>':d<goal.lo-0.01?`<span class="chip warn">${r2(toShown(s,goal.lo-d))}${u1} to schedule${og}</span>`:d<=goal.hi+0.01?`<span class="chip ok">Scheduled${goal.g?' with its group':''}</span>`:`<span class="chip bad">${r2(toShown(s,d-goal.hi))}${u1} extra scheduled</span>`;
+    const grpT=goal.g?`<div class="small grpline" dir="auto"><span class="chip acc grpchip" title="Rehearsed together with the rest of its group, in the same rehearsals">Group</span> with ${esc(goal.g.ids.filter(i=>i!==s.id).map(partNm).join(', '))}</div>`:'';
+    const shT=sh?`<div class="small muted" style="white-space:normal;min-width:130px" dir="auto">${sh.u>=d-0.01?'':r2(toShown(s,sh.u))+u1+' of it '}in ${sh.n===1?'one rehearsal':sh.n+' rehearsals'} shared with ${esc([...sh.w].map(partNm).join(', '))}</div>`:'';
     const secN=(sectionById(s.sec)||{}).name;
     const names=(s.parts||[]).map(n=>esc(n)+(s.marks&&s.marks[n]==='voice'?' <span class="muted">(voice)</span>':'')).join(', ');
     return `<tr class="${can?'':'ro'} ${rowFlags(s)}${adj?' has-plus':''}"><td><span class="kind ${s.kind}">${esc(kindLabel(s))}</span>${adj?`<span class="grp-zone" data-keep><button type="button" class="grp-plus" data-act="grp-join" data-a="${s.id}" data-b="${nxt.id}" title="Group this part with the next one" aria-label="Group ${esc(s.title||sceneLabel(s))} with ${esc(nxt.title||sceneLabel(nxt))}">+</button></span>`:''}</td>
-    <td dir="auto" style="min-width:170px">${s.num?`<span class="partnum" title="Number of the part in the script">${esc(s.num)}</span> `:''}<b>${esc(s.title||sceneLabel(s))}</b>${s.titleHe?`<div class="small" dir="auto">${esc(s.titleHe)}</div>`:''}</td>
+    <td dir="auto" style="min-width:170px">${s.num?`<span class="partnum" title="Number of the part in the script">${esc(s.num)}</span> `:''}<b>${esc(s.title||sceneLabel(s))}</b>${s.titleHe?`<div class="small" dir="auto">${esc(s.titleHe)}</div>`:''}${grpT}</td>
     <td class="small nowrap" dir="auto">${esc(s.act||'')||'<span class="muted">—</span>'}</td>
     <td class="small" dir="auto" style="min-width:110px">${secN?esc(secN):'<span class="muted">—</span>'}</td>
     <td class="c" title="${esc(castTip(s))}"><b>${castN(s)}</b></td>
     <td class="small" dir="auto" style="min-width:230px">${charsCellHTML(s,names)}</td>
     <td class="small" dir="auto">${staffNames(s)}</td>
-    <td class="alloccell" style="min-width:${allocTypes(s)?250:190}px">${allocCellHTML(s,can,def,a,hr,dis,u1)}</td>
-    <td class="nowrap" style="font-variant-numeric:tabular-nums">${r2(toShown(s,d))}${u1}</td><td>${st}${passedParts().has(s.id)?passedChip:''}</td></tr>`}).join('');
+    <td class="alloccell" style="min-width:${allocTypes(s)?250:190}px">${allocCellHTML(s,can,def,a,hr,dis,u1)}${goal.g?`<div class="small muted">Group: ${r2(toShown(s,goal.hi))}${hr?' h':' rehearsals'} for all its parts together</div>`:''}</td>
+    <td class="nowrap" style="font-variant-numeric:tabular-nums">${r2(toShown(s,d))}${u1}${shT}</td><td>${st}${passedParts().has(s.id)?passedChip:''}</td></tr>`}).join('');
   const shownAlloc=shown.reduce((a,s)=>a+unitsOf(s),0);
   /* count in rehearsals or hours: a Chief of Section chooses for their section, a producer for all sections without their own choice */
   const abScope=()=>{const s0=pfSecSel(),f0=s0.length===1?s0[0]:'';if(prodr)return f0&&f0!=='none'&&f0!=='mine'?[f0]:['']; return (f0&&f0!=='none'&&f0!=='mine'?[f0]:mine.map(x=>x.id)).filter(id=>mineIds.has(id))};
@@ -5049,7 +5025,7 @@ function prodCfg(){
         if(seen.has(e.id))return;
         const g=e.dbl?evs.filter(x=>x.dbl===e.dbl):[e];g.forEach(x=>seen.add(x.id));
         const mm=new Map();g.forEach(x=>missOf(x).forEach(y=>{const o=mm.get(y.p.id);if(!o||(isLight(o.t)&&!isLight(y.t)))mm.set(y.p.id,y)}));const ml=[...mm.values()],hardN=ml.filter(x=>!isLight(x.t)).length,lightN=ml.length-hardN,names=ml.map(x=>x.p.name+(x.t==='sup'?' (supporting)':x.t==='asst'?' (assistant)':x.t==='asst2'?' (assistant of a supporting role)':'')),n=hardN,n2=lightN,pcts=g.map(evPct),pc=Math.max(0,...pcts),lvl=Math.max(0,...g.map(evHeat));
-        const lab=g.map(contentLabel).join(' ‖ ');
+        const lab=g.map(x=>(togetherIds(x).length?'Group · ':'')+contentLabel(x)).join(' ‖ ');
         out.push({id:e.id,mine:g.some(iAmRequired),title:(e.uni?'\u2295 ':'')+(e.actrun||(e.type==='rehearsal'&&e.mode!=='full')?lab:`${EVT[e.type].short} · ${lab}`),allDay:!e.time,s:e.time?toMin(e.time):0,e:e.time?toMin(e.time)+Math.max(...g.map(evLen)):0,
           n,n2,pct:ml.length?Math.round(pc*100):0,cls:'t-'+(e.uni?'uni':e.type)+(lvl?' c'+lvl:''),act:eventsMode()&&!periodsMode()&&canEditEvent(e)?'edit-event':null,
           tip:`${g.length>1?'Double · ':EVT[e.type].name+' · '}${lab}${e.loc?' · '+e.loc:''}${ml.length?` · ${Math.round(pc*100)}% missing: `+names.join(', '):''}`});
@@ -5915,13 +5891,16 @@ function pubCfg(){
   const L=pubLayers(),tagC=e=>e.kind==='uni'?'t-uni':e.kind==='orch'?'t-orch':'t-'+(EVT[e.type]?e.type:'rehearsal');
   return {
     dayClass:d=>[((L.orch&&!L.cast)?orchPer(d):S.plan.days[d])?'p-'+((L.orch&&!L.cast)?orchPer(d):S.plan.days[d]):'',pubOn(d).some(e=>e.who.includes(calMe()))?'needs-me':'',ui.psel===d?'sel':''].join(' '),
-    items:d=>{const out=pubOn(d).map(e=>{const t=e.time?toMin(e.time):0;return {id:e.id,mine:e.who.includes(calMe()),title:(e.kind==='uni'?'⊕ ':e.kind==='orch'?'Orch · ':'')+e.title,allDay:!e.time,s:t,e:e.time?t+e.len:0,n:0,cls:tagC(e),act:null,tip:`${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'} · ${e.title}${e.loc?' · '+e.loc:''}`}});
+    items:d=>{const out=pubOn(d).map(e=>{const t=e.time?toMin(e.time):0;return {id:e.id,mine:e.who.includes(calMe()),title:(e.kind==='uni'?'⊕ ':e.kind==='orch'?'Orch · ':'')+pubTitle(e),allDay:!e.time,s:t,e:e.time?t+e.len:0,n:0,cls:tagC(e),act:null,tip:`${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'} · ${e.title}${e.loc?' · '+e.loc:''}`}});
       if(L.lim){const ps=limitCount(d);if(ps.length){const mg=(canManage()||orchManage())&&!viewAsP();out.push({id:'lim'+d,bar:true,mine:false,title:mg?(heatMode()==='count'?`${ps.length} unavailable`:`${Math.round(ps.length/Math.max(1,members().length)*100)}% unavailable`):'You are unavailable',allDay:true,s:0,e:0,n:mg?(heatMode()==='count'?heatLevel(ps.length):Math.max(1,heatP(ps.length/Math.max(1,members().length)))):1,cls:'lim',act:null,tip:mg?`${Math.round(ps.length/Math.max(1,members().length)*100)}% unavailable (${ps.length} of ${members().length}): `+ps.map(p=>p.name).join(', '):'Your limitation'})}}
       return out}
   };
 }
 const tagC0=e=>e.kind==='uni'?'t-uni':e.kind==='orch'?'t-orch':'t-'+(EVT[e.type]?e.type:'rehearsal');
 /* The published list shows one line per part and kind of work on a day: pieces of the same part that touch or overlap (including halves of different doubles) read as one long rehearsal, and separate stretches of the same part share one line. */
+/* a published event of several parts: the same words as on the plan. Worked out from what was published, so nothing has to be published again. */
+const pubTog=e=>e.kind!=='orch'&&e.type==='rehearsal'&&e.req&&(e.req.parts||[]).length>1?e.req.parts.map(x=>x.t):[];
+const pubTitle=e=>(pubTog(e).length?'Group · ':'')+e.title;
 function pubGroupDay(evs){
   const gs=[];
   evs.slice().sort((a,b)=>(a.time||'').localeCompare(b.time||'')).forEach(e=>{
@@ -5949,8 +5928,8 @@ function tabCalendar(){
     const byName=new Map(e.who.map(id=>[pname(id),id])),nm=n=>{const id=byName.get(n)||byName.get(n.replace(/ \(assistant\)$/,''));return mg&&id?whoHTML(n,off.has(id)):esc(n)};
     const parts=q&&q.parts&&q.parts.length?q.parts.map(x=>`<div class="small" dir="auto"><b>${esc(x.t)}</b>${x.inst.length?` · Instructor: ${x.inst.map(nm).join(', ')}`:''}${x.roles.map(r=>`<div style="margin-left:12px"><span class="${r.sup?'muted':''}">${esc(r.r)}${r.sup?' <i>(supporting)</i>':''}</span>${r.p.length?': '+r.p.map(nm).join(', '):' <span class="muted">· not assigned</span>'}</div>`).join('')}</div>`).join(''):'';
     const names=[...new Set(e.who)].map(pname).filter(Boolean).sort((a,b)=>a.localeCompare(b));
-    return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?`<div class="small"><b>★ ${viewAsP()?esc(viewAsP().name)+' is':'You are'} required</b></div>`:''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span>${e.addr?` <span dir="auto" class="muted">(${esc(e.addr)})</span>`:''}${e.locDef?` <span class="chip" title="${esc('This is the '+e.locDef)}">default</span>`:''}</div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${nm(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${names.map(nm).join(', ')}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
-  const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${pubGroupDay(byDate[d]).map(e=>{const open=!!(ui.pubOpen&&ui.pubOpen[e.id]);return `<div class="small" style="padding:3px 0;${e.who.includes(calMe())?'font-weight:600':''}"><button type="button" class="linkish" data-act="o-pub-open" data-id="${esc(e.id)}" aria-expanded="${open}" style="all:unset;cursor:pointer;display:block;width:100%" title="${open?'Hide the details':'Show who is required, the notes and more'}"><span aria-hidden="true">${open?'▾':'▸'}</span> <span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${e.ranges&&e.ranges.length?esc(e.ranges.map(r=>fmtT(r[0])+'–'+fmtT(r[1])).join(', ')):'All day'} · <span dir="auto">${esc(e.title)}</span>${e.who.includes(calMe())?' · <b>★ you are needed</b>':''}</button>${open?detail({...e.parts[0],who:e.who}):''}</div>`}).join('')}</div>`).join('');
+    return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?`<div class="small"><b>★ ${viewAsP()?esc(viewAsP().name)+' is':'You are'} required</b></div>`:''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span>${e.addr?` <span dir="auto" class="muted">(${esc(e.addr)})</span>`:''}${e.locDef?` <span class="chip" title="${esc('This is the '+e.locDef)}">default</span>`:''}</div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${pubTog(e).length?`<div class="small" dir="auto"><b>Group rehearsal:</b> ${pubTog(e).map(esc).join(' + ')}, together for the whole time, not one after the other.</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${nm(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${names.map(nm).join(', ')}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
+  const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${pubGroupDay(byDate[d]).map(e=>{const open=!!(ui.pubOpen&&ui.pubOpen[e.id]);return `<div class="small" style="padding:3px 0;${e.who.includes(calMe())?'font-weight:600':''}"><button type="button" class="linkish" data-act="o-pub-open" data-id="${esc(e.id)}" aria-expanded="${open}" style="all:unset;cursor:pointer;display:block;width:100%" title="${open?'Hide the details':'Show who is required, the notes and more'}"><span aria-hidden="true">${open?'▾':'▸'}</span> <span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${e.ranges&&e.ranges.length?esc(e.ranges.map(r=>fmtT(r[0])+'–'+fmtT(r[1])).join(', ')):'All day'} · <span dir="auto">${esc(pubTitle(e))}</span>${e.who.includes(calMe())?' · <b>★ you are needed</b>':''}</button>${open?detail({...e.parts[0],who:e.who}):''}</div>`}).join('')}</div>`).join('');
   const lay=(k,t)=>`<label class="pick"><input type="checkbox" data-o="layer" data-k="${k}" ${L[k]?'checked':''}><span>${t}</span></label>`;
   return `<div class="card"><div class="row between"><div><h2>Calendar</h2><p class="muted small">The latest published schedule of the production. Choose which schedules to show.</p></div>
     <div class="row">${isProducer()?`<button class="btn pri" data-act="o-publish" data-sp="cast">Publish cast schedule</button>`:''}${orchProducer()?`<button class="btn pri" data-act="o-publish" data-sp="orch">Publish orchestra schedule</button>`:''}</div></div>
