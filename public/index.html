@@ -490,7 +490,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-27 · 158. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-28 · 159. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1939,7 +1939,8 @@ const rangeOf=r=>{const [a,b]=String(r).split('>');return {from:a,to:b||a}};
 const inFrozenRange=d=>(S.plan.frozenRanges||[]).some(r=>{const x=rangeOf(r);return d>=x.from&&d<=x.to});
 const frozenDate=d=>!!((S.plan.freezeTo&&d<=S.plan.freezeTo)||(S.plan.frozenDays||[]).includes(d)||inFrozenRange(d));
 /* there are no breaks or warm ups any more: a rehearsal is all work */
-const MINLEN=30; /* an event is at least this many minutes, in steps of 5 */
+const MINLEN=30; /* what the planner suggests is at least this many minutes, in steps of 5 */
+const HANDMIN=5; /* an event made or changed by hand can be as short as this */
 const mins=(v,d)=>v===undefined||v===null||v===''?d:Math.max(0,Math.min(60,Math.round((+v||0)/5)*5));
 const brkMin=()=>0,warmMin=()=>0;
 const evLen=e=>+e.len||lenAt(e.date);
@@ -2824,7 +2825,7 @@ function parseRehearsals(sheets){
     let hc=top(r,C.h);if(!mg){if(at(r,C.h))lastH=r;else if(lastH>=0)hc=lastH}
     const m=/(\d{1,2}):(\d\d)\s*[-–—]\s*(\d{1,2}):(\d\d)/.exec(at(hc,C.h)),k=date+'|'+hc;
     let g=by[k];
-    if(!g){g=by[k]={id:out.length,date,time:m?m[1].padStart(2,'0')+':'+m[2]:'',len:m?(+m[3]*60+ +m[4])-(+m[1]*60+ +m[2]):0,rows:[],loc:'',on:true};if(g.len<30||!m){g.time='';g.len=0;g.on=false}out.push(g)}
+    if(!g){g=by[k]={id:out.length,date,time:m?m[1].padStart(2,'0')+':'+m[2]:'',len:m?(+m[3]*60+ +m[4])-(+m[1]*60+ +m[2]):0,rows:[],loc:'',on:true};if(g.len<HANDMIN||!m){g.time='';g.len=0;g.on=false}out.push(g)}
     const w=at(r,C.w),sn=at(r,C.s),kd=sn?null:RH_KIND.find(x=>x[0].test(title.trim())),act=+at(r,C.a)||0,no=at(r,C.g);
     if(kd&&kd[1]==='show')perf.push(date);
     g.rows.push({t:title.replace(/\s+/g,' '),s:sn.replace(/\s+/g,' '),act,no:/^\d/.test(no)&&!/^0(\.0)?$/.test(no)?no:'',k:act+'|'+rhKey(sn)+'|'+rhKey(title),w,ws:RH_WORK.filter(x=>x[0].test(w)).map(x=>x[1]),n:at(r,C.n),c:at(r,C.c),m:at(r,C.m),kind:kd?kd[1]:''});
@@ -4329,8 +4330,8 @@ function saveReh(){
   const shift=(ne-ns)===(oe-os),k=(ne-ns)/(oe-os),r5=v=>Math.round(v/5)*5;
   /* every event keeps its place in the rehearsal: the same share of the way through it, and the same share of its length */
   const plan=evs.map(e=>{const a=toMin(e.time),b=a+evLen(e);return shift?{e,a:a+ns-os,b:b+ns-os}:{e,a:r5(ns+(a-os)*k),b:r5(ns+(b-os)*k)}});
-  const sh=plan.find(x=>x.b-x.a<MINLEN);
-  if(sh){dr.err='That is too short: one of the events would be '+(sh.b-sh.a)+' minutes, and the shortest is '+MINLEN+'. Make the rehearsal longer.';render();return}
+  const sh=plan.find(x=>x.b-x.a<HANDMIN);
+  if(sh){dr.err='That is too short: one of the events would be '+(sh.b-sh.a)+' minutes, and the shortest is '+HANDMIN+'. Make the rehearsal longer.';render();return}
   const keepLoc=!loc;let n=0;
   plan.forEach(({e,a,b})=>{
     const ch=fmtT(a)!==e.time||b-a!==evLen(e)||(!keepLoc&&loc!==(e.loc||''));
@@ -4572,7 +4573,7 @@ function evForm(){
       ${full?`<label class="f">Event type<select id="ev-type">${first.length?`<optgroup label="Usual in the ${esc(PERIODS[p].name)} period">${first.map(opt).join('')}</optgroup><optgroup label="Other types">${rest.map(opt).join('')}</optgroup>`:Object.keys(EVT).map(opt).join('')}</select></label>`:`<div class="f"><span>Event type</span><b>${EVT[dr.type].name}</b></div>`}
       <label class="f">Start time<input type="time" id="ev-time" step="300" required value="${esc(dr.time||startAt(dr.date))}"></label>
       <label class="f">End time<input type="time" id="ev-end" step="300" value="${esc(endTimeOf(dr.time||startAt(dr.date),dr.len||lenAt(dr.date)))}"></label>
-      <label class="f">Length (minutes, at least 30)<input type="number" id="ev-len" min="30" max="720" step="5" value="${dr.len||''}" placeholder="${lenAt(dr.date)}"></label>
+      <label class="f">Length (minutes)<input type="number" id="ev-len" min="5" max="720" step="5" value="${dr.len||''}" placeholder="${lenAt(dr.date)}"></label>
       <label class="f">Location (optional)<input type="text" id="ev-loc" dir="auto" list="venueList" value="${esc(dr.loc)}"></label><datalist id="venueList">${dblCfg().venues.map(v=>`<option value="${esc(v.name)}">`).join('')}</datalist>
       ${setd?'':`<label class="f">Work on (scenes and songs)<select id="ev-work"><option value="">The whole part, all kinds</option>${WORK_ORDER.map(k=>`<option value="${k}" ${dr.work===k?'selected':''}>${WORK[k].name}</option>`).join('')}</select></label>`}
       <label class="f" style="grid-column:1/-1">Notes (optional)<textarea id="ev-note" dir="auto" rows="3" maxlength="1000" placeholder="Anything people should know about this event">${esc(dr.note||'')}</textarea></label>
@@ -4986,10 +4987,12 @@ function quarterGrid(c,cfg){
 function layoutDay(its){
   const out=[],ends=[];let cluster=[],end=0;
   const flush=()=>{const n=Math.max(...cluster.map(i=>i.k))+1;cluster.forEach(i=>{i.n=n;out.push(i)});cluster=[];ends.length=0;end=0};
+  /* a very short event is drawn taller than its time, so that its name can be read: the next one goes beside it, not under it */
   for(const i of its){
+    const vis=Math.max(i.e,i.s+Math.ceil(20/HPX*60));
     if(cluster.length&&i.s>=end)flush();
     let k=ends.findIndex(e=>e<=i.s);if(k<0){k=ends.length;ends.push(0)}
-    ends[k]=i.e;i.k=k;cluster.push(i);end=Math.max(end,i.e);
+    ends[k]=vis;i.k=k;cluster.push(i);end=Math.max(end,vis);
   }
   if(cluster.length)flush();
   return out;
@@ -5251,8 +5254,8 @@ function orchPeriodsMode(){return !!ui.edit.orch&&orchProducer()&&ui.view==='pro
 function paintOrch(a,b,tool){const o=S.plan.orch;if(!o.perOwn){o.per=Object.assign({},S.plan.days);o.perOwn=true}
   const [s,e]=a<=b?[a,b]:[b,a];for(let d=s;d<=e;d=addDays(d,1)){if(tool==='erase')delete o.per[d];else o.per[d]=tool}}
 function orchDayOk(d){const m=orchPerMap(),p=m[d];return Object.keys(m).length?(p==='reg'||p==='runs'):true}
-/* events are at least 30 minutes, in steps of 5 */
-const timeErr=(t,len)=>{if(t&&toMin(t)%5)return 'An event starts on a multiple of 5 minutes.';if(!(len>=MINLEN)||len%5)return 'An event is at least '+MINLEN+' minutes long, in steps of 5 minutes.';return ''};
+/* events made by hand can be short: any length from 5 minutes, in steps of 5 */
+const timeErr=(t,len)=>{if(t&&toMin(t)%5)return 'An event starts on a multiple of 5 minutes.';if(!(len>=HANDMIN)||len%5)return 'An event is at least '+HANDMIN+' minutes long, in steps of 5 minutes.';return ''};
 /* start, end and length of an event form stay in step */
 function syncEvTimes(el){
   const pf=el.id.startsWith('o-')?'o':'ev',t=$('#'+pf+'-time'),l=$('#'+(pf==='o'?'o-elen':'ev-len')),e=$('#'+pf+'-end');if(!t||!l||!e||!t.value)return;
@@ -5725,7 +5728,7 @@ function orchEvForm(){
     <div class="formgrid"><label class="f">Date<input type="date" id="o-date" value="${esc(dr.date)}"></label>
       <label class="f">Start time<input type="time" id="o-time" step="300" required value="${esc(dr.time||orchStart())}"></label>
       <label class="f">End time<input type="time" id="o-end" step="300" value="${esc(fmtT((toMin(dr.time||orchStart())+(+dr.len||orchLen()))%1440))}"></label>
-      <label class="f">Length (minutes, at least 30)<input type="number" id="o-elen" min="30" max="720" step="5" value="${dr.len||''}" placeholder="${orchLen()}"></label>
+      <label class="f">Length (minutes)<input type="number" id="o-elen" min="5" max="720" step="5" value="${dr.len||''}" placeholder="${orchLen()}"></label>
       <label class="f">Location (optional)<input type="text" id="o-loc" dir="auto" value="${esc(dr.loc||'')}"></label>
       <label class="f" style="grid-column:1/-1">Notes (optional)<textarea id="o-note" dir="auto" rows="3" maxlength="1000" placeholder="Anything people should know about this event">${esc(dr.note||'')}</textarea></label></div>
     <p class="small muted">The usual time is ${esc(orchStart())}–${esc(fmtT((toMin(orchStart())+orchLen())%1440))}. It is only the suggested time: this rehearsal can start and end whenever it needs to.${orchProducer()&&!dr.uniEv?` <button type="button" class="btn sm" data-act="o-usual" title="New and suggested rehearsals will use this start time and length">Use this time as the usual one</button>`:''}</p>
