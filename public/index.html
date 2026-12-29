@@ -533,7 +533,7 @@ button.more{border:0;background:transparent;text-align:left;font:inherit;font-si
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-29 · 161. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-29 · 162. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -5512,6 +5512,8 @@ function suggestOrch0(opt){
   out.events.forEach(e=>{const k=instClash(evInstSets(e));if(k.length)out.flags.push(`${fmtDate(e.date,{weekday:'short',day:'numeric',month:'short'})}: ${k.map(x=>x.p.name+' needs '+x.ins.join(' and ')).join('; ')}. They share a rehearsal because ${rateLimited?'the rehearsal rate leaves too few rehearsals to keep them apart':'there are not enough free rehearsal days to keep them apart'}.`)});
   return end();
 }
+/* how long a planner may look for the best plan: the same for the cast and for the orchestra */
+const PLAN_MS=9000;
 /* tries many ways to place the songs and keeps the best one, like the cast's planner */
 async function suggestOrchBest(ms){
   const run=()=>{const plan0=S.plan,base=clone(plan0.orch.events),t0=Date.now();let best=null,n=0;
@@ -5887,7 +5889,7 @@ function orchPlannerCard(){
     <div class="groupbox" style="gap:8px"><div class="row" style="align-items:flex-end"><label class="f">Freeze a period from<input type="date" id="o-fr-from" value="${esc(ui.oFrFrom||'')}"></label><label class="f">to and including<input type="date" id="o-fr-to" value="${esc(ui.oFrTo||'')}"></label><button type="button" class="btn sm" data-act="o-freeze-range" data-keep ${ui.oFrFrom&&ui.oFrTo&&ui.oFrTo>=ui.oFrFrom?'':'disabled'}>Freeze period</button></div>
       <div class="chips">${(o.frozenRanges||[]).slice().sort().map(q=>{const x=rangeOf(q),f=z=>fmtDate(z,{day:'numeric',month:'short'});return `<span class="chip warn">❄ ${x.from===x.to?f(x.from):f(x.from)+' – '+f(x.to)} <button type="button" class="btn sm" style="padding:0 6px" data-act="o-unfreeze-range" data-r="${esc(q)}" title="Unfreeze this period">✕</button></span>`}).join('')||'<span class="small muted">No frozen periods. A single rehearsal can be frozen from its own card.</span>'}</div></div>
     <div class="row"><button class="btn pri" data-act="o-suggest" ${why||ui.orchBusy?'disabled':''}>${ui.orchBusy?'Finding the best plan…':'Suggest a plan'}</button>${ui.orchBusy?snailRun():''}${pr&&!ui.orchBusy?`<button class="btn" data-act="o-publish" data-sp="orch" title="Show the current schedule to everybody on the Calendar page">Publish schedule</button>`:''}
-      <span class="small muted" role="status">${ui.orchBusy?'Trying many ways to place the songs, about 4 seconds.':(ui.orchErr?`<span style="color:var(--bad)">${esc(ui.orchErr)}</span>`:why)}</span></div>
+      <span class="small muted" role="status">${ui.orchBusy?'Trying many ways to place the songs, up to 9 seconds.':(ui.orchErr?`<span style="color:var(--bad)">${esc(ui.orchErr)}</span>`:why)}</span></div>
     ${ui.orchNote?`<div class="note warn small" role="status">${esc(ui.orchNote)}</div>`:''}${orchHistHTML()}
     ${g?`<div class="groupbox" style="gap:8px"><div><b>Last suggestion</b> <span class="small muted">· ${esc(new Date(g.at).toLocaleString())}</span></div><div class="chips"><span class="chip ok">${sev.length} rehearsal${sev.length===1?'':'s'} suggested</span>${bad?`<span class="chip bad">${bad} with an unavailable player (red on the calendar)</span>`:''}${open?`<span class="chip warn">${open} song${open===1?'':'s'} not fully scheduled</span>`:''}</div>${(g.flags||[]).map(f=>`<div class="note warn small">${esc(f)}</div>`).join('')}</div>`:''}`:''}
     <div class="seg2" role="tablist" aria-label="Show the plan by"><button type="button" class="${foc==='reh'?'on':''}" data-act="plan-focus" data-k="reh">By rehearsal</button><button type="button" class="${foc==='part'?'on':''}" data-act="plan-focus" data-k="part">By song</button></div>
@@ -6296,7 +6298,7 @@ function tabCalendar(){
 function orchAct(a,d){
   switch(a){
     case 'o-suggest':{if(!orchManage()||ui.orchBusy)return true;ui.orchBusy=true;ui.orchErr='';ui.orchNote='';const ev0=clone(S.plan.orch.events),pl0=S.plan;render();
-      suggestOrchBest(4000).then(n=>{released.add('orch');auditLog('gen-orch','Generated an orchestra plan: '+(S.plan.orch.events||[]).filter(e=>e.sug).length+' rehearsals · '+n+' versions tried')}).catch(err=>{if(S.plan===pl0)S.plan.orch.events=ev0;ui.orchErr='Something went wrong while planning ('+(err&&err.message||err)+'). Nothing was changed.'}).then(()=>{ui.orchBusy=false;commit()});return true}
+      suggestOrchBest(PLAN_MS).then(n=>{released.add('orch');auditLog('gen-orch','Generated an orchestra plan: '+(S.plan.orch.events||[]).filter(e=>e.sug).length+' rehearsals · '+n+' versions tried')}).catch(err=>{if(S.plan===pl0)S.plan.orch.events=ev0;ui.orchErr='Something went wrong while planning ('+(err&&err.message||err)+'). Nothing was changed.'}).then(()=>{ui.orchBusy=false;commit()});return true}
     case 'o-left':ui.planFocus='part';ui.planSt=['none','part'];render();return true;
     /* groups of songs */
     case 'o-grp-join':{if(!orchManage())return true;const G=S.plan.orch.groups,ga=G.find(g=>g.ids.includes(d.a)),gb=G.find(g=>g.ids.includes(d.b)),ord=new Map(orchSongs().map((s,i)=>[s.id,i])),so=l=>[...new Set(l)].sort((x,y)=>ord.get(x)-ord.get(y));
@@ -6853,7 +6855,7 @@ document.addEventListener('click',e=>{
     case 'pub-ev':{publishEvent(d.id);break}
     case 'pub-day':{publishDay(d.sp==='orch'?'orch':'cast',d.d);break}
     case 'freeze-day':{if(!isProducer())break;const fd=S.plan.frozenDays=S.plan.frozenDays||[];const i=fd.indexOf(d.d);if(i>=0)fd.splice(i,1);else fd.push(d.d);auditLog(i>=0?'unfreeze':'freeze',(i>=0?'Unfroze the day ':'Froze the day ')+d.d,{d:d.d});commit();break}
-    case 'suggest-plan':{if(!isProducer())break;ui.sugErr='';ui.histNote='';suggestPlanBest(9000).then(g=>{if(!g){if(!ui.sugErr)ui.sugErr='The plan could not be made. Try again.';render()}}).catch(err=>{ui.sugBusy=false;ui.sugErr='Something went wrong while planning ('+(err&&err.message||err)+'). Nothing was changed; please tell the developer.';try{console.error(err)}catch(x){}render()});break}
+    case 'suggest-plan':{if(!isProducer())break;ui.sugErr='';ui.histNote='';suggestPlanBest(PLAN_MS).then(g=>{if(!g){if(!ui.sugErr)ui.sugErr='The plan could not be made. Try again.';render()}}).catch(err=>{ui.sugBusy=false;ui.sugErr='Something went wrong while planning ('+(err&&err.message||err)+'). Nothing was changed; please tell the developer.';try{console.error(err)}catch(x){}render()});break}
     case 'add-scene':{
       if(!isProducer()||!ui.edit.parts)break;
       const sc=scenes(),sel=$('#add-at'),raw=d.at!==undefined?d.at:(sel?sel.value:''),at=raw===''?sc.length-1:Math.min(+raw,sc.length-1),prev=sc[at];
