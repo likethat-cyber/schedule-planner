@@ -46,7 +46,7 @@ function published(plan) {
 
 function buildFeed(prodId, events, now) {
   const tz0 = (events.find(e => e.tz) || {}).tz || DEFAULT_TZ;
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//LUZLUZ//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hiluzon Hazman//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
     'X-WR-CALNAME:' + icsEsc(CAL_NAME), 'X-WR-TIMEZONE:' + tz0, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
   const stamp = utcStamp(now);
   events.forEach(e => {

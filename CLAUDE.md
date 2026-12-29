@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-LUZLUZ (called Rehearsal Planner until Build 149; the repo, the Worker, the browser database and the calendar UIDs keep the old name, because changing those would break them): a shared scheduling tool for a musical production (producers, directors, instructors, chiefs of section, cast, orchestra). The UI is in English, but productions, scripts and names are often Hebrew, so parsing and display must handle RTL text and both languages.
+חילוזון הזמן, "the time snail" (called Rehearsal Planner until Build 149 and LUZLUZ until Build 160; the repo, the Worker, the browser database and the calendar UIDs keep the old name, because changing those would break them): a shared scheduling tool for a musical production (producers, directors, instructors, chiefs of section, cast, orchestra). The UI is in English, but productions, scripts and names are often Hebrew, so parsing and display must handle RTL text and both languages.
 
 It is a Cloudflare Worker with static assets. There is no build step, no package.json, no dependencies to install, no linter and no tests.
 
@@ -17,6 +17,16 @@ It is a Cloudflare Worker with static assets. There is no build step, no package
 - Run locally: `npx wrangler dev`, which serves the page and the `/api` store together.
 - Deploy: `npx wrangler deploy`. Cloudflare's Git integration also runs this on every push to `main`, so pushing to `main` is deploying.
 - Without wrangler, opening `public/index.html` directly still works: the page falls back to `localStorage` ("Saved in this browser only").
+
+## Cast and orchestra go together
+
+The owner's standing rule: every improvement to the cast's experience is made for the players too, by default, unless she says otherwise or it makes no sense for them (choreo, for example). Ask her when unsure. The Orchestra tab (`tabOrch`) has the same parts in the same order as the Production Plan page: `orchPlannerCard` (figures, freezing, history, the tables by rehearsal and by song), `orchDayPanel` with `orchEvRow` beside the calendar, `orchGroupsCard`. The orchestra's groups, frozen days and history live in `plan.orch`.
+
+Never show "+5" for what does not fit: `moreHTML()` shows the first few and an arrow that opens the rest.
+
+## Look
+
+A comic book: ink outlines and a hard shadow on what can be pressed, quiet tables. Colours are tokens in `:root`, light and dark; fonts are Fredoka and Rubik, which have Hebrew. The snail is one inline SVG in the header, reused by `snailSVG()` for the crawling snail (`snailRun()`) and by `bigMark()`; `favicon.svg`, `favicon.ico` and `apple-touch-icon.png` are made from it.
 
 ## Build stamp and commits
 
@@ -69,6 +79,6 @@ Domain pipeline (roughly the order a production is set up):
 4. Timeframe: periods (`reg`, `runs`, `perf`) painted on the calendar, regular rehearsal weekdays, and the ACT 1 Run.
    The Admin tab can import a schedule file (`parseRehearsals`, `rhMatch`, `rhEvent`, `rhAdopt`; absences: `parseAbsences`; a file of limitations: `parseLimits`): events by hand with `imp` (the import they came with) and `insts` (their exact instructors), and `frame.exact` = `[{d,s,l}]`, the exact rehearsal dates with their hours, which replaces weekdays, frequency and sub-periods in `planDayMap()`, `startAt()` and `lenAt()`.
 5. The planner `suggestPlan()` / `suggestPlanCore()` places each part's rehearsals into planned days. It is a seeded greedy placement with randomized retries, scored by `planScore()`. Hard rules include the work-type order vocal → choreo → acting within a part, a person never in two rooms at once (doubles), every member of a part attending at least one of its rehearsals, frozen days kept as they are, and groups of parts rehearsed together. Allocation is per part and per work type (`workSplit`, `allocT`), in rehearsals or hours.
-6. Separate orchestra planner (`suggestOrch`), the cost of moving a rehearsal, publishing, and `.ics` export for Google Calendar (`buildICS`).
+6. Separate orchestra planner (`suggestOrch`, run many times by `suggestOrchBest`): only on the orchestra's weekdays, only in its rehearsal period (`reg`, never runs or performances), fewest players missing first and the order of the show last, the cost of moving a rehearsal, publishing, and `.ics` export for Google Calendar (`buildICS`).
 
 Roles and permissions are derived from positions: `isProducer()`, Chief of Section (may edit only their own sections), instructors (may edit events they teach, `canUsePlan`). The menu in `menu()` depends on role.
