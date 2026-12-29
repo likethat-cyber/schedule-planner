@@ -490,7 +490,7 @@ details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{fon
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-28 · 159. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-29 · 160. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1391,6 +1391,8 @@ function mergeVal(b,m,t,depth){
 function merge3(base,mine,theirs){
   const bb=base||{},out=Object.assign({},theirs||{});
   Object.keys(mine).forEach(k=>{const v=mergeVal(bb[k],mine[k],(theirs||{})[k],0);if(v!==undefined)out[k]=v});
+  /* when somebody published while my page only brought the people of the published events up to date, the new schedule is the one that stays */
+  if(mine.pub&&theirs&&theirs.pub)['cast','orch'].forEach(k=>{const m=mine.pub[k],t=theirs.pub[k],b=(bb.pub||{})[k];if(t&&(!m||(b&&m.at===b.at))&&(!b||t.at!==b.at))out.pub={...out.pub,[k]:t}});
   /* an event somebody else added or changed, that is not a suggestion (by hand or frozen), is never lost because my copy did not have it: a new plan throws away the old suggestions, and must not take with it an event that was changed or added meanwhile */
   const th=(theirs||{}).events;
   if(Array.isArray(th)&&Array.isArray(out.events)){
@@ -1448,6 +1450,7 @@ function audMerge(base,theirs){
 }
 function savePlan(){
   if(!ui.prod)return;
+  try{syncPub()}catch(e){}
   try{audSync()}catch(e){}
   if(!db){lsSave();return}
   pendingSave=true;clearTimeout(saveT);
@@ -1474,6 +1477,7 @@ async function savePerson(p){
   S.people[p.id]=p;
   if(db){try{await db.collection('people').doc(p.id).set(clone(p));ui.status='Shared · saved'}catch(e){ui.status='Could not save ('+(e.code||'error')+').';setSync();return false}}
   else lsSave();
+  syncPubSoon(300);
   setSync();return true;
 }
 /* removing somebody from a production: they are taken out of its parts, sections, events and published schedule. Whoever is in no other production is deleted altogether, so somebody else can sign up with the same email. */
@@ -2239,6 +2243,7 @@ function formPristine(){
   return !f.name&&!f.phone&&!f.email&&!f.pos.length&&!ui.editPerson;
 }
 function refresh(remote){
+  if(remote)syncPubSoon();
   const m=metrics();if(remote||lastCap===null)lastCap=m.cap;
   if(remote&&ui.view==='signup'&&!formPristine())return;
   if(remote&&ui.view==='avail'&&ui.limDraft)return;
@@ -3426,7 +3431,7 @@ function fixDouble(ev,lenient){
   if(ks.length>1||(ks.length===1&&S.plan.events.filter(x=>x.dbl===ks[0]).length>=2))return;
   const k=ks[0]||uid('d');ev.dbl=k;ov.forEach(x=>{if(!x.dbl)x.dbl=k});
 }
-function suggestPlan(opt){PLANNING=true;SN_CACHE=new Map();try{return suggestPlanCore(opt)}finally{PLANNING=false;SN_CACHE=null}}
+function suggestPlan(opt){try{syncPub()}catch(e){}PLANNING=true;SN_CACHE=new Map();try{return suggestPlanCore(opt)}finally{PLANNING=false;SN_CACHE=null}}
 function suggestPlanCore(opt){
   opt=opt||{};let rs=(opt.seed||0)>>>0;const rnd=()=>{rs=(rs+0x6D2B79F5)>>>0;let t=rs;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296},noise=opt.seed?(opt.noise===undefined?60:opt.noise):0;
   pruneAllocT();
@@ -5495,8 +5500,8 @@ function orchRoleNote(){
 }
 function orchPubLine(sp){
   const p=S.plan.pub&&S.plan.pub[sp];if(!p)return 'Not published yet';
-  const now=pubEvents(sp),old=new Map(p.events.map(x=>[x.id,x])),ids=new Set(now.map(x=>x.id));
-  const nNew=now.filter(x=>!old.has(x.id)).length,nChg=now.filter(x=>old.has(x.id)&&!sameJ(x,old.get(x.id))).length,nGone=p.events.filter(x=>!ids.has(x.id)).length;
+  const now=pubEvents(sp),old=new Map(pubLiveOf(sp).map(x=>[x.id,x])),ids=new Set(now.map(x=>x.id));
+  const nNew=now.filter(x=>!old.has(x.id)).length,nChg=now.filter(x=>old.has(x.id)&&!pubSame(x,old.get(x.id))).length,nGone=p.events.filter(x=>!ids.has(x.id)).length;
   const parts=[nChg?nChg+' changed':'',nNew?nNew+' new':'',nGone?nGone+' removed':''].filter(Boolean);
   return `Published ${fmtDate(p.at.slice(0,10),{day:'numeric',month:'short'})} ${esc(p.at.slice(11,16))} by ${esc(p.by||'')} · ${parts.length?`<span class="chip warn" title="Events that are different now from what is published: open a day to see which, and publish it">${parts.join(', ')} since, not published yet</span>`:'<span class="chip ok">up to date</span>'}`;
 }
@@ -5800,13 +5805,67 @@ function pubRequired(e){
     if(roles.length||ins.length)parts.push({t:sceneLabel(s),roles,inst:[...new Set(ins)]})});
   return {parts,ad:e.ad&&S.people[e.ad]?S.people[e.ad].name:''};
 }
+/* Who is needed in a published event is never frozen: when people change their positions, or a part changes who is needed or supporting in it, who teaches it or who assists, what is published follows at once, without publishing again. What a producer decides by publishing (which events there are, their dates, times, places, parts and notes) stays as it was published.
+   src is what the event was about when it was published, enough to work its people out again even after a new plan has replaced the event itself. */
+function pubSrc(e,kind){
+  const o={type:e.type||''};
+  if(kind==='orch'){o.songs=(e.songs||[]).slice();if(Array.isArray(e.inst))o.inst=e.inst.slice();return o}
+  o.mode=e.mode==='full'||e.mode==='tbd'?e.mode:'pick';o.ids=o.mode==='pick'?resolveIds(e):[];
+  ['work','ad','mgr'].forEach(k=>{if(e[k])o[k]=e[k]});if(e.core===false)o.core=false;if(e.uni)o.uni=true;
+  ['people','exclude','insts','inst'].forEach(k=>{if(Array.isArray(e[k]))o[k]=e[k].slice()});
+  return o;
+}
+function pubPeople(e,kind){
+  return {who:kind==='orch'?orchEvPeople(e):eventParticipants(e),ins:kind==='orch'?evInstUnion(e):undefined,req:kind==='orch'||e.uni||e.type!=='rehearsal'||e.mode==='full'?null:pubRequired(e)};
+}
+/* the same people in another order are no change */
+const pubNorm=x=>{const so=a=>[...(a||[])].sort(),q=x.req;return JSON.stringify({...x,src:undefined,who:so(x.who),ins:x.ins?so(x.ins):undefined,req:q?{ad:q.ad||'',parts:(q.parts||[]).map(p=>({t:p.t,inst:so(p.inst),roles:(p.roles||[]).map(r=>({r:r.r,p:so(r.p),sup:!!r.sup}))}))}:null})};
+const pubSame=(a,b)=>pubNorm(a)===pubNorm(b);
+/* events published before Build 160 have no src: it comes from the same event on the plan, or from the names of the parts that were published */
+function pubSrcOf(x){
+  if(x.src)return x.src;
+  if(x.kind==='orch'){const e=(S.plan.orch.events||[]).find(v=>v.id===x.id);return e&&orchTitle(e)===x.title?pubSrc(e,'orch'):null}
+  const e=S.plan.events.find(v=>v.id===x.id);
+  if(e&&x.title.endsWith(contentLabel(e)))return pubSrc(e,'cast');
+  const ps=((x.req||{}).parts||[]).map(p=>p.t);if(x.kind!=='cast'||x.type!=='rehearsal'||!ps.length)return null;
+  const ids=ps.map(l=>(scenes().find(s=>sceneLabel(s)===l)||{}).id);if(ids.some(i=>!i))return null;
+  const w=WORK_ORDER.find(k=>x.title.endsWith(' · '+WORK[k].name)),ad=x.req.ad&&members().find(p=>p.name===x.req.ad);
+  return {type:'rehearsal',mode:'pick',ids,...(w?{work:w}:{}),...(ad?{ad:ad.id}:{})};
+}
+/* a published event with its people as they are now. A day that has passed stays as it was, and so does an event whose parts are no longer in the script. */
+function pubLive(x){
+  if(!x||x.date<iso(new Date()))return x;
+  const src=pubSrcOf(x);if(!src)return x;
+  const kind=x.kind==='orch'?'orch':'cast',have=id=>scenes().some(s=>s.id===id);
+  if(kind==='orch'?(src.songs||[]).some(id=>!orchSong(id)&&!have(id)):(src.ids||[]).some(id=>!have(id)))return x;
+  return {...x,...pubPeople(src,kind),src};
+}
+function pubLiveOf(sp){const pub=S.plan.pub&&S.plan.pub[sp];if(!pub)return [];if(!PUBMEMO)PUBMEMO={};const k='live:'+sp;return PUBMEMO[k]||(PUBMEMO[k]=(pub.events||[]).map(pubLive))}
+/* writes the people as they are now into the published schedule, because everybody's own calendar app reads it from there. True when something was different. */
+function syncPub(){
+  if(!S.plan||!S.plan.pub||anyEdit()||PLANNING)return false;
+  let ch=false;PUBMEMO=null;
+  ['cast','orch'].forEach(sp=>{const pub=S.plan.pub[sp];if(!pub||!Array.isArray(pub.events))return;
+    const now=pubLiveOf(sp);if(now.every((x,i)=>x===pub.events[i]||(pub.events[i].src&&pubSame(x,pub.events[i]))))return;
+    pub.events=now.map((x,i)=>pub.events[i].src&&pubSame(x,pub.events[i])?pub.events[i]:clone(x));ch=true});
+  if(ch)released.add('pub');
+  PUBMEMO=null;return ch;
+}
+/* the same a few seconds after somebody's details change, here or on another computer: whichever open page is first saves it */
+let pubSyncT=null,pubSyncAt=0;
+function syncPubSoon(ms){
+  if(ms===undefined)ms=4000+Math.random()*6000;
+  const at=Date.now()+ms;if(pubSyncT&&pubSyncAt<=at)return; /* what is already about to happen is not put off */
+  clearTimeout(pubSyncT);pubSyncAt=at;
+  pubSyncT=setTimeout(()=>{pubSyncT=null;const m=me();if(!ui.prod||!ui.planReady||!m||!posOf(m).length)return;if(anyEdit()||pendingSave)return syncPubSoon(5000);
+    try{if(syncPub())savePlan()}catch(e){}},ms);
+}
 function pubEvents(sp){
   const out=[],item=(e,kind)=>{
-    const ids=kind==='orch'?orchEvPeople(e):eventParticipants(e);
     const t=kind==='orch'?orchTitle(e):(e.actrun||(e.type==='rehearsal'&&e.mode!=='full')?contentLabel(e):`${EVT[e.type].short} · ${contentLabel(e)}`);
-    return {id:e.id,date:e.date,time:e.time||'',len:kind==='orch'?orchEvLen(e):evLen(e),title:t,loc:e.loc||'',addr:kind==='orch'?'':locAddr(e),locDef:kind==='orch'?'':(e.locDef||''),note:[e.note||'',(()=>{const go=kind==='orch'?null:groupOfEvent(e);return go&&go.name?'Parts: '+groupPartNames(go).join(', '):''})()].filter(Boolean).join('\n'),kind:e.uni?'uni':kind,type:e.type||'',who:ids,ins:kind==='orch'?evInstUnion(e):undefined,req:kind==='orch'||e.uni||e.type!=='rehearsal'||e.mode==='full'?null:pubRequired(e)};
+    return {id:e.id,date:e.date,time:e.time||'',len:kind==='orch'?orchEvLen(e):evLen(e),title:t,loc:e.loc||'',addr:kind==='orch'?'':locAddr(e),locDef:kind==='orch'?'':(e.locDef||''),note:[e.note||'',(()=>{const go=kind==='orch'?null:groupOfEvent(e);return go&&go.name?'Parts: '+groupPartNames(go).join(', '):''})()].filter(Boolean).join('\n'),kind:e.uni?'uni':kind,type:e.type||'',...pubPeople(e,kind),src:pubSrc(e,kind)};
   };
-  S.plan.events.forEach(e=>{if(sp==='cast'||e.uni){const it=item(e,'cast');if(e.uni)it.who=[...new Set([...it.who,...uniOrchPeople(e)])];out.push(it)}});
+  S.plan.events.forEach(e=>{if(sp==='cast'||e.uni){out.push(item(e,'cast'))}});
   if(sp==='orch')S.plan.orch.events.forEach(e=>out.push(item(e,'orch')));
   return out.sort((a,b)=>a.date.localeCompare(b.date)||(a.time||'').localeCompare(b.time||''));
 }
@@ -5827,7 +5886,7 @@ function pubStateOf(id){
   const sp=pubSpOf(id);if(!sp)return '';
   const pub=S.plan.pub&&S.plan.pub[sp],old=pub&&pub.events.find(x=>x.id===id),now=pubNow(sp).get(id);
   if(!old)return 'none';
-  return now&&sameJ(now,old)?'same':'changed';
+  return now&&pubSame(now,pubLive(old))?'same':'changed';
 }
 function pubChip(id){
   const st=pubStateOf(id);if(!st)return '';
@@ -5854,7 +5913,7 @@ function myGroup(){const m=calP(),va=!!viewAsP();if(!m||(isProducer()&&!va))retu
 function pubLayers(){if(!ui.pubL){const g=myGroup();ui.pubL={cast:g==='cast',orch:g==='orch',uni:true,lim:false}}return ui.pubL}
 function pubAll(){
   const pub=S.plan.pub||{},map=new Map();
-  ['cast','orch'].filter(k=>pub[k]).sort((a,b)=>pub[a].at.localeCompare(pub[b].at)).forEach(k=>pub[k].events.forEach(e=>map.set(e.id,e)));
+  ['cast','orch'].filter(k=>pub[k]).sort((a,b)=>pub[a].at.localeCompare(pub[b].at)).forEach(k=>pubLiveOf(k).forEach(e=>map.set(e.id,e)));
   return [...map.values()];
 }
 /* how the viewer is needed in a published event: [{role, as:'p'|'i'}], as a participant (a role, a character, an instrument) or as an instructor (instructors, assistant directors, the conductor) */
