@@ -38,6 +38,10 @@ What took place stays: `dayBegan()` days are never replanned or restored over. A
 
 No explanations in small grey text. Grey is for data only (dates, counts, places, statuses).
 
+## Notices
+
+Every notice (`.note`) can be put away: `gotButtons()` adds Got it after each drawing. Give a message kept in `ui.x` a `data-clr="x"`, a notice about a chosen file `data-mem`, and a notice whose numbers change often a stable `data-nk`. Never notify about nothing (0 over, 0 left): compare the rounded number that is shown.
+
 ## Look
 
 A comic book: ink outlines and a hard shadow on what can be pressed, quiet tables. Colours are tokens in `:root`, light and dark; fonts are Fredoka and Rubik, which have Hebrew. The snail is one inline SVG in the header, reused by `snailSVG()` for the crawling snail (`snailRun()`) and by `bigMark()`; `favicon.svg`, `favicon.ico` and `apple-touch-icon.png` are made from it.

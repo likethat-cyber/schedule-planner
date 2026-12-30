@@ -541,7 +541,7 @@ button.more{border:0;background:transparent;text-align:left;font:inherit;font-si
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-30 · 166. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-30 · 167. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1910,7 +1910,7 @@ function metrics(){
   const alloc=Object.values(S.plan.alloc).reduce((a,b)=>a+(+b||0),0);
   const sched=S.plan.events.filter(e=>e.type==='rehearsal').reduce((a,e)=>a+workLen(e)/rehLen(),0);
   const def=scenes().filter(s=>!hasAlloc(s)).reduce((a,s)=>a+defaultUnits(s),0);
-  return {segs,cap,alloc,def,bal:cap-alloc,sched:Math.round(sched*100)/100,first:segs[0]&&segs[0].start,last:segs.length?segs[segs.length-1].end:null,days:Object.keys(S.plan.days).length};
+  return {segs,cap,alloc,def,bal:Math.round((cap-alloc)*100)/100,sched:Math.round(sched*100)/100,first:segs[0]&&segs[0].start,last:segs.length?segs[segs.length-1].end:null,days:Object.keys(S.plan.days).length};
 }
 function shiftBoundary(i,dir){
   const segs=segments(),a=segs[i],b=segs[i+1];if(!a||!b||addDays(a.end,1)!==b.start)return;
@@ -2524,7 +2524,7 @@ function refresh(remote){
 /* while somebody is typing the page is not re-drawn, but the plan history table only shows figures, so it is brought up to date on its own: availability or allocations changed by somebody else show at once */
 function refreshHist(){
   try{const d=document.getElementById('planHist');if(!d||!isProducer()||d.contains(document.activeElement))return;
-    const t=document.createElement('div');t.innerHTML=planHistHTML();const n=t.firstElementChild;if(n)d.replaceWith(n)}catch(e){}
+    const t=document.createElement('div');t.innerHTML=planHistHTML();const n=t.firstElementChild;if(n){gotButtons(t);d.replaceWith(n)}}catch(e){}
 }
 function renderHead(){
   const m=ui.ready?me():null,nav=$('#nav'),who=$('#who');
@@ -2558,14 +2558,46 @@ function render(){
   if(rendering){setTimeout(render,0);return}
   rendering=true;try{renderNow()}finally{rendering=false}
 }
+/* ---------- every notice can be put away ----------
+   After each drawing, every notice (.note) without a Got it button gets one. What Got it does:
+   data-clr="name": the message is a result of something just done, and is simply cleared (ui.name);
+   data-mem: it is about a file that was just chosen, and is gone until another file is chosen;
+   anything else is remembered in this browser, for this person and production, by data-nk or by its words (and day), so it comes back only when it says something new.
+   Left as they are: the live checks inside the form of an event, and the proposal of a compensation, which has its own buttons. */
+let _got=null,_gotK='';
+const gotStore=()=>{const k='rp-got-'+(ui.prod||'')+'-'+(ui.me||'');if(k!==_gotK||!_got){_gotK=k;let l=[];try{l=JSON.parse(localStorage.getItem(k)||'[]')}catch(e){}_got=new Set(Array.isArray(l)?l:[])}return _got};
+const saveGot=()=>{try{localStorage.setItem(_gotK,JSON.stringify([..._got].slice(-300)))}catch(e){}};
+function forgetGot(f){const g=gotStore(),l=[...g].filter(f);if(l.length){l.forEach(k=>g.delete(k));saveGot()}}
+function gotButtons(root){
+  const g=gotStore(),mem=ui.gotMem=ui.gotMem||new Set();
+  root.querySelectorAll('.note').forEach(n=>{
+    if(n.hidden||n.closest('#compCard,.pv')||[...n.querySelectorAll('button')].some(b=>b.textContent.trim()==='Got it'))return;
+    const c=n.dataset.clr,own=c||n.dataset.nk||n.dataset.mem!==undefined;
+    if(!own&&(n.closest('form')||n.classList.contains('evcheck')))return;
+    let a=c?'clr:'+c:'';
+    if(!a){
+      const day=n.closest('#dayPanel')?ui.sel:n.closest('#orchDay')?ui.osel:'',k=n.dataset.nk||_hash([day||'',n.textContent.replace(/\s+/g,' ').trim()].join('|'));
+      if(n.dataset.mem!==undefined){if(mem.has(k)){n.remove();return}a='mem:'+k}
+      else{if(g.has(k)){n.remove();return}a='key:'+k}
+    }
+    if(!n.classList.contains('notice')){const d=document.createElement('div'),i=document.createElement('div');while(n.firstChild)i.appendChild(n.firstChild);d.appendChild(i);n.appendChild(d);n.classList.add('notice')}
+    const b=document.createElement('button');b.type='button';b.className='btn sm';b.dataset.act='got-it';b.dataset.k=a;b.textContent='Got it';n.appendChild(b);
+  });
+}
+function gotIt(a){
+  const i=a.indexOf(':'),how=a.slice(0,i),k=a.slice(i+1);
+  if(how==='mem')ui.gotMem.add(k);
+  else if(how==='key'){gotStore().add(k);saveGot()}
+  else if(how==='clr'){const p=k.split('.'),o=p.length>1?ui[p[0]]:ui;if(o)o[p[p.length-1]]=k==='histHelp'?false:'';if(k==='scriptMsg')ui.scriptNotes=[]}
+}
 function renderNow(){
   _pp=null;PUBMEMO=null;UUMEMO=null;renderHead();
   const v=$('#view');
   /* keep the reader's place: page scroll and the scroll of every table */
   const y=window.scrollY,tw=[...document.querySelectorAll('#view .tblwrap')].map(x=>[x.scrollTop,x.scrollLeft]);
   v.innerHTML=currentView();
+  freeze();gotButtons(v); /* after the locking of the cards, so that Got it works in a locked card too */
   window.scrollTo(0,y);
-  freeze();
   document.querySelectorAll('#view .tblwrap').forEach((x,i)=>{if(tw[i]){x.scrollTop=tw[i][0];x.scrollLeft=tw[i][1]}});
   const wb=document.querySelector('.wk-body');if(wb)wb.scrollTop=ui.wkScroll;
 }
@@ -2727,7 +2759,7 @@ const LINK_TEXT='<p class="small">Ensemble members received a sign-up link per c
 function viewInvite(){
   const up=ui.invTab==='signup'&&!ui.invAdmin,f=ui.form;
   const link=`<label class="f">Sign-up link<input type="text" id="l-link" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(ui.loginLink||'')}"></label>`;
-  const note=ui.invMsg?`<div class="note" role="status">${esc(ui.invMsg)}</div>`:'';
+  const note=ui.invMsg?`<div class="note" role="status" data-clr="invMsg">${esc(ui.invMsg)}</div>`:'';
   return `<div class="invite"><div class="hd">${bigMark()}<div><h2>${ui.invName?`Welcome to <span dir="auto">${esc(ui.invName)}</span>`:ui.invAdmin?'Admin login':'Log in or sign up'}</h2>${ui.invAdmin?'':'<p class="muted">Been here before? Log in. First time? Sign up.</p>'}</div></div>
   <div class="card">${ui.invAdmin?'':`<div class="tabs2" role="tablist"><button type="button" role="tab" aria-selected="${!up}" data-act="inv-tab" data-t="login">Log in</button><button type="button" role="tab" aria-selected="${up}" data-act="inv-tab" data-t="signup">Sign up</button></div>`}
   ${note}${up?`<form id="signupForm" novalidate style="display:grid;gap:16px">
@@ -2805,7 +2837,7 @@ function viewSignup(){
     ${self?umHTML(p?(showPos?f.pos.some(isProd):canCreateProd(p)):f.producer):''}
     ${showPos?`<p class="small muted">Positions in <b dir="auto">${esc(prodName)}</b></p>${posBoxHTML()}`:''}
     <div class="err" id="formErr" role="alert"></div>
-    ${ui.savedMsg?`<div class="note ok" role="status">${esc(ui.savedMsg)}</div>`:''}
+    ${ui.savedMsg?`<div class="note ok" role="status" data-clr="savedMsg">${esc(ui.savedMsg)}</div>`:''}
     <div class="row"><button class="btn pri" type="submit">${p?'Save changes':'Sign up'}</button>${p&&p.id!==ui.me?'<button class="btn" type="button" data-act="cancel-edit">Cancel</button>':''}</div>
     ${p?'':'<p class="small muted">Already signed up? <button type="button" class="btn sm" data-act="go-login">Log in</button></p>'}
   </form>`;
@@ -3039,11 +3071,11 @@ function absCard(){
   const a=ui.abs;
   const top=`<div class="card" id="absCard"><div><h2>Import absences</h2></div>
     <div class="row"><label class="btn ${a?'':'pri'}">${a?'Choose another file':'Choose a file'}<input type="file" id="absFile" accept=".xlsx,.csv" class="vh" style="position:absolute;width:1px;height:1px;opacity:0"></label>${ui.absUndo&&ui.absUndo.prod===ui.prod?`<button type="button" class="btn" data-act="abs-undo">Undo the last import (${ui.absUndo.n})</button>`:''}</div>
-    ${ui.absMsg?`<div class="note" role="status">${esc(ui.absMsg)}</div>`:''}`;
+    ${ui.absMsg?`<div class="note" role="status" data-clr="absMsg">${esc(ui.absMsg)}</div>`:''}`;
   if(!a||a.prod!==ui.prod)return top+'</div>';
   const ms=members().sort((x,y)=>x.name.localeCompare(y.name)),names=[...new Map(a.rows.map(e=>[e.key,e.name])).entries()];
   const st=a.rows.map(e=>absState(e,S.people[a.who[e.key]])),n=a.rows.filter((e,i)=>e.on&&st[i]==='new').length,open=names.filter(([k])=>!a.who[k]).length;
-  return top+`${a.limits?`<div class="note">A file of limitations. בוקר is until ${AV_MORNING} and ערב is from ${AV_EVENING}. ${a.show?`Weekly limitations without dates end on ${esc(fmtDate(addDays(a.show,-1),{day:'numeric',month:'short',year:'numeric'}))}, the day before the first performance.`:'<b>This production has no performances in its calendar yet, so weekly limitations without dates have no end.</b> Set the performances first, or import the schedule with its rehearsal days, and then choose this file again.'}</div>`:''}<h3>Who is who</h3>${open?`<div class="note warn">${open===1?'1 name was':open+' names were'} not matched to one member. Choose the member, or leave it empty to skip.</div>`:'<p class="small muted">Every name was matched to a member.</p>'}
+  return top+`${a.limits?`<div class="note" data-mem>A file of limitations. בוקר is until ${AV_MORNING} and ערב is from ${AV_EVENING}. ${a.show?`Weekly limitations without dates end on ${esc(fmtDate(addDays(a.show,-1),{day:'numeric',month:'short',year:'numeric'}))}, the day before the first performance.`:'<b>This production has no performances in its calendar yet, so weekly limitations without dates have no end.</b> Set the performances first, or import the schedule with its rehearsal days, and then choose this file again.'}</div>`:''}<h3>Who is who</h3>${open?`<div class="note warn" data-mem>${open===1?'1 name was':open+' names were'} not matched to one member. Choose the member, or leave it empty to skip.</div>`:'<p class="small muted">Every name was matched to a member.</p>'}
     <div class="formgrid">${names.map(([k,nm])=>`<label class="f"><span dir="auto">${esc(nm)}</span><select data-absname="${esc(k)}" dir="auto"><option value="">Skip this name</option>${ms.map(p=>`<option value="${esc(p.id)}" ${a.who[k]===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`).join('')}</div>
     <h3>The absences</h3><div class="tblwrap scroll" style="max-height:480px"><table class="tbl"><thead><tr><th>Add</th><th>Date</th><th>Member</th><th>Unavailable</th><th>In the file</th><th></th></tr></thead><tbody>${a.rows.map((e,i)=>{const p=S.people[a.who[e.key]];
       return `<tr><td><input type="checkbox" data-absrow="${e.id}" aria-label="Add this absence" ${e.on&&st[i]==='new'?'checked':''} ${st[i]==='new'?'':'disabled'}></td><td class="${a.limits?'':'nowrap'}">${esc(absWhen(e))}</td><td dir="auto">${p?esc(p.name):'<span class="muted">—</span>'}</td><td class="nowrap">${e.allDay?'All day':e.start+'–'+e.end}</td><td dir="auto">${esc(e.raw)}</td><td class="small">${st[i]==='have'?'Already there':st[i]==='who'?'<b>No member chosen</b>':st[i]==='no'?`<b>${esc(e.no)}</b>`:esc(e.ask||[e.title,e.note].filter(Boolean).join(' · '))}</td></tr>`}).join('')}</tbody></table></div>
@@ -3169,14 +3201,14 @@ function rhCard(){
   const a=ui.rh,im=S.plan.events.filter(e=>e.imp).length,dl=(d,o)=>fmtDate(d,o||{weekday:'short',day:'numeric',month:'short',year:'numeric'});
   const top=`<div class="card" id="rhCard"><div><h2>Import rehearsal times</h2></div>
     <div class="row"><label class="btn ${a?'':'pri'}">${a?'Choose another file':'Choose a file'}<input type="file" id="rhFile" accept=".xlsx,.csv" style="position:absolute;width:1px;height:1px;opacity:0"></label>${im?(ui.confirm==='rhrm'?`<span class="small">Remove ${im} imported event${im===1?'':'s'} from the plan? The rehearsal days stay.</span><button type="button" class="btn danger" data-act="rh-rm">Yes, remove them</button><button type="button" class="btn" data-act="no-confirm">Keep them</button>`:`<button type="button" class="btn" data-act="rh-ask">Remove the imported events (${im})</button>`):''}</div>
-    ${ui.rhMsg?`<div class="note" role="status">${esc(ui.rhMsg)}</div>`:''}`;
+    ${ui.rhMsg?`<div class="note" role="status" data-clr="rhMsg">${esc(ui.rhMsg)}</div>`:''}`;
   if(!a||a.prod!==ui.prod)return top+'</div>';
   const sc=scenes(),am=actMap(S.plan),rows=rhRows(a.groups),miss=rows.filter(x=>a.look[x.k]),open=miss.filter(x=>!a.who[x.k]).length;
   const sel=x=>`<label class="f"><span dir="auto">${esc(x.t)}</span><span class="small muted" dir="auto">${esc([x.s?'In the script: '+x.s:'No name in the script',x.act?'act '+x.act:'',x.no?'#'+x.no:''].filter(Boolean).join(' · '))}</span><select data-rhname="${esc(x.k)}" dir="auto"><option value="">No part</option>${sc.map(s=>`<option value="${esc(s.id)}" ${a.who[x.k]===s.id?'selected':''}>${esc(sceneLabel(s)+(am[s.id]?' · '+am[s.id]:''))}</option>`).join('')}</select></label>`;
   const names=[...new Map(a.groups.flatMap(g=>g.rows).flatMap(x=>[x.m,x.c]).filter(Boolean).map(n=>[absKey(n),n])).entries()],ms=members().sort((x,y)=>x.name.localeCompare(y.name)),nob=names.filter(([k])=>!a.ppl[k]).length;
   const others=S.plan.events.filter(e=>!e.imp),ev=a.groups.map(g=>rhEvent(g,a)),st=ev.map(e=>!e.time?'nohour':others.some(x=>rhSame(x,e))?'have':'new'),n=a.groups.filter((g,i)=>g.on&&st[i]==='new').length,ex=rhDates(a);
   const nm=ids=>(ids||[]).map(id=>S.people[id]?S.people[id].name:'').filter(Boolean).join(', ');
-  return top+`<h3>The parts</h3>${!sc.length?'<div class="note warn">This production has no parts yet, so the rehearsals would have no content and nobody would be required. Upload the script or a parts list on the Parts page first, then come back.</div>':miss.length?`<div class="note warn">${open?`${open} title${open===1?' has':'s have'} no part. `:''}Check ${miss.length===1?'this one':'these '+miss.length}: the name in the script fits no part, or more than one. A title without a part becomes a rehearsal “to be decided” with nobody required.</div><div class="formgrid">${miss.map(sel).join('')}</div>`:`<p class="small muted">Every title was found by its name in the script.</p>`}
+  return top+`<h3>The parts</h3>${!sc.length?'<div class="note warn" data-mem>This production has no parts yet, so the rehearsals would have no content and nobody would be required. Upload the script or a parts list on the Parts page first, then come back.</div>':miss.length?`<div class="note warn" data-mem>${open?`${open} title${open===1?' has':'s have'} no part. `:''}Check ${miss.length===1?'this one':'these '+miss.length}: the name in the script fits no part, or more than one. A title without a part becomes a rehearsal “to be decided” with nobody required.</div><div class="formgrid">${miss.map(sel).join('')}</div>`:`<p class="small muted">Every title was found by its name in the script.</p>`}
     ${sc.length&&rows.length>miss.length?`<details><summary class="small">See the ${rows.length-miss.length} titles that were found</summary><div class="formgrid" style="margin-top:8px">${rows.filter(x=>!a.look[x.k]).map(sel).join('')}</div></details>`:''}
     ${names.length?`<h3>The instructors</h3><p class="small muted">${nob?`<b>${nob===1?'1 name was':nob+' names were'} not matched to one member.</b>`:''}</p><div class="formgrid">${names.map(([k,t])=>`<label class="f"><span dir="auto">${esc(t)}</span><select data-rhwho="${esc(k)}" dir="auto"><option value="">Nobody chosen</option>${ms.map(p=>`<option value="${esc(p.id)}" ${a.ppl[k]===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`).join('')}</div>`:''}
     <h3>The rehearsal days</h3><label class="pick" style="align-self:flex-start"><input type="checkbox" data-rhadopt ${a.adopt?'checked':''}><span>Use the ${ex.length} dates of the file as the rehearsal days of the next plan</span></label><p class="small muted">${ex.length?`From ${esc(dl(ex[0].d))} to ${esc(dl(ex[ex.length-1].d))}, each with the hours of the file.${a.perf.length?` The performances: ${a.perf.map(d=>esc(dl(d,{day:'numeric',month:'short'}))).join(', ')}.`:''} This replaces the first and last dates, the periods and the rehearsal weekdays in Production Setting, and turns off the automatic run of the first act, because the file has its own runs.`:'The file has no rehearsal days.'}</p>
@@ -3303,7 +3335,7 @@ function tabScript(){
     <label class="btn" style="cursor:pointer" title="A spreadsheet with the parts, their participants and, optionally, the sections">Upload a parts list<input type="file" id="partsFile" accept=".xlsx,.csv,.tsv,.txt" hidden></label>
     ${S.plan.script.name?`<span class="chip">${esc(S.plan.script.name)}</span>`:''}
     ${canReview?`<button class="btn sm" data-act="rv-reopen">Review characters</button>`:''}</div>
-    ${ui.scriptMsg?`<div class="note ${ui.scriptWarn?'warn':''}">${ui.scriptMsg}${(ui.scriptNotes||[]).length?`<ul class="small" style="margin:6px 0 0;padding-left:18px">${ui.scriptNotes.map(x=>`<li>${x}</li>`).join('')}</ul>`:''}${scenes().some(rowFlags)?'<div class="small" style="margin-top:6px"><span class="flagkey warn"></span> no section or type &nbsp; <span class="flagkey info"></span> ensemble or “not sure” marks (listed in the row)</div>':''}</div>`:''}
+    ${ui.scriptMsg?`<div class="note ${ui.scriptWarn?'warn':''}" data-clr="scriptMsg">${ui.scriptMsg}${(ui.scriptNotes||[]).length?`<ul class="small" style="margin:6px 0 0;padding-left:18px">${ui.scriptNotes.map(x=>`<li>${x}</li>`).join('')}</ul>`:''}${scenes().some(rowFlags)?'<div class="small" style="margin-top:6px"><span class="flagkey warn"></span> no section or type &nbsp; <span class="flagkey info"></span> ensemble or “not sure” marks (listed in the row)</div>':''}</div>`:''}
 
 </div>
   <div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and People</h2><p class="muted small">${sc.length} parts</p></div><div class="row">${ui.edit.parts&&isProducer()?`<label class="f" style="flex-direction:row;align-items:center;gap:6px"><span class="small">Add</span><select id="add-at" aria-label="Where to add the new part" style="max-width:240px"><option value="">at the end</option>${sc.map((s,i)=>`<option value="${i}">after ${i+1}. ${esc((s.title||sceneLabel(s)).slice(0,32))}</option>`).join('')}</select></label><button class="btn sm" data-act="add-scene">Add scene or song</button>`:''}${editBar('parts')}</div></div>
@@ -4168,9 +4200,9 @@ function planHistHTML(){
   const head=`<thead><tr><th>Plan</th><th title="Sum over all rehearsals of the share of content missed. Lower is better.">Content missed</th><th title="The same, weighted by the length of each rehearsal">Hours missed</th><th title="Rehearsals where somebody required is unavailable">Rehearsals affected</th><th title="The rehearsal with the most missed">Worst</th><th title="Rehearsals still left to schedule">Rehearsals left</th><th>Time left</th><th></th></tr></thead>`;
   const normal=h.filter(x=>!x.saved),saved=h.filter(x=>x.saved);
   return `<details class="groupbox" id="planHist" ${ui.histOpen?'open':''} style="gap:8px"><summary><b>Plan history</b> <span class="small muted">· the last ${normal.length} plan${normal.length===1?'':'s'} made${saved.length?`, and ${saved.length} saved`:''}</span></summary>
-   ${ui.histNote?`<div class="note warn small" role="status">${esc(ui.histNote)}</div>`:''}
+   ${ui.histNote?`<div class="note warn small" role="status" data-clr="histNote">${esc(ui.histNote)}</div>`:''}
     <div class="row" style="align-items:center;gap:8px"><button type="button" class="swt" role="switch" aria-checked="${hist}" data-act="hist-mode" data-m="${hist?'now':'hist'}"><span class="swt-track" aria-hidden="true"><span class="swt-knob"></span></span><span>Historical metrics</span></button><span class="small muted">${hist?'As recorded when each plan was made':'Measured against today’s availability and allocations, calculated at '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}</span><button type="button" class="btn sm" data-act="hist-help" aria-expanded="${!!ui.histHelp}" aria-label="What are historical metrics?" title="Historical metrics are the ones attributed to a plan in its original circumstances. Press for more.">?</button></div>
-    ${ui.histHelp?`<div class="note small" role="status"><b>Up-to-date availability</b> measures every plan’s events against the availability map and the allocations as they are today, so the plans can be compared fairly: time a part has beyond its current allocation is shown as “over” and not counted as content, “Time left” follows today’s allocation, and the hours missed are also given as a share of all the allocated time. An instructor who cannot come takes away that rehearsal (all of it when there is one instructor). <b>Historical</b> shows the metrics attributed to each plan in its original circumstances: the availability, allocations and events at the time it was made. They can differ from today’s figures when availability changed since. Its “Rehearsals left” and “Time left” are as recorded then.</div>`:''}
+    ${ui.histHelp?`<div class="note small" role="status" data-clr="histHelp"><b>Up-to-date availability</b> measures every plan’s events against the availability map and the allocations as they are today, so the plans can be compared fairly: time a part has beyond its current allocation is shown as “over” and not counted as content, “Time left” follows today’s allocation, and the hours missed are also given as a share of all the allocated time. An instructor who cannot come takes away that rehearsal (all of it when there is one instructor). <b>Historical</b> shows the metrics attributed to each plan in its original circumstances: the availability, allocations and events at the time it was made. They can differ from today’s figures when availability changed since. Its “Rehearsals left” and “Time left” are as recorded then.</div>`:''}
     <div class="tblwrap scroll"><table class="tbl">${head}<tbody>
     ${row('<b>Now</b>',now,`<button class="btn sm" data-act="hist-save-now" title="Keep the plan as it is now for later">Save this plan</button>`,'')}
     ${normal.map(x=>row(label(x),M.get(x),acts(x),'h')).join('')}
@@ -4266,7 +4298,7 @@ function gcalCard(){
   const mine=calEvents(true).length,all=calEvents(false).length;
   return `<div class="card"><div><h2 dir="auto">${CAL_NAME}</h2></div>
     ${calLinkHTML()}
-    ${ui.calMsg?`<div class="note small" role="status">${esc(ui.calMsg)}</div>`:''}
+    ${ui.calMsg?`<div class="note small" role="status" data-clr="calMsg">${esc(ui.calMsg)}</div>`:''}
     <details><summary class="small">Download a copy instead (does not update)</summary>
     <div class="row" style="margin-top:8px"><button class="btn" data-act="export-ics" data-m="1" ${mine?'':'disabled'}>Only my events (${mine})</button><button class="btn" data-act="export-ics" data-m="0" ${all?'':'disabled'}>The whole plan (${all})</button></div>
    </details></div>`;
@@ -4344,10 +4376,10 @@ function planCard(){
     </div>`:'';
   return `<div class="card" id="planCard"><div><h2>Suggest a plan</h2></div>
     ${prod?`<div class="sumbar"><div class="stat"><small>Rehearsals needed</small><strong>${r2(need)}</strong><span class="small muted">${r2(m.alloc)} allocated${noDef?` + ${r2(m.def)} default for ${noDef} parts`:''}</span></div>
-      <div class="stat ${need>days.length*(rehLen()-brkMin())/rehLen()?'bad':''}"><small>Rehearsal days</small><strong>${days.length}</strong><span class="small muted">${rehLen()} min each</span></div>
+      <div class="stat ${r2(need-days.length*(rehLen()-brkMin())/rehLen())>0?'bad':''}"><small>Rehearsal days</small><strong>${days.length}</strong><span class="small muted">${rehLen()} min each</span></div>
       <div class="stat"><small>Parts</small><strong>${sc.length}</strong></div>
       ${(()=>{const dn=perSceneScheduled(),open=sc.filter(s=>['none','part'].includes(partStatus(s,dn))),seenG=new Set(),left=open.reduce((a,s)=>{const q=partGoal(s);if(q.g){if(seenG.has(q.g.id))return a;seenG.add(q.g.id)}return a+Math.max(0,q.lo-(dn[s.id]||0))},0);return `<button type="button" class="stat btnlike ${open.length?'warn':''}" data-act="goto-open" title="Open the parts that still need rehearsals placed by hand, the biggest first"><small>Left to allocate manually</small><strong>${r2(left)} <span style="font-size:13px;font-weight:400">${r2(left)===1?'rehearsal':'rehearsals'}</span></strong><span class="small muted">${hrs(left)} · ${open.length} ${open.length===1?'part':'parts'} · open the list</span></button>`})()}</div>
-    ${need>days.length*(rehLen()-brkMin())/rehLen()&&days.length?`<div class="note warn">There are more rehearsals than days. The biggest parts are placed first and the rest are listed as left out.</div>`:''}
+    ${r2(need-days.length*(rehLen()-brkMin())/rehLen())>0&&days.length?`<div class="note warn" data-nk="days">There are more rehearsals than days. The biggest parts are placed first and the rest are listed as left out.</div>`:''}
     ${offNoticeHTML('cast')}${attBannerHTML()}
     ${stale&&g.ok!==planSig()?noticeHTML([STALE_TXT],'stale-ok'):''}
     <div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:8px">Keep every event up to and including <input type="date" id="plan-freeze" value="${esc(S.plan.freezeTo||'')}"></label><span class="small muted">${(S.plan.frozenDays||[]).length?`${(S.plan.frozenDays||[]).length} more ${(S.plan.frozenDays||[]).length===1?'day is':'days are'} frozen one by one. `:''}</span></div>
@@ -4404,7 +4436,7 @@ function locationsHTML(){
     <div class="f"><span>Locations of particular days</span>
       ${days.length?`<div class="tblwrap"><table class="tbl"><thead><tr><th>From</th><th>To</th><th>Location</th><th></th></tr></thead><tbody>${days.map(r=>`<tr><td>${esc(fmtDate(r.from,{day:'numeric',month:'short',year:'numeric'}))}</td><td>${r.to&&r.to!==r.from?esc(fmtDate(r.to,{day:'numeric',month:'short',year:'numeric'})):'<span class="muted">same day</span>'}</td><td><select data-locd="${r.id}" aria-label="Location of the day">${opt(r.loc,'')}</select></td><td><button type="button" class="btn sm danger" data-act="locday-del" data-id="${r.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="small muted">None</p>'}
       <div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:6px">Day<input type="date" id="locd-from" value="${esc(dd.from||'')}"></label><label class="f" style="flex-direction:row;align-items:center;gap:6px">Last day <span class="small muted">(optional)</span><input type="date" id="locd-to" value="${esc(dd.to||'')}"></label><select id="locd-loc" aria-label="Location for these days">${opt(dd.loc||'','Location…')}</select><button type="button" class="btn sm" data-act="locday-add">Add</button></div>
-      ${ui.locMsg?`<div class="note warn small" role="alert">${esc(ui.locMsg)}</div>`:''}</div>`:''}</div>`;
+      ${ui.locMsg?`<div class="note warn small" role="alert" data-clr="locMsg">${esc(ui.locMsg)}</div>`:''}</div>`:''}</div>`;
 }
 const frameSet=()=>!!(S.plan.frame.first&&S.plan.frame.last);
 const frameOpen=()=>!!ui.edit.frame||(ui.frameOpen===undefined?!frameSet():ui.frameOpen);
@@ -4443,7 +4475,7 @@ function frameCard(){
   const f=S.plan.frame,days=f.days||[];
   if(!frameOpen())return `<div class="card" data-scope="frame"><div class="row between"><h2>Production Setting</h2><span data-keep><button type="button" class="btn sm" data-act="frame-toggle" aria-expanded="false">▸ Show</button></span></div></div>`;
   return `<div class="card" data-scope="frame"><div class="row between"><div><h2>Production Setting</h2></div><div class="row">${frameSet()&&!ui.edit.frame?'<span data-keep><button type="button" class="btn sm" data-act="frame-toggle" aria-expanded="true">▾ Hide</button></span>':''}${editBar('frame')}</div></div>
-    ${ui.frameMsg?`<div class="note warn" role="alert">${esc(ui.frameMsg)}</div>`:''}
+    ${ui.frameMsg?`<div class="note warn" role="alert" data-clr="frameMsg">${esc(ui.frameMsg)}</div>`:''}
     <div class="formgrid"><label class="f" style="grid-column:1/-1">Production name<input type="text" id="fr-pname" dir="auto" maxlength="120" value="${esc((S.prods[ui.prod]||{}).name||'')}"></label><label class="f">First rehearsal<input type="date" id="fr-first" value="${esc(f.first)}"></label><label class="f">Last performance<input type="date" id="fr-last" value="${esc(f.last)}"></label>
       <label class="f">Default length of a rehearsal (minutes)<input type="number" id="fr-len" min="30" max="600" step="5" value="${rehLen()}"></label>
       <label class="f">Usual start time<input type="time" id="fr-start" required value="${esc(S.plan.rehStart||'19:00')}"></label>
@@ -4583,7 +4615,7 @@ function rehForm(rh,st,en){
   const dr=ui.rehDraft;
   return `<div class="groupbox" id="rehForm" style="gap:8px">
     <div class="row" style="align-items:flex-end"><label class="f">Starts<input type="time" id="reh-start" value="${esc(dr.start)}" step="300"></label><label class="f">Ends<input type="time" id="reh-end" value="${esc(dr.end)}" step="300"></label><label class="f" style="min-width:220px">Location<input type="text" id="reh-loc" dir="auto" list="rehVenues" value="${esc(dr.loc)}" placeholder="${dr.mixed?'Different in each event':'No location'}"></label><datalist id="rehVenues">${dblCfg().venues.map(v=>`<option value="${esc(v.name)}">`).join('')}</datalist></div>
-    ${dr.err?`<div class="note warn small" role="alert">${esc(dr.err)}</div>`:''}
+    ${dr.err?`<div class="note warn small" role="alert" data-clr="rehDraft.err">${esc(dr.err)}</div>`:''}
     <div class="row"><button type="button" class="btn pri" data-act="reh-save">Save the rehearsal</button><button type="button" class="btn" data-act="reh-cancel">Cancel</button></div></div>`;
 }
 function saveReh(){
@@ -4913,14 +4945,16 @@ function tabRehearse(noSum){
     const nx=m.segs[i+1];
     if(prodr&&nx&&addDays(s.end,1)===nx.start)tl+=`<div class="shift"><button data-act="shift" data-i="${i}" data-d="1" title="Move the boundary one week later">+1 wk ${short[s.type]}</button><button data-act="shift" data-i="${i}" data-d="-1" title="Move the boundary one week earlier">+1 wk ${short[nx.type]}</button></div>`;
   });
-  const demand=m.alloc+m.def,bal=m.cap-demand;
-  const guide=!m.cap?`<div class="note warn">No rehearsal slots yet. ${prodr?'Set the timeframe and mark the periods on the Plan page.':'The producers have not marked the rehearsal periods yet.'}</div>`
-    :bal<0?`<div class="note warn">Allocation is ${r2(-bal)} over capacity. Lower some counts, or add rehearsal days on the Production Plan page.</div>`
-    :bal===0?`<div class="note ok">Every rehearsal slot is allocated.</div>`
-    :`<div class="note">${r2(bal)} rehearsal${bal===1?'':'s'} still to allocate.</div>`;
+  const demand=m.alloc+m.def,bal=+r2(m.cap-demand); /* rounded as it is shown: 0 over is not over */
+  const capK=!m.cap?'none':bal<0?'over':bal===0?'full':'left';
+  const guide=!m.cap?`<div class="note warn" data-nk="cap:none">No rehearsal slots yet. ${prodr?'Set the timeframe and mark the periods on the Plan page.':'The producers have not marked the rehearsal periods yet.'}</div>`
+    :bal<0?`<div class="note warn" data-nk="cap:over">Allocation is ${r2(-bal)} over capacity. Lower some counts, or add rehearsal days on the Production Plan page.</div>`
+    :bal===0?`<div class="note ok" data-nk="cap:full">Every rehearsal slot is allocated.</div>`
+    :`<div class="note" data-nk="cap:left">${r2(bal)} rehearsal${bal===1?'':'s'} still to allocate.</div>`;
+  forgetGot(k=>k.startsWith('cap:')&&k!=='cap:'+capK); /* a new situation is told again */
   /* the filter: a COS starts with their own sections */
   const shown=pfList(sc,done);
-  const mySum=mine.length&&!prodr?`<div class="note ok"><b>You are Chief of Section for:</b> <span dir="auto">${esc(mine.map(x=>x.name).join(', '))}</span>. You can change the rehearsals of the parts in ${mine.length>1?'these sections':'this section'}. Other parts are read only. Your sections have <b>${sc.filter(s=>mineIds.has(s.sec)).reduce((a,s)=>a+(+S.plan.alloc[s.id]||0),0)}</b> rehearsals allocated.</div>`
+  const mySum=mine.length&&!prodr?`<div class="note ok" data-nk="cos:${mine.map(x=>x.id).join()}"><b>You are Chief of Section for:</b> <span dir="auto">${esc(mine.map(x=>x.name).join(', '))}</span>. You can change the rehearsals of the parts in ${mine.length>1?'these sections':'this section'}. Other parts are read only. Your sections have <b>${sc.filter(s=>mineIds.has(s.sec)).reduce((a,s)=>a+(+S.plan.alloc[s.id]||0),0)}</b> rehearsals allocated.</div>`
     :(!prodr?`<div class="note warn">You are not assigned to a section yet, so you can only look. Ask a producer to choose you as Chief of Section.</div>`:'');
   const shr=sharedTime();
   const rows=shown.map((s,ix)=>{
@@ -5326,9 +5360,9 @@ function viewAvail(){
   const who=isProducer()?`<label class="f">Whose availability<select id="availWho">${all.map(x=>`<option value="${x.id}" ${p&&p.id===x.id?'selected':''}>${esc(x.name)}${x.id===ui.me?' (me)':''}</option>`).join('')}</select></label>`
     :(p&&!mine?`<p class="small muted">You are looking at <b dir="auto">${esc(p.name)}</b>'s times. <button class="btn sm" data-act="view-avail" data-id="${ui.me}">Back to mine</button></p>`:'');
   const left=`<div class="card">
-    ${ui.welcome&&p&&p.id===ui.welcome?`<div class="note ok">You are signed up, ${esc(p.name.split(' ')[0])}. Now add the dates and times you cannot make rehearsals.</div>`:''}
+    ${ui.welcome&&p&&p.id===ui.welcome?`<div class="note ok" data-clr="welcome">You are signed up, ${esc(p.name.split(' ')[0])}. Now add the dates and times you cannot make rehearsals.</div>`:''}
     ${who}
-    ${ui.availMsg?`<div class="note warn" role="alert">${esc(ui.availMsg)}</div>`:''}
+    ${ui.availMsg?`<div class="note warn" role="alert" data-clr="availMsg">${esc(ui.availMsg)}</div>`:''}
     ${p?(ui.limDraft?limForm():limList(p,edit)):'<p class="muted small">No one selected.</p>'}
   </div>`;
   const right=`<div class="card">${calendarHTML('avail',availCfg(p))}
@@ -5852,8 +5886,8 @@ function weekdayImpactHTML(ids,days,first,last,time,len){
     if(best!=null&&avg(best)<avg(w)-0.3){
       const hurt=Object.entries(st[best].who).filter(([id,n])=>n>=(st[w].who[id]||0)+2).map(([id])=>(S.people[id]||{}).name).filter(Boolean);
       const helped=Object.entries(st[w].who).filter(([id,n])=>n>=(st[best].who[id]||0)+2).map(([id])=>(S.people[id]||{}).name).filter(Boolean);
-      notes+=`<div class="note small"><b>${DOW[w]} → ${DOW[best]}:</b> on average ${r1(avg(w))} people are unavailable on ${DOW[w]}, and ${r1(avg(best))} on ${DOW[best]}${helped.length?`. Benefit: ${helped.slice(0,4).map(esc).join(', ')} could attend more often`:''}${hurt.length?`. Price: ${hurt.slice(0,4).map(esc).join(', ')} would miss more`:''}.</div>`;
-    }else notes+=`<div class="note ok small"><b>${DOW[w]}</b> is among the best days: ${r1(avg(w))} unavailable on average${worst.length?` (most often ${worst.join(', ')})`:''}.</div>`;
+      notes+=`<div class="note small" data-nk="wd:${space}:${w}>${best}"><b>${DOW[w]} → ${DOW[best]}:</b> on average ${r1(avg(w))} people are unavailable on ${DOW[w]}, and ${r1(avg(best))} on ${DOW[best]}${helped.length?`. Benefit: ${helped.slice(0,4).map(esc).join(', ')} could attend more often`:''}${hurt.length?`. Price: ${hurt.slice(0,4).map(esc).join(', ')} would miss more`:''}.</div>`;
+    }else notes+=`<div class="note ok small" data-nk="wd:${space}:${w}"><b>${DOW[w]}</b> is among the best days: ${r1(avg(w))} unavailable on average${worst.length?` (most often ${worst.join(', ')})`:''}.</div>`;
   });
   return `<div class="groupbox"><span class="small muted"><b>Average people unavailable per rehearsal, by weekday</b></span><div class="chips">${[1,2,3,4,5,6,0].map(cell).join('')}</div>${notes}</div>`;
 }
@@ -5985,7 +6019,7 @@ function orchFileCard(){
     const sel=(k,label,html)=>`<label class="f">${label}<select data-act="ocols-set" data-k="${k}">${html}</select></label>`;
     let pv='';
     try{const p=parseOrchSheets(c.sheets,o);pv=`<p class="small"><b>${p.items.length}</b> parts and <b>${p.instruments.length}</b> instruments would be read.</p><div class="tblwrap" style="max-height:200px;overflow:auto"><table class="small"><thead><tr><th>#</th><th>Part</th><th>Type</th><th>Hours</th><th>Instruments</th></tr></thead><tbody>${p.items.slice(0,6).map(x=>`<tr><td>${esc(x.num)}</td><td dir="auto">${esc(x.title)}</td><td dir="auto">${esc(x.type)}</td><td>${x.hours==null?'':r2(x.hours)}</td><td dir="auto">${esc(p.instruments.filter(i=>x.play[i]!=='none').map(i=>i+(x.play[i]==='part'?' (part)':'')).join(', ')).slice(0,140)}</td></tr>`).join('')}</tbody></table></div>`}
-    catch(e){pv=`<div class="note warn small" role="status">${esc(e.message||'Nothing was read with these columns.')}</div>`}
+    catch(e){pv=`<div class="note warn small" role="status" data-mem>${esc(e.message||'Nothing was read with these columns.')}</div>`}
     map=`<div class="groupbox" style="gap:10px"><b>Which columns hold what?</b> <span class="small muted">${c.found?'Found in':'Could not be recognised in'} <span dir="auto">${esc(c.fileName)}</span>. Change any that are wrong.</span>
       <div class="formgrid">${c.sheets.length>1?sel('sheet','Sheet',c.sheets.map((x,i)=>`<option value="${i}" ${o.sheet===i?'selected':''}>${esc(x.name||('Sheet '+(i+1)))}</option>`).join('')):''}
         ${sel('hdr','Row with the column titles',Array.from({length:Math.min(10,Math.max(1,sh.rows.length))},(_,i)=>`<option value="${i}" ${hdr===i?'selected':''}>Row ${i+1}</option>`).join(''))}
@@ -5995,7 +6029,7 @@ function orchFileCard(){
   }
   return `<div class="card" id="orchFileCard"><div class="row between"><div><h2>Orchestra parts file</h2></div>
     ${can?`<div class="row" data-keep><label class="btn ${f?'':'pri'}" style="cursor:pointer">${f?'Upload another file':'Upload a parts file'}<input type="file" id="orchFile" accept=".xlsx,.csv,.tsv" hidden></label>${f?'<button type="button" class="btn" data-act="orch-file-clear" title="Go back to the songs of the script">Use the script’s songs</button>':''}</div>`:''}</div>
-    ${info}${ui.orchMsg?`<div class="note warn small" role="status">${esc(ui.orchMsg)}</div>`:''}${map}</div>`;
+    ${info}${ui.orchMsg?`<div class="note warn small" role="status" data-clr="orchMsg">${esc(ui.orchMsg)}</div>`:''}${map}</div>`;
 }
 function orchPartsCard(){
   const songs0=orchSongs(),ed=!!ui.edit.orch,can=orchManage(),all=instList();
@@ -6015,7 +6049,7 @@ function orchPartsCard(){
   const crew=all.map(x=>{const n=peopleFor(x).length;return `<span class="chip ${n?'':'warn'}" title="${n?'':'Nobody plays this yet'}">${esc(x)} · ${n}</span>`}).join('');
   return `<div class="card" data-scope="orch"><div class="row between"><div><h2>Orchestra parts</h2></div>${can?editBar('orch'):''}</div>
     <div class="chips">${crew}</div>
-    ${ui.orchRowMsg?`<div class="note warn small" role="status">${esc(ui.orchRowMsg)}</div>`:''}
+    ${ui.orchRowMsg?`<div class="note warn small" role="status" data-clr="orchRowMsg">${esc(ui.orchRowMsg)}</div>`:''}
     ${orchBar}
     ${ed&&orchProducer()?`<div class="row" data-keep><input type="text" id="o-newinst" dir="auto" placeholder="Another instrument" style="max-width:220px"><button type="button" class="btn sm" data-act="o-addinst">Add instrument</button></div>`:''}
     ${songs0.length&&!songs.length?'<div class="empty"><b>No songs here</b><span class="muted small">Nothing matches this filter.</span></div>':songs.length?`<div class="tblwrap scroll"><table class="tbl plan"><thead><tr><th>#</th><th>Song</th><th>${orchFile()?'Type · est. hours':'Act'}</th><th>Instruments needed</th><th title="${oHrs()?'The rehearsal time the song needs':'Rehearsals the song needs'}">${oHrs()?'Hours':'Rehearsals'}</th><th>Scheduled</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`
@@ -6117,7 +6151,7 @@ function orchPlannerCard(){
       <div class="chips">${(o.frozenRanges||[]).slice().sort().map(q=>{const x=rangeOf(q),f=z=>fmtDate(z,{day:'numeric',month:'short'});return `<span class="chip warn">❄ ${x.from===x.to?f(x.from):f(x.from)+' – '+f(x.to)} <button type="button" class="btn sm" style="padding:0 6px" data-act="o-unfreeze-range" data-r="${esc(q)}" title="Unfreeze this period">✕</button></span>`}).join('')||'<span class="small muted">No frozen periods.</span>'}</div></div>
     <div class="row"><button class="btn pri" data-act="o-suggest" ${why||ui.orchBusy?'disabled':''}>${ui.orchBusy?'Finding the best plan…':'Suggest a plan'}</button>${ui.orchBusy?snailRun():''}${pr&&!ui.orchBusy?`<button class="btn" data-act="o-publish" data-sp="orch" title="Show the current schedule to everybody on the Calendar page">Publish schedule</button>`:''}
       <span class="small muted" role="status">${ui.orchBusy?'Trying many ways to place the songs, up to 9 seconds.':(ui.orchErr?`<span style="color:var(--bad)">${esc(ui.orchErr)}</span>`:why)}</span></div>
-    ${ui.orchNote?`<div class="note warn small" role="status">${esc(ui.orchNote)}</div>`:''}${orchHistHTML()}
+    ${ui.orchNote?`<div class="note warn small" role="status" data-clr="orchNote">${esc(ui.orchNote)}</div>`:''}${orchHistHTML()}
     ${g?`<div class="groupbox" style="gap:8px"><div><b>Last suggestion</b> <span class="small muted">· ${esc(new Date(g.at).toLocaleString())}</span></div><div class="chips"><span class="chip ok">${sev.length} rehearsal${sev.length===1?'':'s'} suggested</span>${bad?`<span class="chip bad">${bad} with an unavailable player (red on the calendar)</span>`:''}${open?`<span class="chip warn">${open} song${open===1?'':'s'} not fully scheduled</span>`:''}</div></div>`:''}`:''}
     <div class="seg2" role="tablist" aria-label="Show the plan by"><button type="button" class="${foc==='reh'?'on':''}" data-act="plan-focus" data-k="reh">By rehearsal</button><button type="button" class="${foc==='part'?'on':''}" data-act="plan-focus" data-k="part">By song</button></div>
     ${foc==='reh'?orchRehTable():orchSongTable()}</div>`;
@@ -6745,7 +6779,7 @@ function colsCard(){
   try{
     const p=parsePartsSheets(c.sheets,o),chars=p.matrix?(p.characters||[]).length:(p.cands||[]).length;
     pv=`<p class="small"><b>${p.scenes.length}</b> parts and <b>${chars}</b> characters would be read.</p><div class="tablewrap" style="max-height:220px;overflow:auto"><table class="small"><thead><tr><th>#</th><th>Part</th><th>Type</th><th>Participants</th></tr></thead><tbody>${p.scenes.slice(0,8).map(x=>`<tr><td>${esc(x.num||'')}</td><td dir="auto">${esc(x.title)}</td><td>${esc(kindLabel(x))}</td><td dir="auto">${esc((x.parts||[]).slice(0,8).join(', '))}${(x.parts||[]).length>8?' …':''}</td></tr>`).join('')}</tbody></table></div>`;
-  }catch(e){pv=`<div class="note warn small" role="status">${esc(e.message||'Nothing was read with these columns.')}</div>`}
+  }catch(e){pv=`<div class="note warn small" role="status" data-mem>${esc(e.message||'Nothing was read with these columns.')}</div>`}
   return `<div class="card" id="colsCard" style="border:2px solid var(--accent)">
     <div><h2>Which columns hold what?</h2><p class="muted small">${c.found?'These are the columns found in':'The columns of'} <b dir="auto">${esc(c.fileName||'the file')}</b> ${c.found?'.':'could not be recognised.'}</p></div>
     <div class="formgrid">
@@ -7073,6 +7107,7 @@ document.addEventListener('click',e=>{
     case 'cols-ok':{if(!ui.cols)break;try{const c=ui.cols,p=buildParts(c.sheets,c.o);ui.cols=null;startPartsReview(p,c.fileName)}catch(e){ui.cols.err=e.message||'';ui.scriptMsg=esc(e.message||'Nothing was read with these columns.');ui.scriptWarn=true;render()}break}
     case 'cols-cancel':{ui.cols=null;render();break}
     case 'hours-fix':{const sp=d.sp==='orch'?'orch':'cast';if(sp==='orch'?!orchProducer():!isProducer())break;fixHours(sp);commit();break}
+    case 'got-it':gotIt(d.k);render();break;
     case 'hours-ok':if(ui.hoursMsg)delete ui.hoursMsg[d.sp];render();break;
     case 'comp-open':ui.comp=d.id;render();break;
     case 'comp-close':ui.comp=null;render();break;
@@ -7225,6 +7260,7 @@ document.addEventListener('change',e=>{
   if(el.dataset&&el.dataset.done!==undefined){const ev=doneEv(el.dataset.done);if(!ev||!canMarkDone(ev)){render();return}
     if(el.checked){markDone(ev);saveDone()}else{el.checked=true;doneDialog(ev)}return}
   if(el.name==='f-kind'){umChanged();return}
+  if(el.type==='file')ui.gotMem=null;
   if(el.id==='rhFile'){if(el.files[0]&&isAdmin())readRhFile(el.files[0]);return}
   if(el.dataset&&el.dataset.rhwho!==undefined){if(ui.rh){ui.rh.ppl[el.dataset.rhwho]=el.value;render()}return}
   if(el.dataset&&el.dataset.rhadopt!==undefined){if(ui.rh){ui.rh.adopt=el.checked;render()}return}
