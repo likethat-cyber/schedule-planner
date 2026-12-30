@@ -28,7 +28,7 @@ Never show "+5" for what does not fit: `moreHTML()` shows the first few and an a
 
 The owner's standing rule: a fix leaves no leftovers. Before fixing, list every route by which the wrong thing can appear, and close all of them through one shared function: both planners (cast and orchestra), a restored plan, a compensation, the event forms, publishing (all, a day, an event), changed settings, frozen events, and what is already saved or already published by an older version. Add a test that goes through all the routes.
 
-The rehearsal's hours are the example: `hoursOf`, `evOff`, `cutToHours`, `hoursInPlan`, `offList`, `fixHours`. Only an event by hand may be outside them.
+The rehearsal's hours are the example: `hoursOf`, `evOff`, `moveInside`, `hoursInPlan`, `offList`, `fixHours`. Suggested events outside them are moved inside, never removed; only an event by hand may be outside.
 
 ## Past rehearsals
 

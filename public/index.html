@@ -476,6 +476,7 @@ tr.has-plus{position:relative}
 @keyframes flash{0%,35%{outline:3px solid var(--accent);outline-offset:3px}100%{outline:3px solid transparent;outline-offset:3px}}
 .leave-box{background:var(--surface);color:var(--ink);border-radius:14px;max-width:460px;width:100%;margin:auto;padding:22px;display:flex;flex-direction:column;gap:14px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
 .donebox{display:inline-flex;align-items:center;gap:8px;min-height:32px;cursor:pointer;font-weight:600}.donebox input{width:20px;height:20px;accent-color:var(--accent);cursor:pointer}
+.castlist{list-style:none;margin:0;padding:0;display:grid;gap:3px}.castlist li{line-height:1.45;overflow-wrap:anywhere}.castlist .casst{padding-inline-start:14px}.chip.clim{font-size:11px;padding:0 7px}
 .leave-box .row{flex-wrap:wrap;gap:10px}
 .leave-box .btn{padding:11px 16px;font-size:15px}
 .missline{margin-top:2px}.m-core{color:var(--bad)}.m-light{color:var(--muted);opacity:.85}.m-light i{font-style:italic}
@@ -540,7 +541,7 @@ button.more{border:0;background:transparent;text-align:left;font:inherit;font-si
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-30 · 165. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-30 · 166. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1973,9 +1974,19 @@ const castN=s=>(s.parts||[]).length;
 const castTip=s=>`${castN(s)} role${castN(s)===1?'':'s'} listed. The instructors are in their own column`+((s.ens||[]).length?`; ${s.ens.length} ensemble not counted`:'');
 const partSizeTip=s=>`${(s.parts||[]).length} characters + ${sceneInstructors(s).length} instructor${sceneInstructors(s).length===1?'':'s'}${(s.staff||[]).length?'':' (the Chief of Section by default)'}${(s.ens||[]).length?`. ${s.ens.length} ensemble not counted`:''}`;
 const rowFlags=s=>{const a=[];if(!s.sec||!sectionById(s.sec)||!(s.types||[]).length)a.push('miss');if((s.ens||[]).length||(s.maybe||[]).length)a.push('ens');return a.join(' ')};
+/* who is in a part, to read without editing: a line for each character, with who plays it and what is special about it, and the assistants under it */
+function castListHTML(s){
+  const W=partWorks(s),lim=per=>per.every(x=>x===per[0])?(per[0]==='req'?'':per[0]==='sup'?'supporting':'not needed'):W.map((k,i)=>per[i]==='req'?'':(per[i]==='sup'?'supporting in ':'not in ')+WORK[k].name.toLowerCase()).filter(Boolean).join(', ');
+  const chip=t=>t?` <span class="chip clim">${esc(t)}</span>`:'';
+  const rows=(s.parts||[]).map(r=>{
+    const who=peopleFor(r).map(p=>p.name),as=assistantsRaw(r).map(a=>{const l=lim(W.map(k=>asstStat(s,r,a.id,k)));return `<div class="casst"><span dir="auto">${esc(a.name)}</span> <span class="chip clim">assistant${l&&l!=='supporting'?' · '+esc(l):''}</span></div>`}).join('');
+    return `<li><b dir="auto">${esc(r)}</b>${s.marks&&s.marks[r]==='voice'?' <span class="muted">(voice)</span>':''}${who.length?` <span dir="auto">· ${esc(who.join(', '))}</span>`:' <span class="muted">· not cast yet</span>'}${chip(lim(W.map(k=>roleStat(s,r,k))))}${as}</li>`}).join('');
+  return rows?`<ul class="castlist">${rows}</ul>`:'';
+}
 function charsCellHTML(s,names){
+  const read=!(ui.edit&&ui.edit.parts&&canAlloc(s));
   const parts=names!==undefined?names:esc((s.parts||[]).join(', '));
-  return `${parts||'<span class="muted">No one listed</span>'}${typeof thirdHTML==='function'?thirdHTML(s):''}${s.all?'<div class="small muted">+ everyone in the scene (ALL)</div>':''}${(s.ens||[]).length?`<div class="small ensline" dir="auto"><b>Ensemble:</b> ${esc(s.ens.join(', '))}</div>`:''}${(s.maybe||[]).length?`<div class="small muted" dir="auto"><b>Not sure:</b> ${esc(s.maybe.join(', '))}</div>`:''}`;
+  return `${read?castListHTML(s)||(s.all||(s.ens||[]).length?'':'<span class="muted">No one listed</span>'):(parts||'<span class="muted">No one listed</span>')+thirdHTML(s)}${s.all?'<div class="small muted">+ everyone in the scene (ALL)</div>':''}${(s.ens||[]).length?`<div class="small ensline" dir="auto"><b>Ensemble:</b> ${esc(s.ens.join(', '))}</div>`:''}${(s.maybe||[]).length?`<div class="small muted" dir="auto"><b>Not sure:</b> ${esc(s.maybe.join(', '))}</div>`:''}`;
 }
 const rehLen=()=>+S.plan.rehLen||120;
 /* a frozen day keeps its events when a new plan is suggested: nothing on it is changed and nothing is added to it */
@@ -2004,17 +2015,61 @@ function cutToHours(e,sp){
   if(b-a<MINLEN)return false;
   e.time=fmtT(a);e.len=b-a;return true;
 }
-/* the coming events of a list that are outside the hours are cut back or left out; a part that loses its time goes back to Left to schedule. Returns how many changed. */
-function keepHours(evs,sp,pick){
-  let n=0;const out=evs.filter(e=>{if(!pick(e)||dayBegan(sp,e.date)||!evOff(e,sp))return true;n++;return cutToHours(e,sp)});
-  if(n&&sp==='cast'){const by={};out.forEach(e=>{if(e.dbl)(by[e.dbl]=by[e.dbl]||[]).push(e)});Object.values(by).forEach(l=>{if(l.length===1){delete l[0].dbl;delete l[0].dblAuto}})}
-  return {evs:out,n};
+/* Moves what is outside the hours back inside them. Nothing is taken out: first the evening itself makes room (its rehearsals move earlier or later, in the same order), then a free time on the same day, then a free time on another rehearsal day, and at the very end the event is shortened to the longest free time. What has no room at all stays where it is, and the notice says so.
+   L: the events; o: {sp, off(e), can(e): may be moved, len(e), people(e), must(e): who has to be there, days(e): other days it may go to}. Returns the ids that changed. */
+function moveInside(L,o){
+  const done=new Set(),end=e=>toMin(e.time)+o.len(e),timed=d=>L.filter(x=>x.date===d&&x.time&&!x.auto);
+  const miss=(e,d,t)=>unavailable(o.people(e),d,t,t+o.len(e),false).length,no=(e,d,t)=>unavailable(o.must(e),d,t,t+o.len(e),false).length;
+  const put=(e,d,t)=>{if(e.date!==d||toMin(e.time)!==t){if(!o.len0(e))e.len=o.len(e);e.date=d;e.time=fmtT(t);done.add(e.id)}};
+  [...new Set(L.filter(o.off).map(e=>e.date))].sort().forEach(d=>{
+    const [w0,w1]=hoursOf(o.sp,d);
+    /* the whole evening makes room, in the same order; what runs at the same time stays together */
+    const cl=[];timed(d).sort((a,b)=>toMin(a.time)-toMin(b.time)).forEach(e=>{const c=cl[cl.length-1],a=toMin(e.time);if(c&&a<c.b){c.evs.push(e);c.b=Math.max(c.b,end(e))}else cl.push({evs:[e],a,b:end(e)})});
+    let lim=w0;cl.forEach(c=>{c.n=Math.max(c.a,lim);lim=c.n+c.b-c.a});
+    lim=w1;cl.slice().reverse().forEach(c=>{c.n=Math.min(c.n,lim-(c.b-c.a));lim=c.n});
+    const mv=[];cl.forEach(c=>{if(c.n!==c.a)c.evs.forEach(e=>mv.push([e,toMin(e.time)+c.n-c.a]))});
+    let shift=null;
+    if(cl.length&&cl[0].n>=w0&&mv.every(([e,t])=>o.can(e)&&no(e,d,t)<=no(e,d,toMin(e.time))))shift=mv.reduce((q,[e,t])=>q+Math.max(0,miss(e,d,t)-miss(e,d,toMin(e.time))),0);
+    if(shift===0){mv.forEach(([e,t])=>put(e,d,t));return}
+    /* one at a time: a free time on this day, or on another one */
+    const units=[];timed(d).filter(e=>o.off(e)&&o.can(e)).forEach(e=>{const u=units.find(q=>q[0].time===e.time);if(u)u.push(e);else units.push([e])});
+    const places=units.map(u=>{const D=Math.max(...u.map(o.len));let best=null;
+      const look=(day,far,D)=>{const [a,b]=hoursOf(o.sp,day),busy=timed(day).filter(x=>!u.includes(x)).map(x=>[toMin(x.time),end(x)]);
+        for(let t=a;t+D<=b;t+=5){if(busy.some(([x,y])=>x<t+D&&t<y)||u.some(e=>no(e,day,t)))continue;
+          const c=u.reduce((q,e)=>q+miss(e,day,t),0)*10+(far?15+far*0.3:0)+Math.abs(t-toMin(u[0].time))/1000;if(!best||c<best.c)best={c,day,t,D}}};
+      const ds=u.map(e=>new Set(o.days(e))),other=ds.length?[...ds[0]].filter(x=>x!==d&&ds.every(q=>q.has(x))):[];
+      const tryLen=n=>{look(d,0,n);other.forEach(x=>look(x,Math.abs((parseISO(x)-parseISO(d))/864e5),n))};
+      tryLen(D);for(let n=Math.floor((D-1)/5)*5;!best&&n>=MINLEN;n-=5)tryLen(n); /* no room for all of it: the longest that fits */
+      return best});
+    if(shift!==null&&(places.some(p=>!p)||shift*10<=places.reduce((q,p)=>q+p.c,0))){mv.forEach(([e,t])=>put(e,d,t));return}
+    units.forEach((u,k)=>{const p=places[k];
+      const D=p&&p.D,free=p&&!timed(p.day).some(x=>!u.includes(x)&&toMin(x.time)<p.t+D&&p.t<end(x));
+      if(free){u.forEach(e=>{if(o.len(e)>D){e.len=D;done.add(e.id)}put(e,p.day,p.t)});return}
+      u.forEach(e=>{if(cutToHours(e,o.sp))done.add(e.id)})});
+  });
+  return done;
+}
+/* the days a suggested event may go to: a coming rehearsal day that allows it, without its part, and in the order vocal, choreo, acting */
+function daysFor(e,sp){
+  if(sp==='orch')return orchDates();
+  const run=actRunDate(),ids=resolveIds(e),same=S.plan.events.filter(x=>x!==e&&x.type==='rehearsal'&&x.mode!=='full'&&resolveIds(x).some(i=>ids.includes(i)));
+  return plannedDates().filter(d=>d!==run&&!stayDay(d)&&(!run||(e.date<run)===(d<run))&&dayAllowsEv(d,e)&&!S.plan.events.some(x=>x.date===d&&x.mode==='full')&&
+    same.every(x=>x.date!==d&&!(e.work&&x.work&&e.work!==x.work&&(WORK_ORDER.indexOf(e.work)<WORK_ORDER.indexOf(x.work)?d>x.date:d<x.date))));
 }
 function hoursInPlan(sp,frozenToo){
-  const o=sp==='orch'?S.plan.orch:S.plan,x=keepHours(o.events||[],sp,e=>e.sug||(frozenToo&&e.frz));
-  if(x.n){o.events=x.evs;released.add(sp==='orch'?'orch':'events')}
-  return x.n;
+  const o=sp==='orch'?S.plan.orch:S.plan,ok=e=>!!(e.sug||(frozenToo&&e.frz)),cond=sp==='orch'?peopleFor('Conductor').map(p=>p.id):[];
+  const off=e=>ok(e)&&!dayBegan(sp,e.date)&&evOff(e,sp);
+  if(!(o.events||[]).some(off))return new Set();
+  const was=new Map(o.events.map(e=>[e.id,spLen(sp,e)]));
+  const ch=moveInside(o.events,{sp,off,can:e=>ok(e)&&(sp==='orch'||(e.type==='rehearsal'&&!e.actrun)),len:e=>spLen(sp,e),len0:e=>+e.len,people:e=>sp==='orch'?orchEvPeople(e):eventParticipants(e),must:e=>sp==='orch'?cond:eventInstructors(e).map(x=>x.p.id),days:e=>daysFor(e,sp)});
+  if(ch.size){
+    if(sp==='cast'){o.events.filter(e=>ch.has(e.id)).forEach(e=>{if(e.dbl&&!o.events.some(x=>x!==e&&x.dbl===e.dbl&&x.date===e.date&&x.time===e.time))leaveDouble(e)});applyLocations()}
+    released.add(sp==='orch'?'orch':'events');
+    ui.hoursMsg={...(ui.hoursMsg||{}),[sp]:o.events.filter(e=>ch.has(e.id)).map(e=>offTxt({date:e.date,time:e.time,len:spLen(sp,e),title:sp==='orch'?orchTitle(e):contentLabel(e)})+(spLen(sp,e)<was.get(e.id)?' (shortened from '+was.get(e.id)+' min)':''))};
+  }
+  return ch;
 }
+const offTxt=x=>`${fmtD(x.date)} ${x.time}–${fmtT(toMin(x.time)+x.len)} · ${x.title}`;
 /* a published event outside the hours that nobody put there by hand: a suggestion, or one left from a plan that was replaced */
 function pubOff(x,sp){
   if(x.kind!==sp||(sp==='cast'&&x.type!=='rehearsal')||dayBegan(sp,x.date)||!outOfHours(sp,x.date,x.time,x.len))return false;
@@ -2030,19 +2085,28 @@ function offList(sp){
 }
 function offNoticeHTML(sp){
   if(sp==='orch'?!orchProducer():!isProducer())return '';
-  const l=offList(sp);if(!l.length)return '';
-  return `<div class="note warn small notice" role="status" data-off="${sp}"><div><div><b>Outside the rehearsal hours:</b> ${moreHTML(l.map(x=>`<span dir="auto">${esc(fmtD(x.date))} ${esc(x.time)}–${esc(fmtT(toMin(x.time)+x.len))} · ${esc(x.title)}</span>`),3,'off'+sp)}</div></div><button type="button" class="btn sm" data-act="hours-fix" data-sp="${sp}">Remove them</button></div>`;
+  const l=offList(sp),mv=(ui.hoursMsg||{})[sp]||[],list=(a,k)=>moreHTML(a.map(t=>`<span dir="auto">${esc(t)}</span>`),3,k+sp,'<br>');
+  return (l.length?`<div class="note warn small notice" role="status" data-off="${sp}"><div><div><b>${ui.hoursStuck&&ui.hoursStuck[sp]?'No free time inside the rehearsal hours for:':'Outside the rehearsal hours:'}</b><br>${list(l.map(offTxt),'off')}</div></div><button type="button" class="btn sm" data-act="hours-fix" data-sp="${sp}">Move into the hours</button></div>`:'')+
+    (mv.length?`<div class="note ok small notice" role="status" data-moved="${sp}"><div><div><b>Moved into the rehearsal hours:</b><br>${list(mv,'mv')}</div></div><button type="button" class="btn sm" data-act="hours-ok" data-sp="${sp}">Got it</button></div>`:'');
 }
-/* takes everything outside the hours out of the plan and out of what is published, in one go */
+/* moves everything outside the hours back inside them, in the plan and in what is published, in one go */
 function fixHours(sp){
-  const n=offList(sp).length;if(!n)return;
-  hoursInPlan(sp,true);
-  const pub=S.plan.pub&&S.plan.pub[sp];
-  if(pub&&pub.events.some(x=>pubOff(x,sp))){
-    const ev=pub.events.map(x=>{if(!pubOff(x,sp))return x;const y={...x};return cutToHours(y,sp)?y:null}).filter(Boolean);
-    S.plan.pub[sp]={...pub,at:new Date().toISOString(),events:ev};released.add('pub');PUBMEMO=null;
+  if(!offList(sp).length)return;
+  const ch=hoursInPlan(sp,true),pub=S.plan.pub&&S.plan.pub[sp];let n=ch.size;
+  if(pub){
+    const E=sp==='orch'?S.plan.orch.events:S.plan.events,by=new Map(E.map(e=>[e.id,e])),ev=clone(pub.events);let any=false;
+    /* a published event follows its event in the plan */
+    ev.forEach(x=>{const e=by.get(x.id);if(!e||!(ch.has(x.id)||pubOff(x,sp))||evOff(e,sp))return;const loc=sp==='orch'?null:{loc:e.loc||'',addr:locAddr(e),locDef:e.locDef||''};if(!ch.has(x.id))n++;Object.assign(x,{date:e.date,time:e.time,len:spLen(sp,e)},loc||{});any=true});
+    /* what is left from a plan that was replaced has no event to follow: its published evening makes room */
+    if(ev.some(x=>!by.has(x.id)&&pubOff(x,sp))){
+      const mine=ev.filter(x=>x.kind===sp||x.kind==='uni'),own=x=>{const e=by.get(x.id);return x.kind===sp&&!by.has(x.id)||!!(e&&(e.sug||e.frz)&&x.kind===sp)};
+      const c2=moveInside(mine,{sp,off:x=>!by.has(x.id)&&pubOff(x,sp),can:own,len:x=>+x.len,len0:x=>+x.len,people:x=>x.who||[],must:()=>[],days:()=>[]});
+      if(c2.size){any=true;n+=c2.size;ui.hoursMsg={...(ui.hoursMsg||{}),[sp]:[...((ui.hoursMsg||{})[sp]||[]),...ev.filter(x=>c2.has(x.id)).map(offTxt)]}}
+    }
+    if(any){ev.sort((a,b)=>a.date.localeCompare(b.date)||(a.time||'').localeCompare(b.time||''));S.plan.pub[sp]={...pub,at:new Date().toISOString(),events:ev};released.add('pub');PUBMEMO=null}
   }
-  auditLog('edit','Removed '+n+' '+(sp==='orch'?'orchestra ':'')+'event'+(n===1?'':'s')+' outside the rehearsal hours, from the plan and from the published schedule');
+  ui.hoursStuck={...(ui.hoursStuck||{}),[sp]:offList(sp).length>0};
+  if(n)auditLog('edit','Moved '+n+' '+(sp==='orch'?'orchestra ':'')+'event'+(n===1?'':'s')+' into the rehearsal hours, in the plan and in the published schedule');
 }
 /* ---------- what took place and what was not completed ----------
    A past rehearsal counts as completed. When somebody takes the tick off, the page asks how much time each of its parts still needs; that time is added to the part's allocation (to the kind of work of the event), so the next plan schedules it. Putting the tick back takes the time off again.
@@ -3218,15 +3282,18 @@ function tabScript(){
   const order=ui.planOrd?ordI:sc.map((s,i)=>i).filter(i=>keepIds.has(sc[i].id));
   order.forEach(i=>{const s=sc[i];
     if(!ui.planOrd&&s.act!==lastAct){lastAct=s.act;if(s.act&&sc.some(x=>x.act===s.act&&keepIds.has(x.id)))rows+=`<tr class="act"><td colspan="10" dir="auto">${esc(s.act.toUpperCase())}</td></tr>`}
+    const ed=!!ui.edit.parts,secN=(sectionById(s.sec)||{}).name,none='<span class="muted">—</span>';
     rows+=`<tr class="${rowFlags(s)}"><td class="c small muted">${i+1}</td>
-    <td><select data-act="sf" data-i="${i}" data-f="kind" aria-label="Type">${['scene','song','video','part'].map(k=>`<option value="${k}" ${s.kind===k&&!(s.types&&s.types.length>1)?'selected':''}>${KIND_EN[k]}</option>`).join('')}${s.types&&s.types.length>1?`<option value="${s.kind}" selected>${esc(kindLabel(s))}</option>`:''}</select></td>
+    ${ed?`<td><select data-act="sf" data-i="${i}" data-f="kind" aria-label="Type">${['scene','song','video','part'].map(k=>`<option value="${k}" ${s.kind===k&&!(s.types&&s.types.length>1)?'selected':''}>${KIND_EN[k]}</option>`).join('')}${s.types&&s.types.length>1?`<option value="${s.kind}" selected>${esc(kindLabel(s))}</option>`:''}</select></td>
 
     <td style="min-width:190px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="title" value="${esc(s.title)}" aria-label="Title"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="titleHe" value="${esc(s.titleHe||'')}" placeholder="Hebrew name" aria-label="Hebrew name" style="margin-top:4px">${unschedFlag(s)}${s.pic?`<div class="small muted" dir="auto">${esc(s.pic)}</div>`:''}</td>
-    <td style="min-width:90px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="act" value="${esc(s.act||'')}" aria-label="Act"></td>
+    <td style="min-width:90px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="act" value="${esc(s.act||'')}" aria-label="Act"></td>`:`<td><span class="kind ${s.kind}">${esc(kindLabel(s))}</span></td>
+    <td dir="auto" style="min-width:170px"><b>${esc(s.title||sceneLabel(s))}</b>${s.titleHe?`<div class="small" dir="auto">${esc(s.titleHe)}</div>`:''}${unschedFlag(s)}${s.pic?`<div class="small muted" dir="auto">${esc(s.pic)}</div>`:''}</td>
+    <td class="small nowrap" dir="auto">${esc(s.act||'')||none}</td>`}
     <td class="c">${ppCell(s)}</td>
-    <td style="min-width:120px"><select data-act="sf" data-i="${i}" data-f="sec" aria-label="Section"><option value="">—</option>${sections().map(x=>`<option value="${x.id}" ${s.sec===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></td>
+    ${ed?`<td style="min-width:120px"><select data-act="sf" data-i="${i}" data-f="sec" aria-label="Section"><option value="">—</option>${sections().map(x=>`<option value="${x.id}" ${s.sec===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></td>`:`<td class="small" dir="auto" style="min-width:110px">${secN?esc(secN):none}</td>`}
     <td class="c" title="${esc(castTip(s))}"><b>${castN(s)}</b></td>
-    <td style="min-width:210px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="parts" value="${esc(s.parts.join(', '))}" aria-label="Participants">${thirdHTML(s)}${s.all?'<div class="small muted">+ everyone in the scene (ALL)</div>':''}${(s.ens||[]).length?`<div class="small ensline" dir="auto"><b>Ensemble:</b> ${esc(s.ens.join(', '))}</div>`:''}${(s.maybe||[]).length?`<div class="small muted" dir="auto"><b>Not sure:</b> ${esc(s.maybe.join(', '))}</div>`:''}</td>
+    ${ed?`<td style="min-width:210px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="parts" value="${esc(s.parts.join(', '))}" aria-label="Participants">${thirdHTML(s)}${s.all?'<div class="small muted">+ everyone in the scene (ALL)</div>':''}${(s.ens||[]).length?`<div class="small ensline" dir="auto"><b>Ensemble:</b> ${esc(s.ens.join(', '))}</div>`:''}${(s.maybe||[]).length?`<div class="small muted" dir="auto"><b>Not sure:</b> ${esc(s.maybe.join(', '))}</div>`:''}</td>`:`<td class="small" style="min-width:260px">${charsCellHTML(s)}</td>`}
     <td class="stcell">${staffCell(s)}</td>
     <td class="menucell"><button class="kebab" data-act="row-menu" data-i="${i}" aria-label="Row options" aria-haspopup="menu" aria-expanded="${ui.menuRow===i}">⋯</button>${ui.menuRow===i?`<div class="rowmenu" role="menu"><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="up" ${i===0?'disabled':''}>Move up</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="down" ${i===sc.length-1?'disabled':''}>Move down</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="top" ${i===0?'disabled':''}>Move to the top</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="bottom" ${i===sc.length-1?'disabled':''}>Move to the bottom</button>${isProducer()?`<button role="menuitem" data-act="add-scene" data-at="${i}">Add a part below</button><button role="menuitem" class="danger" data-act="del-scene" data-i="${i}">Remove</button>`:''}</div>`:''}</td></tr>`;
   });
@@ -3242,7 +3309,7 @@ function tabScript(){
   <div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and People</h2><p class="muted small">${sc.length} parts</p></div><div class="row">${ui.edit.parts&&isProducer()?`<label class="f" style="flex-direction:row;align-items:center;gap:6px"><span class="small">Add</span><select id="add-at" aria-label="Where to add the new part" style="max-width:240px"><option value="">at the end</option>${sc.map((s,i)=>`<option value="${i}">after ${i+1}. ${esc((s.title||sceneLabel(s)).slice(0,32))}</option>`).join('')}</select></label><button class="btn sm" data-act="add-scene">Add scene or song</button>`:''}${editBar('parts')}</div></div>
     <datalist id="partList">${PART_SUGGEST.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
     ${sc.length?pfBar():''}
-    ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Type</th><th>Title</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="The number of roles listed in the next column">Roles</th><th>Participants (comma separated)</th><th>Instructors</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${rows?'':'<div class="empty"><b>No part matches the filters</b></div>'}`
+    ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Type</th><th>Title</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="The number of roles listed in the next column">Roles</th><th>Participants${ui.edit.parts?' (comma separated)':''}</th><th>Instructors</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${rows?'':'<div class="empty"><b>No part matches the filters</b></div>'}`
     :`<div class="empty"><b>No scenes yet</b></div>`}</div>`;
 }
 
@@ -3316,15 +3383,7 @@ function thirdHTML(s){
   const tip='A supporting role joins the main cast for part of the work. The rehearsal can go on without them, so their absence counts less, but they are kept free: they are never needed in two rooms at once.';
   if(!roles.length)return '';
   const W=Object.keys(WORK),L={req:'required',sup:'supporting',none:'not in it'};
-  if(!ed){
-    const bits=roles.map(r=>{const ov=s.rw&&s.rw[r];if(!ov&&!th.includes(r))return '';const per=W.filter(k=>partWorks(s).includes(k)).map(k=>roleStat(s,r,k));
-      if(per.every(x=>x===per[0]))return per[0]==='req'?'':`${r}${per[0]==='sup'?'':' (not needed)'}`;
-      return `${r} (${W.map((k,i)=>per[i]==='req'?'':`${WORK[k].name.toLowerCase()}: ${per[i]==='sup'?'supporting':'not needed'}`).filter(Boolean).join(', ')})`}).filter(Boolean);
-    const ab=[];roles.forEach(r=>assistantsRaw(r).forEach(a=>{const per=W.filter(k=>partWorks(s).includes(k)).map(k=>asstStat(s,r,a.id,k));
-      if(per.every(x=>x==='sup'))return;
-      ab.push(`${a.name} (assistant of ${r}: ${per.every(x=>x===per[0])?L[per[0]]:W.filter(k=>partWorks(s).includes(k)).map((k,i)=>WORK[k].name.toLowerCase()+' '+L[per[i]]).join(', ')})`)}));
-    return (bits.length?`<div class="small muted" dir="auto" title="${esc(tip)}">Supporting or limited: ${esc(bits.join(' · '))}</div>`:'')+(ab.length?`<div class="small muted" dir="auto">Assistants marked: ${esc(ab.join(' · '))}</div>`:'');
-  }
+  if(!ed)return '';
   return `<div class="small" style="margin-top:4px"><span class="muted">Importance</span>${roles.map((r,k)=>{const all=th.includes(r);return `<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:3px"><button type="button" class="chip ${all?'':'ok'}" style="cursor:pointer" title="${esc(all?'Supporting in everything. '+tip:'Required role: needed in all of the part’s rehearsals. Click to mark as supporting in everything.')}" data-act="third-toggle" data-id="${esc(s.id)}" data-r="${k}" aria-pressed="${all}" dir="auto">${esc(r)} · ${all?'supporting':'required'}</button>${W.map(w=>{const st=roleStat(s,r,w);return `<button type="button" class="chip ${st==='req'?'ok':st==='none'?'rwnone':''}" style="cursor:pointer" title="${esc(WORK[w].name+': '+L[st]+'. Click to change: required, supporting, not in it.')}" data-act="rw-cycle" data-id="${esc(s.id)}" data-r="${k}" data-w="${w}">${esc(WORK[w].name)} · ${L[st]}</button>`}).join('')}</div>${assistantsRaw(r).map(a=>`<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:2px 0 0 18px"><span class="small muted" dir="auto" title="An assistant of this character: the character's supporter. Set in which kinds of work they take part.">Assistant · ${esc(a.name)}</span>${W.map(w=>{const st=asstStat(s,r,a.id,w);return `<button type="button" class="chip ${st==='req'?'ok':st==='none'?'rwnone':''}" style="cursor:pointer" title="${esc(a.name+', assistant of '+r+' · '+WORK[w].name+': '+L[st]+'. Click to change: required, supporting, not in it.')}" data-act="aw-cycle" data-id="${esc(s.id)}" data-r="${k}" data-p="${esc(a.id)}" data-w="${w}">${esc(WORK[w].name)} · ${L[st]}</button>`}).join('')}</div>`).join('')}`}).join('')}</div>`;
 }
 function unschedFlag(s){
@@ -6326,8 +6385,8 @@ function pubEvents(sp){
 function publish(sp){
   if(sp==='cast'?!isProducer():!orchProducer())return;
   const m=me();S.plan.pub=S.plan.pub||{};
-  hoursInPlan(sp); /* the rehearsal's hours are a hard rule: a suggestion outside them is never published */
-  S.plan.pub[sp]={at:new Date().toISOString(),by:m?m.name:'',tz:calTz(),events:pubEvents(sp)};
+  hoursInPlan(sp); /* the rehearsal's hours are a hard rule: a suggestion outside them is moved inside first, and waits in the plan if there is no room */
+  S.plan.pub[sp]={at:new Date().toISOString(),by:m?m.name:'',tz:calTz(),events:pubEvents(sp).filter(x=>!pubOff(x,sp))};
   auditLog('pub','Published the '+(sp==='orch'?'orchestra':'cast')+' schedule ('+S.plan.pub[sp].events.length+' events)');
   released.add('pub');ui.savedMsg='';commit();
 }
@@ -6349,7 +6408,7 @@ function pubChip(id){
 function publishPart(sp,pick,dropOld,what){
   if(sp==='cast'?!isProducer():!orchProducer())return 0;
   hoursInPlan(sp);
-  const m=me(),cur=pubEvents(sp).filter(pick),pub=S.plan.pub&&S.plan.pub[sp],old=pub?pub.events:[];
+  const m=me(),cur=pubEvents(sp).filter(x=>pick(x)&&!pubOff(x,sp)),pub=S.plan.pub&&S.plan.pub[sp],old=pub?pub.events:[];
   const keep=old.filter(x=>!dropOld(x)&&!cur.some(c=>c.id===x.id)),ev=keep.concat(cur).sort((a,b)=>a.date.localeCompare(b.date)||(a.time||'').localeCompare(b.time||''));
   S.plan.pub=S.plan.pub||{};
   S.plan.pub[sp]={at:new Date().toISOString(),by:m?m.name:'',tz:(pub&&pub.tz)||calTz(),events:ev};
@@ -6497,9 +6556,9 @@ function orchAct(a,d){
       if(a==='o-hist-save')h.saved=true;else if(a==='o-hist-unsave')delete h.saved;
       else if(a==='o-hist-del'){if(ui.histDel!==d.id){ui.histDel=d.id;ui.histConfirm=null;render();return true}ui.histDel=null;o.hist=o.hist.filter(x=>x!==h)}
       else{if(ui.histConfirm!==d.id){ui.histConfirm=d.id;ui.histDel=null;render();return true}ui.histConfirm=null;
-        const back=keepHours(clone(h.events).filter(e=>e.sug&&!dayBegan('orch',e.date)),'orch',()=>true).evs,sig=h.sig;recordOrch('restore');
+        const back=clone(h.events).filter(e=>e.sug&&!dayBegan('orch',e.date)),sig=h.sig;recordOrch('restore');
         /* what was made by hand or frozen stays as it is now, and a day that has such a rehearsal does not get a second one */
-        const keep=o.events.filter(e=>!e.sug||dayBegan('orch',e.date)),days=new Set(keep.map(e=>e.date)),kept=back.filter(e=>!days.has(e.date));o.events=[...keep,...kept];
+        const keep=o.events.filter(e=>!e.sug||dayBegan('orch',e.date)),days=new Set(keep.map(e=>e.date)),kept=back.filter(e=>!days.has(e.date));o.events=[...keep,...kept];hoursInPlan('orch');
         ui.orchNote=back.length>kept.length?(back.length-kept.length)+' of the restored rehearsals were left out: their days have rehearsals made by hand or frozen.':'';
         o.sugg={flags:[],at:new Date().toISOString(),sig:sig||'old'};auditLog('restore','Restored the orchestra plan made '+new Date(h.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}
       released.add('orch');commit();return true}
@@ -6929,10 +6988,10 @@ document.addEventListener('click',e=>{
       recordPlan('restore'); /* the state as it is now stays in the list */
       const snap=(S.plan.hist||[]).find(x=>x.id===h.id)||h;
       /* only the suggested rehearsals go back: what was made by hand or frozen (with its notes) stays as it is now. A restored suggestion that would run at the same time as one of those, with somebody needed in both, is left out */
-      {const keep=S.plan.events.filter(e=>!e.sug||dayBegan('cast',e.date)),back=keepHours(clone(snap.events).filter(e=>e.sug&&!e.auto&&!dayBegan('cast',e.date)),'cast',()=>true).evs;let out=0;
+      {const keep=S.plan.events.filter(e=>!e.sug||dayBegan('cast',e.date)),back=clone(snap.events).filter(e=>e.sug&&!e.auto&&!dayBegan('cast',e.date));let out=0;
        const clash=e=>e.time&&keep.some(k=>k.type==='rehearsal'&&k.time&&k.date===e.date&&toMin(k.time)<toMin(e.time)+evLen(e)&&toMin(e.time)<toMin(k.time)+evLen(k)&&eventParticipants(k).some(i=>eventParticipants(e).includes(i)));
        const kept=back.filter(e=>{if(clash(e)){out++;return false}return true});
-       S.plan.events=[...keep,...kept];ui.histNote=out?out+' suggested rehearsal'+(out===1?'':'s')+' of the restored plan '+(out===1?'was':'were')+' left out: '+(out===1?'it':'they')+' would run at the same time as an event made by hand or frozen, with somebody needed in both.':''}
+       S.plan.events=[...keep,...kept];hoursInPlan('cast');ui.histNote=out?out+' suggested rehearsal'+(out===1?'':'s')+' of the restored plan '+(out===1?'was':'were')+' left out: '+(out===1?'it':'they')+' would run at the same time as an event made by hand or frozen, with somebody needed in both.':''}
       S.plan.sugg=Object.assign({},S.plan.sugg||{},{left:clone(snap.left),needBy:clone(snap.then||null),at:Date.now()});S.plan.sugg.sig=snap.sig||'old'; /* a restored plan was made for the data of its time: if availability, allocations or events differ now, it is shown as out of date */
       auditLog('restore','Restored the plan made '+new Date(snap.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}));
       ui.sel=null;commit();break}
@@ -7014,6 +7073,7 @@ document.addEventListener('click',e=>{
     case 'cols-ok':{if(!ui.cols)break;try{const c=ui.cols,p=buildParts(c.sheets,c.o);ui.cols=null;startPartsReview(p,c.fileName)}catch(e){ui.cols.err=e.message||'';ui.scriptMsg=esc(e.message||'Nothing was read with these columns.');ui.scriptWarn=true;render()}break}
     case 'cols-cancel':{ui.cols=null;render();break}
     case 'hours-fix':{const sp=d.sp==='orch'?'orch':'cast';if(sp==='orch'?!orchProducer():!isProducer())break;fixHours(sp);commit();break}
+    case 'hours-ok':if(ui.hoursMsg)delete ui.hoursMsg[d.sp];render();break;
     case 'comp-open':ui.comp=d.id;render();break;
     case 'comp-close':ui.comp=null;render();break;
     case 'comp-decline':{if(!isProducer())break;(S.plan.compDecl=S.plan.compDecl||{})[d.id]=Date.now();ui.comp=null;commit();break}
