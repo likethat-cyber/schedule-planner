@@ -24,6 +24,20 @@ The owner's standing rule: every improvement to the cast's experience is made fo
 
 Never show "+5" for what does not fit: `moreHTML()` shows the first few and an arrow that opens the rest.
 
+## A bug is fixed everywhere at once
+
+The owner's standing rule: a fix leaves no leftovers. Before fixing, list every route by which the wrong thing can appear, and close all of them through one shared function: both planners (cast and orchestra), a restored plan, a compensation, the event forms, publishing (all, a day, an event), changed settings, frozen events, and what is already saved or already published by an older version. Add a test that goes through all the routes.
+
+The rehearsal's hours are the example: `hoursOf`, `evOff`, `cutToHours`, `hoursInPlan`, `offList`, `fixHours`. Only an event by hand may be outside them.
+
+## Past rehearsals
+
+What took place stays: `dayBegan()` days are never replanned or restored over. A past event has a "Completed" tick (`doneBox`); taking it off adds the time that is still needed to the allocation (`markUndone`, `e.undone`), and putting it back takes the time off (`markDone`).
+
+## Text
+
+No explanations in small grey text. Grey is for data only (dates, counts, places, statuses).
+
 ## Look
 
 A comic book: ink outlines and a hard shadow on what can be pressed, quiet tables. Colours are tokens in `:root`, light and dark; fonts are Fredoka and Rubik, which have Hebrew. The snail is one inline SVG in the header, reused by `snailSVG()` for the crawling snail (`snailRun()`) and by `bigMark()`; `favicon.svg`, `favicon.ico` and `apple-touch-icon.png` are made from it.
