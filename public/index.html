@@ -541,7 +541,7 @@ button.more{border:0;background:transparent;text-align:left;font:inherit;font-si
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-30 · 167. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-31 · 168. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -4307,15 +4307,23 @@ function gcalCard(){
 function firstEventOf(id){
   return S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full'&&resolveIds(e).includes(id)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')))[0]||null;
 }
+/* the time still ahead on a part: what is on the calendar and has not taken place yet (ahead, in minutes). With nothing ahead it is finished, unless time is still waiting to be scheduled. */
+function leftWorkHTML(ahead,past,waits){
+  if(ahead>0)return `<span class="chip nowrap">${minTxt(ahead)}</span>`;
+  if(waits)return '<span class="chip warn nowrap">Not scheduled</span>';
+  return past>0?'<span class="chip ok nowrap">✓ Finished</span>':'<span class="muted">–</span>';
+}
+const LEFTW_TH='<th title="The scheduled time that has not taken place yet">Left to work</th>';
 /* every part, biggest first unless another order is chosen: how many rehearsals it needs and how many are on the calendar. Built from the live data, so it follows the allocation. */
 function partsTableHTML(){
   const sc=scenes();if(!sc.length)return '';
   const done=perSceneScheduled(),evOnly=pfSel('planEv').length>0,list=pfList(sc,done,'size').filter(s=>!evOnly||S.plan.events.some(x=>x.type==='rehearsal'&&x.mode!=='full'&&!x.auto&&resolveIds(x).includes(s.id)&&evStatOk(x))).map(s=>({s})); /* the Order chosen above decides; with none chosen, the biggest first */
   /* the part of the allocated time that is fixed: frozen, or put there by hand (the planner does not move it) */
   const fixed={};S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full'&&!e.auto&&!e.sug).forEach(e=>resolveIds(e).forEach(id=>{fixed[id]=(fixed[id]||0)+workLen(e)/rehLen()}));
-  let tn=0,tg=0,tf=0,tl=0;const seenG=new Set(); /* in the totals a group is counted once: its parts share the same rehearsals */
+  const ahead={},past={},undone=new Set();S.plan.events.filter(e=>e.type==='rehearsal'&&e.mode!=='full').forEach(e=>{const o=evPassed(e)?past:ahead;resolveIds(e).forEach(id=>{o[id]=(o[id]||0)+workLen(e);if(e.undone)undone.add(id)})});
+  let tn=0,tg=0,tf=0,tl=0,tw=0;const seenG=new Set(); /* in the totals a group is counted once: its parts share the same rehearsals */
   const rows=list.map(({s})=>{
-    const need=unitsOf(s),goal=partGoal(s),once=!goal.g||!seenG.has(goal.g.id),got=done[s.id]||0,first=firstEventOf(s.id),all=S.plan.events.filter(x=>x.type==='rehearsal'&&x.mode!=='full'&&resolveIds(x).includes(s.id)&&evStatOk(x)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')));const fx=fixed[s.id]||0,left=Math.max(0,goal.lo-got);if(once){tn+=goal.hi;tg+=got;tf+=fx;tl+=left}if(goal.g)seenG.add(goal.g.id);
+    const need=unitsOf(s),goal=partGoal(s),once=!goal.g||!seenG.has(goal.g.id),got=done[s.id]||0,first=firstEventOf(s.id),all=S.plan.events.filter(x=>x.type==='rehearsal'&&x.mode!=='full'&&resolveIds(x).includes(s.id)&&evStatOk(x)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')));const fx=fixed[s.id]||0,left=Math.max(0,goal.lo-got);if(once){tw+=ahead[s.id]||0;tn+=goal.hi;tg+=got;tf+=fx;tl+=left}if(goal.g)seenG.add(goal.g.id);
     const leftR=Math.round(left*100)/100,st=goal.hi<=0.001&&got<=0.001?'ok':got<=0?'bad':leftR>0?'warn':'ok'; /* nothing needed and nothing scheduled is fine: 0 is 0 */
     return `<tr class="${first?'go':''}" ${first?`data-act="goto-part" data-id="${s.id}" tabindex="0" title="Open its first rehearsal on ${esc(fmtDate(first.date,{day:'numeric',month:'short'}))}"`:'title="Not on the calendar yet"'}>
       <td dir="auto"><b>${esc(s.title||sceneLabel(s))}</b>${goal.g?` <span class="chip acc grpchip" title="Rehearsed together with the rest of its group, in the same rehearsals">Group with ${esc(goal.g.ids.filter(i=>i!==s.id).map(partNm).join(', '))}</span>`:''}${all.length?`<div class="rdates">${all.map(x=>`<button type="button" class="chip lnk ${eventConflicts(x).length?'bad':''}" data-act="goto-event" data-id="${x.id}" title="${togetherIds(x).length?'One rehearsal together with '+esc(togetherIds(x).filter(i=>i!==s.id).map(partNm).join(', '))+'. ':''}Open this rehearsal on the calendar${x.work?' · '+esc(WORK[x.work].name):''}">${esc(fmtDate(x.date,{day:'numeric',month:'short'}))}${x.time?' '+esc(x.time):''}${togetherIds(x).length?' · group, '+minsTxt(evLen(x)):''}</button>`).join('')}</div>`:''}</td>
@@ -4323,10 +4331,11 @@ function partsTableHTML(){
       <td class="c">${r2(need)}${hasAlloc(s)?'':' <span class="small muted" title="Default: no allocation yet">·</span>'}${goal.g?`<div class="small muted nowrap" title="The time of the whole group: its parts are rehearsed together">group: ${r2(goal.hi)}</div>`:''}</td>
       <td class="c"><span class="chip ${st}">${r2(got)}</span></td>
       <td class="c">${fx>0?`<span class="chip" title="Frozen or by hand: the planner keeps it as it is">${r2(fx)}</span>`:'<span class="muted">–</span>'}</td>
-      <td class="c">${leftR>0?`<span class="chip ${got<=0?'bad':'warn'}" title="Still to be scheduled">${r2(left)}</span>`:need>0||goal.g?'<span class="chip ok" title="Everything needed is scheduled">0</span>':'<span class="chip ok" title="Nothing is needed, nothing is left">0</span>'}${got>goal.hi+0.001?` <span class="chip bad" title="More is scheduled than needed">+${r2(got-goal.hi)}</span>`:''}</td></tr>`}).join('');
+      <td class="c">${leftR>0?`<span class="chip ${got<=0?'bad':'warn'}" title="Still to be scheduled">${r2(left)}</span>`:need>0||goal.g?'<span class="chip ok" title="Everything needed is scheduled">0</span>':'<span class="chip ok" title="Nothing is needed, nothing is left">0</span>'}${got>goal.hi+0.001?` <span class="chip bad" title="More is scheduled than needed">+${r2(got-goal.hi)}</span>`:''}</td>
+      <td class="c" data-lw="${s.id}">${leftWorkHTML(ahead[s.id]||0,past[s.id]||0,left*rehLen()>=(undone.has(s.id)||!past[s.id]?1:MINLEN-0.01))}</td></tr>`}).join(''); /* a gap shorter than the shortest rehearsal does not keep a part open, unless somebody said it was not completed */
   return `<div class="groupbox" style="gap:8px"><div><b>Parts, ${esc(({show:'in the order of the show',time:'most time allocated first'})[ui.planOrd]||'biggest first')}</b></div>${pfBar(evStatBar())}
-    <div class="tblwrap scroll" style="max-height:420px"><table class="tbl parts-sched"><thead><tr><th>Part</th><th title="The number of roles listed for the part">Roles</th><th title="Rehearsals the part needs. A dot marks the default, used until someone allocates rehearsals to the part.">Rehearsals needed</th><th title="Rehearsals of this part that are on the calendar">Allocated</th><th title="How much of the allocated time is frozen or put there by hand (in rehearsals): the planner keeps it as it is">Frozen / by hand</th><th title="How much of the rehearsals needed is still to be scheduled">Left to schedule</th></tr></thead><tbody>${rows}</tbody>
-    <tfoot><tr><td><b>Total</b>${seenG.size?'':''}</td><td></td><td class="c"><b>${r2(tn)}</b></td><td class="c"><b>${r2(tg)}</b></td><td class="c"><b>${r2(tf)}</b></td><td class="c"><b>${r2(tl)}</b></td></tr></tfoot></table></div></div>`;
+    <div class="tblwrap scroll" style="max-height:420px"><table class="tbl parts-sched"><thead><tr><th>Part</th><th title="The number of roles listed for the part">Roles</th><th title="Rehearsals the part needs. A dot marks the default, used until someone allocates rehearsals to the part.">Rehearsals needed</th><th title="Rehearsals of this part that are on the calendar">Allocated</th><th title="How much of the allocated time is frozen or put there by hand (in rehearsals): the planner keeps it as it is">Frozen / by hand</th><th title="How much of the rehearsals needed is still to be scheduled">Left to schedule</th>${LEFTW_TH}</tr></thead><tbody>${rows}</tbody>
+    <tfoot><tr><td><b>Total</b>${seenG.size?'':''}</td><td></td><td class="c"><b>${r2(tn)}</b></td><td class="c"><b>${r2(tg)}</b></td><td class="c"><b>${r2(tf)}</b></td><td class="c"><b>${r2(tl)}</b></td><td class="c nowrap"><b>${tw?minTxt(tw):'–'}</b></td></tr></tfoot></table></div></div>`;
 }
 /* the rehearsals one by one: the day, what is worked on at which time, who is needed and who cannot come */
 function rehDays(){
@@ -6092,23 +6101,25 @@ function orchStatBar(){
   return msel('planEv','Events',['frozen','hand','pub','sug'].filter(k=>have.has(k)||pfSel('planEv').includes(k)).map(k=>[k,EV_STL[k]]),pfSel('planEv'),inst);
 }
 /* the plan by song: how much each one needs, how much is on the calendar, and when */
+/* the minutes a song gets in one rehearsal: its share of it, or all of a unified one */
+const oxSongMin=(x,id)=>{if(x.u)return evLen(x.e);const q=orchSlots(x.e).find(y=>y.ids.includes(id)),m=q?q.e-q.s:0;return Math.round(m>0?m:orchSongMin())};
 function orchSongTable(){
   const all=orchSongs();if(!all.length)return '<div class="empty"><b>No songs yet</b></div>';
   const evs=orchAllEvs(),evOnly=pfSel('planEv').length>0,list=orchPfList().filter(s=>!evOnly||evs.some(x=>oxSongs(x).includes(s.id)&&oxStatOk(x)));
-  let tn=0,tg=0,tf=0,tl=0;const seenG=new Set();
+  let tn=0,tg=0,tf=0,tl=0,tw=0;const seenG=new Set();
   const rows=list.map(s=>{
     const g=oGroupOf(s.id),own=songNeed(s.id),need=orchNeed(s.id),ev=evs.filter(x=>oxSongs(x).includes(s.id)),got=ev.length,fx=ev.filter(x=>!x.e.sug).length,left=Math.max(0,need-got),shown=ev.filter(oxStatOk),once=!g||!seenG.has(g.id);
-    if(g)seenG.add(g.id);if(once){tn+=need;tg+=got;tf+=fx;tl+=left}
+    if(g)seenG.add(g.id);const min=a=>a.reduce((q,x)=>q+oxSongMin(x,s.id),0),ahead=min(ev.filter(x=>!oxPassed(x))),past=min(ev.filter(oxPassed));if(once){tn+=need;tg+=got;tf+=fx;tl+=left;tw+=ahead}
     const st=!need&&!got?'ok':!got?'bad':left?'warn':'ok';
     return `<tr class="${got?'go':''}" ${got?`data-act="o-goto-ev" data-id="${ev[0].e.id}" tabindex="0" title="Open its first rehearsal on ${esc(fmtDate(ev[0].e.date,{day:'numeric',month:'short'}))}"`:'title="Not on the calendar yet"'}>
       <td dir="auto"><b>${esc(songName(s))}</b>${g?` <span class="chip acc grpchip" title="Rehearsed together with the rest of its group, in the same rehearsals">Group with ${esc(g.ids.filter(i=>i!==s.id).map(oName).join(', '))}</span>`:''}${shown.length?`<div class="rdates">${shown.map(x=>`<button type="button" class="chip lnk ${oxOff(x).length?'bad':''}" data-act="o-goto-ev" data-id="${x.e.id}" title="Open this rehearsal on the calendar">${x.u?'⊕ ':''}${esc(fmtDate(x.e.date,{day:'numeric',month:'short'}))}${x.e.time?' '+esc(x.e.time):''}</button>`).join('')}</div>`:''}</td>
       <td class="c" title="${esc(songInst(s.id).join(', '))}">${songInst(s.id).length}</td>
       <td class="c">${own}${g&&need!==own?`<div class="small muted nowrap">group: ${need}</div>`:''}</td><td class="c"><span class="chip ${st}">${got}</span></td>
       <td class="c">${fx?`<span class="chip" title="Frozen or by hand: the planner keeps it as it is">${fx}</span>`:'<span class="muted">–</span>'}</td>
-      <td class="c"><span class="chip ${left?(got?'warn':'bad'):'ok'}">${left}</span>${got>need?` <span class="chip bad" title="More is scheduled than needed">${got-need} extra</span>`:''}</td></tr>`}).join('');
+      <td class="c"><span class="chip ${left?(got?'warn':'bad'):'ok'}">${left}</span>${got>need?` <span class="chip bad" title="More is scheduled than needed">${got-need} extra</span>`:''}</td><td class="c" data-lw="${s.id}">${leftWorkHTML(ahead,past,left>0)}</td></tr>`}).join('');
   return `<div class="groupbox" id="orchSongs" style="gap:8px"><div><b>Songs, ${esc(({time:'most time allocated first',size:'most instruments first'})[ui.planOrd]||'in the order of the show')}</b></div>${orchPfBar(orchStatBar())}
-    <div class="tblwrap scroll" style="max-height:420px"><table class="tbl parts-sched"><thead><tr><th>Song</th><th title="The number of instruments the song needs">Instruments</th><th title="Rehearsals the song needs">Rehearsals needed</th><th title="Rehearsals of this song that are on the calendar">Allocated</th><th title="Rehearsals that are frozen or were put there by hand: the planner keeps them">Frozen / by hand</th><th>Left to schedule</th></tr></thead><tbody>${rows}</tbody>
-    <tfoot><tr><td><b>Total</b>${seenG.size?'':''}</td><td></td><td class="c"><b>${tn}</b></td><td class="c"><b>${tg}</b></td><td class="c"><b>${tf}</b></td><td class="c"><b>${tl}</b></td></tr></tfoot></table></div></div>`;
+    <div class="tblwrap scroll" style="max-height:420px"><table class="tbl parts-sched"><thead><tr><th>Song</th><th title="The number of instruments the song needs">Instruments</th><th title="Rehearsals the song needs">Rehearsals needed</th><th title="Rehearsals of this song that are on the calendar">Allocated</th><th title="Rehearsals that are frozen or were put there by hand: the planner keeps them">Frozen / by hand</th><th>Left to schedule</th>${LEFTW_TH}</tr></thead><tbody>${rows}</tbody>
+    <tfoot><tr><td><b>Total</b>${seenG.size?'':''}</td><td></td><td class="c"><b>${tn}</b></td><td class="c"><b>${tg}</b></td><td class="c"><b>${tf}</b></td><td class="c"><b>${tl}</b></td><td class="c nowrap"><b>${tw?minTxt(tw):'–'}</b></td></tr></tfoot></table></div></div>`;
 }
 /* the songs of a rehearsal with the time each one gets */
 function oxPlanHTML(x){
