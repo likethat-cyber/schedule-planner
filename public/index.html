@@ -477,6 +477,7 @@ tr.has-plus{position:relative}
 .leave-box{background:var(--surface);color:var(--ink);border-radius:14px;max-width:460px;width:100%;margin:auto;padding:22px;display:flex;flex-direction:column;gap:14px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
 .donebox{display:inline-flex;align-items:center;gap:8px;min-height:32px;cursor:pointer;font-weight:600}.donebox input{width:20px;height:20px;accent-color:var(--accent);cursor:pointer}
 .partrow{display:flex;gap:6px;align-items:center;margin-top:5px}.partrow.asst{padding-inline-start:32px}.partrow.asst .partn{font-weight:400}.partn{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;font-weight:700;text-align:left;padding:3px 0;overflow-wrap:anywhere}button.partn{cursor:pointer}.wks{display:flex;gap:3px;flex:none}.wkind{border:1.5px solid var(--ok);border-radius:7px;font:inherit;font-size:12px;padding:3px 7px;background:none;color:var(--ok)}button.wkind{cursor:pointer}.wkind.req{background:var(--ok);color:var(--surface);font-weight:600}.wkind.sup{border-style:dashed}.wkind.none{border-color:var(--line);color:var(--muted);text-decoration:line-through}.partkey{display:flex;gap:4px;margin-bottom:4px}.partkey .wkind{font-size:11px;padding:1px 6px}.partx{flex:none}.partx{width:26px;height:26px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--bad);font-weight:700;line-height:1;cursor:pointer;padding:0}.partx:hover{background:var(--bad-bg)}.partadd{margin-top:8px}.partadd select{width:100%;min-height:36px}
+.copy1{margin-top:6px}.instl{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.ppbar{justify-content:space-between}.mk{color:var(--ok);font-size:16px;line-height:1}.mk.sup{font-weight:700}.mkl{display:inline-flex;gap:2px}.mkl .wkind{font-size:11px;padding:0 4px;border-radius:4px}table.cmp .cmp0{position:sticky;left:0;z-index:2;background:var(--soft);min-width:130px;max-width:220px;text-align:left;font-size:13px;text-transform:none;letter-spacing:0;white-space:normal}table.cmp thead .cmp0{z-index:3}table.cmp .cmph{vertical-align:bottom;padding:6px 4px;text-transform:none;letter-spacing:0}table.cmp .cmph>div{writing-mode:vertical-rl;transform:rotate(180deg);max-height:190px;margin:auto;white-space:nowrap;overflow:hidden;font-weight:400}table.cmp tfoot td,table.cmp tfoot th{position:sticky;bottom:0;background:var(--soft)}
 .castlist{list-style:none;margin:0;padding:0;display:grid;gap:3px}.castlist li{line-height:1.45;overflow-wrap:anywhere}.castlist .casst{padding-inline-start:14px}.chip.clim{font-size:11px;padding:0 7px}
 .leave-box .row{flex-wrap:wrap;gap:10px}
 .leave-box .btn{padding:11px 16px;font-size:15px}
@@ -542,7 +543,7 @@ button.more{border:0;background:transparent;text-align:left;font:inherit;font-si
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-31 · 170. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-31 · 171. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1983,14 +1984,56 @@ const castN=s=>(s.parts||[]).length;
 const castTip=s=>`${castN(s)} role${castN(s)===1?'':'s'} listed. The instructors are in their own column`+((s.ens||[]).length?`; ${s.ens.length} ensemble not counted`:'');
 const partSizeTip=s=>`${(s.parts||[]).length} characters + ${sceneInstructors(s).length} instructor${sceneInstructors(s).length===1?'':'s'}${(s.staff||[]).length?'':' (the Chief of Section by default)'}${(s.ens||[]).length?`. ${s.ens.length} ensemble not counted`:''}`;
 const rowFlags=s=>{const a=[];if(!s.sec||!sectionById(s.sec)||!(s.types||[]).length)a.push('miss');if((s.ens||[]).length||(s.maybe||[]).length)a.push('ens');return a.join(' ')};
+/* ---------- who is in what: to review, compare and copy, without editing ----------
+   Two views of the same people, for the cast (sp 'cast') and the orchestra ('orch'): the list by part, and Compare, a table with a column for each character or instrument. Both can be copied into a sheet, as they are filtered. */
+const ppView=sp=>(ui.ppView&&ui.ppView[sp])||'list';
+const charOrder=()=>{const m=new Map();roleList().forEach((r,i)=>m.set(r.name.toLowerCase(),i));return m};
+const inOrder=l=>{const o=charOrder();return l.slice().sort((a,b)=>(o.get(a.toLowerCase())??999)-(o.get(b.toLowerCase())??999))};
+const ST_W={req:'required',sup:'supporting',none:'not in it'};
+const ppBar=sp=>`<div class="row ppbar" data-keep><div class="seg2" role="group" aria-label="How to show who is in each part">${[['list','List'],['cmp','Compare']].map(([v,t])=>`<button type="button" class="${ppView(sp)===v?'on':''}" data-act="pp-view" data-sp="${sp}" data-m="${v}" aria-pressed="${ppView(sp)===v}">${t}</button>`).join('')}</div><button type="button" class="btn sm" data-act="pp-copy" data-sp="${sp}">Copy ${ppView(sp)==='cmp'?'the table':'the list'}</button></div>`;
+/* what both views and both copies are made of */
+function ppData(sp){
+  if(sp==='orch'){const am=actMap(S.plan);return {what:'Song',col:'Instrument',cols:instList(),rows:orchPfList().map(x=>({id:x.id,t:songName(x),act:am[x.id]||x.act||'',l:songInst(x.id),kinds:[],st:i=>songPlay(x.id,i)==='part'?['sup']:['req']}))}}
+  const rows=pfList(scenes(),perSceneScheduled()).map(x=>{const W=partWorks(x);return {id:x.id,t:x.title||sceneLabel(x),act:x.act||'',l:inOrder(x.parts||[]),kinds:W,st:c=>W.map(k=>roleStat(x,c,k))}});
+  const seen=new Map();rows.forEach(x=>x.l.forEach(c=>{const k=c.toLowerCase();if(!seen.has(k))seen.set(k,c)}));
+  return {what:'Part',col:'Character',cols:inOrder([...seen.values()]),rows};
+}
+const hasIn=(x,c)=>x.l.find(y=>y.toLowerCase()===c.toLowerCase());
+const whoPlays=c=>peopleFor(c).map(p=>p.name).join(', ');
+function compareHTML(sp){
+  const D=ppData(sp);if(!D.rows.length)return '<div class="empty"><b>Nothing matches the filters</b></div>';
+  const mark=(x,c)=>{const n=hasIn(x,c);if(!n)return '';const st=x.st(n),one=st.every(k=>k===st[0]);
+    const tip=esc(x.t+' · '+n+': '+(x.kinds.length&&!one?x.kinds.map((k,i)=>WORK[k].name+' '+ST_W[st[i]]).join(', '):sp==='orch'?(st[0]==='sup'?'plays part of it':'plays'):ST_W[st[0]]));
+    if(one)return st[0]==='none'?`<span class="muted" title="${tip}">–</span>`:`<span class="mk ${st[0]}" title="${tip}">${st[0]==='req'?'●':'○'}</span>`;
+    return `<span class="mkl" title="${tip}">${x.kinds.map((k,i)=>st[i]==='none'?'':`<span class="wkind ${st[i]}">${WORK[k].name[0]}</span>`).join('')}</span>`};
+  return `<div class="partkey" style="align-items:center;flex-wrap:wrap;gap:10px"><span class="small"><span class="mk req">●</span> ${sp==='orch'?'plays':'required'}</span><span class="small"><span class="mk sup">○</span> ${sp==='orch'?'plays part of it':'supporting'}</span>${sp==='orch'?'':'<span class="small"><b>V C A</b> Vocal, Choreo, Acting</span>'}</div>
+    <div class="tblwrap scroll"><table class="tbl cmp"><thead><tr><th class="cmp0">${D.what}</th><th>${sp==='orch'?'Instruments':'Roles'}</th>${D.cols.map(c=>`<th class="cmph" title="${esc(c+(whoPlays(c)?' · '+whoPlays(c):''))}"><div><b dir="auto">${esc(c)}</b>${whoPlays(c)?` <span dir="auto">${esc(whoPlays(c))}</span>`:''}</div></th>`).join('')}</tr></thead>
+    <tbody>${D.rows.map(x=>`<tr><th class="cmp0" scope="row" dir="auto">${esc(x.t)}</th><td class="c">${x.l.length}</td>${D.cols.map(c=>`<td class="c">${mark(x,c)}</td>`).join('')}</tr>`).join('')}</tbody>
+    <tfoot><tr><th class="cmp0">${D.what}s</th><td></td>${D.cols.map(c=>`<td class="c"><b>${D.rows.filter(x=>hasIn(x,c)).length}</b></td>`).join('')}</tr></tfoot></table></div>`;
+}
+/* text that a sheet divides into cells */
+const cellT=t=>String(t==null?'':t).replace(/[\t\r\n]+/g,' ').trim(),toTSV=a=>a.map(l=>l.map(cellT).join('\t')).join('\n');
+function ppText(sp,id){
+  const D=ppData(sp),W=sp==='orch'?[]:WORK_ORDER;
+  if(id){const x=sp==='orch'?{l:songInst(id)}:{l:inOrder(((scenes().find(q=>q.id===id)||{}).parts)||[])};return toTSV(x.l.map(c=>[c,whoPlays(c)]))}
+  const cell=(x,n)=>{const st=x.st(n);return st.every(k=>k===st[0])?(sp==='orch'?(st[0]==='sup'?'part':'all'):ST_W[st[0]]):x.kinds.map((k,i)=>WORK[k].name+': '+ST_W[st[i]]).join('; ')};
+  if(ppView(sp)==='cmp')return toTSV([[D.what,...D.cols],['',...D.cols.map(whoPlays)],...D.rows.map(x=>[x.t,...D.cols.map(c=>{const n=hasIn(x,c);return n?cell(x,n):''})])]);
+  return toTSV([[D.what,'Act',D.col,sp==='orch'?'Player':'Played by',...(sp==='orch'?['Plays']:W.map(k=>WORK[k].name))],...D.rows.flatMap(x=>x.l.map(n=>[x.t,x.act,n,whoPlays(n),...(sp==='orch'?[cell(x,n)]:W.map(k=>{const i=x.kinds.indexOf(k);return i<0?'':ST_W[x.st(n)[i]]}))]))]);
+}
+function copyText(t,btn){
+  const old=btn&&btn.textContent,say=ok=>{if(!btn||!btn.isConnected)return;btn.textContent=ok?'✓ Copied':'Could not copy';setTimeout(()=>{if(btn.isConnected)btn.textContent=old},1600)};
+  const hand=()=>{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}a.remove();say(ok)};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(()=>say(true),hand);else hand();
+}
+const copyOne=(sp,id,nm)=>`<button type="button" class="btn sm copy1" data-keep data-act="pp-copy" data-sp="${sp}" data-id="${esc(id)}" aria-label="Copy who is in ${esc(nm)}">Copy</button>`;
 /* who is in a part, to read without editing: a line for each character, with who plays it and what is special about it, and the assistants under it */
 function castListHTML(s){
   const W=partWorks(s),lim=per=>per.every(x=>x===per[0])?(per[0]==='req'?'':per[0]==='sup'?'supporting':'not needed'):W.map((k,i)=>per[i]==='req'?'':(per[i]==='sup'?'supporting in ':'not in ')+WORK[k].name.toLowerCase()).filter(Boolean).join(', ');
   const chip=t=>t?` <span class="chip clim">${esc(t)}</span>`:'';
-  const rows=(s.parts||[]).map(r=>{
+  const rows=inOrder(s.parts||[]).map(r=>{
     const who=peopleFor(r).map(p=>p.name),as=assistantsRaw(r).map(a=>{const l=lim(W.map(k=>asstStat(s,r,a.id,k)));return `<div class="casst"><span dir="auto">${esc(a.name)}</span> <span class="chip clim">assistant${l&&l!=='supporting'?' · '+esc(l):''}</span></div>`}).join('');
     return `<li><b dir="auto">${esc(r)}</b>${s.marks&&s.marks[r]==='voice'?' <span class="muted">(voice)</span>':''}${who.length?` <span dir="auto">· ${esc(who.join(', '))}</span>`:' <span class="muted">· not cast yet</span>'}${chip(lim(W.map(k=>roleStat(s,r,k))))}${as}</li>`}).join('');
-  return rows?`<ul class="castlist">${rows}</ul>`:'';
+  return rows?`<ul class="castlist">${rows}</ul>${copyOne('cast',s.id,s.title||sceneLabel(s))}`:'';
 }
 function charsCellHTML(s,names){
   const read=!(ui.edit&&ui.edit.parts&&canAlloc(s));
@@ -3350,7 +3393,8 @@ function tabScript(){
   <div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and People</h2><p class="muted small">${sc.length} parts</p></div><div class="row">${ui.edit.parts&&isProducer()?`<label class="f" style="flex-direction:row;align-items:center;gap:6px"><span class="small">Add</span><select id="add-at" aria-label="Where to add the new part" style="max-width:240px"><option value="">at the end</option>${sc.map((s,i)=>`<option value="${i}">after ${i+1}. ${esc((s.title||sceneLabel(s)).slice(0,32))}</option>`).join('')}</select></label><button class="btn sm" data-act="add-scene">Add scene or song</button>`:''}${editBar('parts')}</div></div>
     <datalist id="partList">${PART_SUGGEST.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
     ${sc.length?pfBar():''}
-    ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Type</th><th>Title</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="The number of roles listed in the next column">Roles</th><th>Participants</th><th>Instructors</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${rows?'':'<div class="empty"><b>No part matches the filters</b></div>'}`
+    ${sc.length&&!ui.edit.parts?ppBar('cast'):''}
+    ${sc.length&&!ui.edit.parts&&ppView('cast')==='cmp'?compareHTML('cast'):sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Type</th><th>Title</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="The number of roles listed in the next column">Roles</th><th>Participants</th><th>Instructors</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${rows?'':'<div class="empty"><b>No part matches the filters</b></div>'}`
     :`<div class="empty"><b>No scenes yet</b></div>`}</div>`;
 }
 
@@ -4539,7 +4583,8 @@ function tabParts(){
   return `<div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and People</h2></div>${mine.length?editBar('parts'):''}</div>
     <datalist id="partList">${PART_SUGGEST.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
     ${sc.length?pfBar():''}
-    ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>Type</th><th>Part</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="The number of roles listed for the part">Roles</th><th>Characters</th><th>Instructors</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    ${sc.length&&!ui.edit.parts?ppBar('cast'):''}
+    ${sc.length&&!ui.edit.parts&&ppView('cast')==='cmp'?compareHTML('cast'):sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>Type</th><th>Part</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="The number of roles listed for the part">Roles</th><th>Characters</th><th>Instructors</th></tr></thead><tbody>${rows}</tbody></table></div>`
       :`<div class="empty"><b>No parts yet</b></div>`}</div>`;
 }
 /* who an event needs: people holding the characters in its parts, their instructors, and the characters nobody has signed up for yet */
@@ -6065,11 +6110,11 @@ function orchPartsCard(){
   const am=actMap(S.plan),oidx=new Map(songs0.map((s,i)=>[s.id,i])),ost=orchSt,oPassed=orchSongPassed;
   const songs=orchPfList(),orchBar=orchPfBar(can?`<div class="f"><span class="small">Count in</span><div class="seg2" role="group" aria-label="Count the time in rehearsals or hours">${[['reh','Rehearsals'],['hours','Hours']].map(([v,x])=>`<button type="button" class="${(oHrs()?'hours':'reh')===v?'on':''}" data-act="o-alloc-by" data-m="${v}">${x}</button>`).join('')}</div></div>`:'');
   const rows=songs.map((s,i)=>{
-    const ins=songInst(s.id),every=ins.length===all.length,pl=orchPlannedOf(s.id),u=songUnits(s.id),need=orchNeed(s.id),g=oGroupOf(s.id);
+    const ins=songInst(s.id),pl=orchPlannedOf(s.id),u=songUnits(s.id),need=orchNeed(s.id),g=oGroupOf(s.id);
     const nxt=songs[i+1],adj=can&&nxt&&oidx.get(nxt.id)===oidx.get(s.id)+1&&!(g&&g===oGroupOf(nxt.id))&&!(g&&(oGroupOf(nxt.id)||{}).id===g.id);
     const st=!need&&!pl?'<span class="muted">·</span>':pl>need?`<span class="chip bad">${oShown(pl-need)} extra scheduled</span>`:pl>=need?`<span class="chip ok">Scheduled${g?' with its group':''}</span>`:`<span class="chip warn">${oShown(need-pl)} to schedule${g?' for the group':''}</span>`;
     const chips=ed&&can?`<div class="chips">${all.map(x=>`<button type="button" class="chip ${ins.includes(x)?'acc':''}" data-act="o-inst" data-s="${s.id}" data-i="${esc(x)}" aria-pressed="${ins.includes(x)}">${esc(x)}</button>`).join('')}</div>`
-      :`<span class="small">${every?'All instruments':ins.length?ins.map(x=>esc(x)+(songPlay(s.id,x)==='part'?' <span class="muted" title="Plays part of it">(part)</span>':'')).join(', '):'<span class="muted">None</span>'}</span>`;
+      :ins.length?`<ul class="castlist instl small">${ins.map(x=>`<li><b dir="auto">${esc(x)}</b>${whoPlays(x)?` <span dir="auto">· ${esc(whoPlays(x))}</span>`:' <span class="muted">· nobody yet</span>'}${songPlay(s.id,x)==='part'?' <span class="chip clim">part of it</span>':''}</li>`).join('')}</ul>${copyOne('orch',s.id,songName(s))}`:'<span class="small muted">None</span>';
     return `<tr class="${adj?'has-plus':''} ${ed&&can?'':'go'}" ${ed&&can?'':`data-act="o-goto" data-s="${esc(s.id)}" tabindex="0" title="${pl?'Open its rehearsal on the calendar':'No rehearsal is planned for it yet'}"`}><td class="c">${esc(s.num||'')||oidx.get(s.id)+1}${adj?`<span class="grp-zone" data-keep><button type="button" class="grp-plus" data-act="o-grp-join" data-a="${s.id}" data-b="${nxt.id}" title="Group this song with the next one" aria-label="Group ${esc(songName(s))} with ${esc(songName(nxt))}">+</button></span>`:''}</td><td dir="auto" style="min-width:160px"><b>${esc(songName(s))}</b>${g?`<div class="small grpline" dir="auto"><span class="chip acc grpchip" title="Rehearsed together with the rest of its group, in the same rehearsals">Group</span> with ${moreHTML(g.ids.filter(x=>x!==s.id).map(x=>esc(oName(x))),3,'og'+s.id)}</div>`:''}</td><td class="small nowrap" dir="auto">${orchFile()?(esc(s.orchType||'')+(s.hours?' · '+r2(s.hours)+' h':''))||'<span class="muted">—</span>':esc(s.act||'')||'<span class="muted">—</span>'}</td>
       <td style="min-width:220px">${chips}</td>
       <td class="nowrap">${ed&&can?`<input type="number" min="0" max="20" step="${oHrs()?0.25:0.5}" style="width:72px" value="${oHrs()?r2(u*orchSongMin()/60):u}" data-o="units" data-s="${s.id}" aria-label="${oHrs()?'Hours':'Rehearsals'} for ${esc(songName(s))}">${oHrs()?' h':''}`:oShown(u)}${g&&need!==songNeed(s.id)?`<div class="small muted">group: ${oShown(need)}</div>`:''}</td>
@@ -6080,7 +6125,7 @@ function orchPartsCard(){
     ${ui.orchRowMsg?`<div class="note warn small" role="status" data-clr="orchRowMsg">${esc(ui.orchRowMsg)}</div>`:''}
     ${orchBar}
     ${ed&&orchProducer()?`<div class="row" data-keep><input type="text" id="o-newinst" dir="auto" placeholder="Another instrument" style="max-width:220px"><button type="button" class="btn sm" data-act="o-addinst">Add instrument</button></div>`:''}
-    ${songs0.length&&!songs.length?'<div class="empty"><b>No songs here</b><span class="muted small">Nothing matches this filter.</span></div>':songs.length?`<div class="tblwrap scroll"><table class="tbl plan"><thead><tr><th>#</th><th>Song</th><th>${orchFile()?'Type · est. hours':'Act'}</th><th>Instruments needed</th><th title="${oHrs()?'The rehearsal time the song needs':'Rehearsals the song needs'}">${oHrs()?'Hours':'Rehearsals'}</th><th>Scheduled</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    ${songs0.length&&!songs.length?'<div class="empty"><b>No songs here</b><span class="muted small">Nothing matches this filter.</span></div>':songs.length?`${ed&&can?'':ppBar('orch')}${!(ed&&can)&&ppView('orch')==='cmp'?compareHTML('orch'):`<div class="tblwrap scroll"><table class="tbl plan"><thead><tr><th>#</th><th>Song</th><th>${orchFile()?'Type · est. hours':'Act'}</th><th>Instruments needed</th><th title="${oHrs()?'The rehearsal time the song needs':'Rehearsals the song needs'}">${oHrs()?'Hours':'Rehearsals'}</th><th>Scheduled</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`}`
       :`<div class="empty"><b>No songs yet</b></div>`}</div>`;
 }
 function orchPlanCard(){
@@ -7195,6 +7240,8 @@ document.addEventListener('click',e=>{
     case 'part-rm':{const s0=scenes().find(x=>x.id===d.id);if(!s0||!isProducer()||!ui.edit.parts)break;s0.parts=(s0.parts||[]).filter(x=>x!==d.n);if(s0.third)s0.third=s0.third.filter(x=>x!==d.n);if(s0.rw)delete s0.rw[d.n];syncChars();commit();break}
     case 'part-new':{const s0=scenes().find(x=>x.id===d.id),v=($('#newChar')||{}).value;if(!s0||!isProducer()||!ui.edit.parts)break;ui.newChar='';addToPart(s0,v);render();break}
     case 'part-new-no':ui.newChar='';render();break;
+    case 'pp-view':ui.ppView={...(ui.ppView||{}),[d.sp]:d.m==='cmp'?'cmp':'list'};render();break;
+    case 'pp-copy':copyText(ppText(d.sp==='orch'?'orch':'cast',d.id||''),e.target.closest('button'));break;
     case 'rw-cycle':{const s0=scenes().find(x=>x.id===d.id);if(!s0||!canAlloc(s0)||!ui.edit.parts||!WORK[d.w])break;const r=(s0.parts||[])[+d.r];if(!r)break;
       const cur=roleStat(s0,r,d.w),nx={req:'sup',sup:'none',none:'req'}[cur],base=roleBase(s0,r,d.w);
       s0.rw=s0.rw||{};const ov=s0.rw[r]=s0.rw[r]||{};if(nx===base)delete ov[d.w];else ov[d.w]=nx;if(!Object.keys(ov).length)delete s0.rw[r];if(!Object.keys(s0.rw).length)delete s0.rw;commit();render();break}
