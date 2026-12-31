@@ -476,6 +476,7 @@ tr.has-plus{position:relative}
 @keyframes flash{0%,35%{outline:3px solid var(--accent);outline-offset:3px}100%{outline:3px solid transparent;outline-offset:3px}}
 .leave-box{background:var(--surface);color:var(--ink);border-radius:14px;max-width:460px;width:100%;margin:auto;padding:22px;display:flex;flex-direction:column;gap:14px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
 .donebox{display:inline-flex;align-items:center;gap:8px;min-height:32px;cursor:pointer;font-weight:600}.donebox input{width:20px;height:20px;accent-color:var(--accent);cursor:pointer}
+.partrow{display:flex;gap:6px;align-items:center;margin-top:5px}.partrow.asst{padding-inline-start:32px}.partrow.asst .partn{font-weight:400}.partn{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;font-weight:700;text-align:left;padding:3px 0;overflow-wrap:anywhere}button.partn{cursor:pointer}.wks{display:flex;gap:3px;flex:none}.wkind{border:1.5px solid var(--ok);border-radius:7px;font:inherit;font-size:12px;padding:3px 7px;background:none;color:var(--ok)}button.wkind{cursor:pointer}.wkind.req{background:var(--ok);color:var(--surface);font-weight:600}.wkind.sup{border-style:dashed}.wkind.none{border-color:var(--line);color:var(--muted);text-decoration:line-through}.partkey{display:flex;gap:4px;margin-bottom:4px}.partkey .wkind{font-size:11px;padding:1px 6px}.partx{flex:none}.partx{width:26px;height:26px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--bad);font-weight:700;line-height:1;cursor:pointer;padding:0}.partx:hover{background:var(--bad-bg)}.partadd{margin-top:8px}.partadd select{width:100%;min-height:36px}
 .castlist{list-style:none;margin:0;padding:0;display:grid;gap:3px}.castlist li{line-height:1.45;overflow-wrap:anywhere}.castlist .casst{padding-inline-start:14px}.chip.clim{font-size:11px;padding:0 7px}
 .leave-box .row{flex-wrap:wrap;gap:10px}
 .leave-box .btn{padding:11px 16px;font-size:15px}
@@ -541,7 +542,7 @@ button.more{border:0;background:transparent;text-align:left;font:inherit;font-si
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-31 · 169. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-31 · 170. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -3324,7 +3325,7 @@ function tabScript(){
     if(!ui.planOrd&&s.act!==lastAct){lastAct=s.act;if(s.act&&sc.some(x=>x.act===s.act&&keepIds.has(x.id)))rows+=`<tr class="act"><td colspan="10" dir="auto">${esc(s.act.toUpperCase())}</td></tr>`}
     const ed=!!ui.edit.parts,secN=(sectionById(s.sec)||{}).name,none='<span class="muted">—</span>';
     rows+=`<tr class="${rowFlags(s)}"><td class="c small muted">${i+1}</td>
-    ${ed?`<td><select data-act="sf" data-i="${i}" data-f="kind" aria-label="Type">${['scene','song','video','part'].map(k=>`<option value="${k}" ${s.kind===k&&!(s.types&&s.types.length>1)?'selected':''}>${KIND_EN[k]}</option>`).join('')}${s.types&&s.types.length>1?`<option value="${s.kind}" selected>${esc(kindLabel(s))}</option>`:''}</select></td>
+    ${ed?`<td><select style="min-width:88px" data-act="sf" data-i="${i}" data-f="kind" aria-label="Type">${['scene','song','video','part'].map(k=>`<option value="${k}" ${s.kind===k&&!(s.types&&s.types.length>1)?'selected':''}>${KIND_EN[k]}</option>`).join('')}${s.types&&s.types.length>1?`<option value="${s.kind}" selected>${esc(kindLabel(s))}</option>`:''}</select></td>
 
     <td style="min-width:190px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="title" value="${esc(s.title)}" aria-label="Title"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="titleHe" value="${esc(s.titleHe||'')}" placeholder="Hebrew name" aria-label="Hebrew name" style="margin-top:4px">${unschedFlag(s)}${s.pic?`<div class="small muted" dir="auto">${esc(s.pic)}</div>`:''}</td>
     <td style="min-width:90px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="act" value="${esc(s.act||'')}" aria-label="Act"></td>`:`<td><span class="kind ${s.kind}">${esc(kindLabel(s))}</span></td>
@@ -3333,7 +3334,7 @@ function tabScript(){
     <td class="c">${ppCell(s)}</td>
     ${ed?`<td style="min-width:120px"><select data-act="sf" data-i="${i}" data-f="sec" aria-label="Section"><option value="">—</option>${sections().map(x=>`<option value="${x.id}" ${s.sec===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></td>`:`<td class="small" dir="auto" style="min-width:110px">${secN?esc(secN):none}</td>`}
     <td class="c" title="${esc(castTip(s))}"><b>${castN(s)}</b></td>
-    ${ed?`<td style="min-width:210px"><input type="text" dir="auto" data-act="sf" data-i="${i}" data-f="parts" value="${esc(s.parts.join(', '))}" aria-label="Participants">${thirdHTML(s)}${s.all?'<div class="small muted">+ everyone in the scene (ALL)</div>':''}${(s.ens||[]).length?`<div class="small ensline" dir="auto"><b>Ensemble:</b> ${esc(s.ens.join(', '))}</div>`:''}${(s.maybe||[]).length?`<div class="small muted" dir="auto"><b>Not sure:</b> ${esc(s.maybe.join(', '))}</div>`:''}</td>`:`<td class="small" style="min-width:260px">${charsCellHTML(s)}</td>`}
+    ${ed?`<td style="min-width:330px">${thirdHTML(s,true)}${partAddHTML(s)}${s.all?'<div class="small muted">+ everyone in the scene (ALL)</div>':''}${(s.ens||[]).length?`<div class="small ensline" dir="auto"><b>Ensemble:</b> ${esc(s.ens.join(', '))}</div>`:''}${(s.maybe||[]).length?`<div class="small muted" dir="auto"><b>Not sure:</b> ${esc(s.maybe.join(', '))}</div>`:''}</td>`:`<td class="small" style="min-width:260px">${charsCellHTML(s)}</td>`}
     <td class="stcell">${staffCell(s)}</td>
     <td class="menucell"><button class="kebab" data-act="row-menu" data-i="${i}" aria-label="Row options" aria-haspopup="menu" aria-expanded="${ui.menuRow===i}">⋯</button>${ui.menuRow===i?`<div class="rowmenu" role="menu"><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="up" ${i===0?'disabled':''}>Move up</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="down" ${i===sc.length-1?'disabled':''}>Move down</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="top" ${i===0?'disabled':''}>Move to the top</button><button role="menuitem" data-act="move-scene" data-i="${i}" data-m="bottom" ${i===sc.length-1?'disabled':''}>Move to the bottom</button>${isProducer()?`<button role="menuitem" data-act="add-scene" data-at="${i}">Add a part below</button><button role="menuitem" class="danger" data-act="del-scene" data-i="${i}">Remove</button>`:''}</div>`:''}</td></tr>`;
   });
@@ -3349,7 +3350,7 @@ function tabScript(){
   <div class="card" data-scope="parts"><div class="row between"><div><h2>Parts and People</h2><p class="muted small">${sc.length} parts</p></div><div class="row">${ui.edit.parts&&isProducer()?`<label class="f" style="flex-direction:row;align-items:center;gap:6px"><span class="small">Add</span><select id="add-at" aria-label="Where to add the new part" style="max-width:240px"><option value="">at the end</option>${sc.map((s,i)=>`<option value="${i}">after ${i+1}. ${esc((s.title||sceneLabel(s)).slice(0,32))}</option>`).join('')}</select></label><button class="btn sm" data-act="add-scene">Add scene or song</button>`:''}${editBar('parts')}</div></div>
     <datalist id="partList">${PART_SUGGEST.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
     ${sc.length?pfBar():''}
-    ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Type</th><th>Title</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="The number of roles listed in the next column">Roles</th><th>Participants${ui.edit.parts?' (comma separated)':''}</th><th>Instructors</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${rows?'':'<div class="empty"><b>No part matches the filters</b></div>'}`
+    ${sc.length?`<div class="tblwrap scroll"><table class="tbl"><thead><tr><th>#</th><th>Type</th><th>Title</th><th>Act</th><th title="Pages of the script">pp.</th><th>Section</th><th title="The number of roles listed in the next column">Roles</th><th>Participants</th><th>Instructors</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${rows?'':'<div class="empty"><b>No part matches the filters</b></div>'}`
     :`<div class="empty"><b>No scenes yet</b></div>`}</div>`;
 }
 
@@ -3418,13 +3419,21 @@ function tabCast(){
 }
 /* a part the plan could not place, so it has to be scheduled by hand */
 /* attendance hierarchy: the instructor is a must, the roles are required, and the roles marked here are needed for only a third of the part's time */
-function thirdHTML(s){
+/* adding somebody to a part: choose one of the production's characters, or write a new one */
+function partAddHTML(s){
+  const nm=s.title||sceneLabel(s);
+  if(ui.newChar===s.id)return `<div class="row partadd"><input type="text" id="newChar" dir="auto" maxlength="60" placeholder="Name of the character" aria-label="New character for ${esc(nm)}"><button type="button" class="btn sm pri" data-act="part-new" data-id="${esc(s.id)}">Add</button><button type="button" class="btn sm" data-act="part-new-no">Cancel</button></div>`;
+  const have=new Set((s.parts||[]).map(x=>x.toLowerCase())),l=roleList().filter(r=>!have.has(r.name.toLowerCase()));
+  return `<div class="partadd"><select data-act="part-add" data-id="${esc(s.id)}" dir="auto" aria-label="Add a character to ${esc(nm)}"><option value="">＋ Add a character…</option>${l.map(r=>`<option value="${esc('c:'+r.name)}">${esc(r.name)}</option>`).join('')}<option value="new">A new character…</option></select></div>`;
+}
+function addToPart(s,name){name=String(name||'').replace(/[,;،]+/g,' ').replace(/\s+/g,' ').trim();if(!name||(s.parts||[]).some(x=>x.toLowerCase()===name.toLowerCase()))return;s.parts=[...(s.parts||[]),name];syncChars();commit()}
+function thirdHTML(s,rm){
   const th=s.third||[],roles=s.parts||[],ed=!!(ui.edit&&ui.edit.parts)&&canAlloc(s);
   const tip='A supporting role joins the main cast for part of the work. The rehearsal can go on without them, so their absence counts less, but they are kept free: they are never needed in two rooms at once.';
   if(!roles.length)return '';
-  const W=Object.keys(WORK),L={req:'required',sup:'supporting',none:'not in it'};
+  const W=partWorks(s),L={req:'required',sup:'supporting',none:'not in it'};
   if(!ed)return '';
-  return `<div class="small" style="margin-top:4px"><span class="muted">Importance</span>${roles.map((r,k)=>{const all=th.includes(r);return `<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:3px"><button type="button" class="chip ${all?'':'ok'}" style="cursor:pointer" title="${esc(all?'Supporting in everything. '+tip:'Required role: needed in all of the part’s rehearsals. Click to mark as supporting in everything.')}" data-act="third-toggle" data-id="${esc(s.id)}" data-r="${k}" aria-pressed="${all}" dir="auto">${esc(r)} · ${all?'supporting':'required'}</button>${W.map(w=>{const st=roleStat(s,r,w);return `<button type="button" class="chip ${st==='req'?'ok':st==='none'?'rwnone':''}" style="cursor:pointer" title="${esc(WORK[w].name+': '+L[st]+'. Click to change: required, supporting, not in it.')}" data-act="rw-cycle" data-id="${esc(s.id)}" data-r="${k}" data-w="${w}">${esc(WORK[w].name)} · ${L[st]}</button>`}).join('')}</div>${assistantsRaw(r).map(a=>`<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:2px 0 0 18px"><span class="small muted" dir="auto" title="An assistant of this character: the character's supporter. Set in which kinds of work they take part.">Assistant · ${esc(a.name)}</span>${W.map(w=>{const st=asstStat(s,r,a.id,w);return `<button type="button" class="chip ${st==='req'?'ok':st==='none'?'rwnone':''}" style="cursor:pointer" title="${esc(a.name+', assistant of '+r+' · '+WORK[w].name+': '+L[st]+'. Click to change: required, supporting, not in it.')}" data-act="aw-cycle" data-id="${esc(s.id)}" data-r="${k}" data-p="${esc(a.id)}" data-w="${w}">${esc(WORK[w].name)} · ${L[st]}</button>`}).join('')}</div>`).join('')}`}).join('')}</div>`;
+  return `<div class="small" style="margin-top:4px"><div class="partkey"><span class="wkind req">required</span><span class="wkind sup">supporting</span><span class="wkind none">not in it</span></div>${roles.map((r,k)=>{const all=th.includes(r);return `<div class="partrow">${rm?`<button type="button" class="partx" data-act="part-rm" data-id="${esc(s.id)}" data-n="${esc(r)}" aria-label="Remove ${esc(r)} from ${esc(s.title||sceneLabel(s))}" title="Remove from this part">×</button>`:''}<button type="button" class="partn" title="${esc(all?'Supporting in everything. '+tip:'Required role: needed in all of the part’s rehearsals. Click to mark as supporting in everything.')}" data-act="third-toggle" data-id="${esc(s.id)}" data-r="${k}" aria-pressed="${all}" dir="auto">${esc(r)}</button><span class="wks">${W.map(w=>{const st=roleStat(s,r,w);return `<button type="button" class="wkind ${st}" title="${esc(WORK[w].name+': '+L[st]+'. Click to change: required, supporting, not in it.')}" data-act="rw-cycle" data-id="${esc(s.id)}" data-r="${k}" data-w="${w}" aria-label="${esc(r+', '+WORK[w].name+': '+L[st])}">${esc(WORK[w].name)}</button>`}).join('')}</span></div>${assistantsRaw(r).map(a=>`<div class="partrow asst"><span class="partn" dir="auto" title="An assistant of this character: the character's supporter. Set in which kinds of work they take part."><bdi>${esc(a.name)}</bdi> <span class="muted">assistant</span></span><span class="wks">${W.map(w=>{const st=asstStat(s,r,a.id,w);return `<button type="button" class="wkind ${st}" title="${esc(a.name+', assistant of '+r+' · '+WORK[w].name+': '+L[st]+'. Click to change: required, supporting, not in it.')}" data-act="aw-cycle" data-id="${esc(s.id)}" data-r="${k}" data-p="${esc(a.id)}" data-w="${w}" aria-label="${esc(a.name+', '+WORK[w].name+': '+L[st])}">${esc(WORK[w].name)}</button>`}).join('')}</span></div>`).join('')}`}).join('')}</div>`;
 }
 function unschedFlag(s){
   const sg=liveSugg();if(!sg||!sg.left.some(l=>l.id===s.id))return '';
@@ -7183,6 +7192,9 @@ document.addEventListener('click',e=>{
       else S.plan.alloc[d.id]=fromShown(sc0,toShown(sc0,unitsOf(sc0))+(+d.d));commit();break}
     case 'third-toggle':{const s0=scenes().find(x=>x.id===d.id);if(!s0||!canAlloc(s0)||!ui.edit.parts)break;const r=(s0.parts||[])[+d.r];if(!r)break;
       s0.third=s0.third||[];const i=s0.third.indexOf(r);if(i<0)s0.third.push(r);else s0.third.splice(i,1);if(!s0.third.length)delete s0.third;if(s0.rw){delete s0.rw[r];if(!Object.keys(s0.rw).length)delete s0.rw}commit();render();break}
+    case 'part-rm':{const s0=scenes().find(x=>x.id===d.id);if(!s0||!isProducer()||!ui.edit.parts)break;s0.parts=(s0.parts||[]).filter(x=>x!==d.n);if(s0.third)s0.third=s0.third.filter(x=>x!==d.n);if(s0.rw)delete s0.rw[d.n];syncChars();commit();break}
+    case 'part-new':{const s0=scenes().find(x=>x.id===d.id),v=($('#newChar')||{}).value;if(!s0||!isProducer()||!ui.edit.parts)break;ui.newChar='';addToPart(s0,v);render();break}
+    case 'part-new-no':ui.newChar='';render();break;
     case 'rw-cycle':{const s0=scenes().find(x=>x.id===d.id);if(!s0||!canAlloc(s0)||!ui.edit.parts||!WORK[d.w])break;const r=(s0.parts||[])[+d.r];if(!r)break;
       const cur=roleStat(s0,r,d.w),nx={req:'sup',sup:'none',none:'req'}[cur],base=roleBase(s0,r,d.w);
       s0.rw=s0.rw||{};const ov=s0.rw[r]=s0.rw[r]||{};if(nx===base)delete ov[d.w];else ov[d.w]=nx;if(!Object.keys(ov).length)delete s0.rw[r];if(!Object.keys(s0.rw).length)delete s0.rw;commit();render();break}
@@ -7414,10 +7426,11 @@ document.addEventListener('change',e=>{
     render();return}
   if(a==='sf'){
     const s=scenes()[+el.dataset.i],f=el.dataset.f;
-    s[f]=f==='parts'?el.value.split(/[,;،]/).map(x=>x.trim()).filter(Boolean):el.value.trim();
+    s[f]=el.value.trim();
     if(f==='kind')s.types=[s.kind];
-    if(f==='parts')syncChars();
     commit();
+  }else if(a==='part-add'){const s0=scenes().find(x=>x.id===el.dataset.id);if(!s0||!isProducer()||!ui.edit.parts||!el.value){render();return}
+    if(el.value==='new'){ui.newChar=s0.id;render();const n=$('#newChar');if(n)n.focus()}else addToPart(s0,el.value.slice(2));
   }else if(a==='tokset'){const sc0=scenes().find(x=>x.id===el.dataset.id);if(!sc0||!canAlloc(sc0)||!ui.edit.alloc){render();return}if(el.dataset.t){setAllocT(sc0,el.dataset.t,String(el.value).trim()===''?0:fromShown(sc0,el.value))}else if(String(el.value).trim()===''){delete S.plan.alloc[el.dataset.id];if(S.plan.allocT)delete S.plan.allocT[el.dataset.id]}else S.plan.alloc[el.dataset.id]=fromShown(sc0,el.value);commit()}
   else if(a==='ev-excl-person'){const dr=ui.evDraft;if(dr&&el.value&&S.people[el.value]){dr.exclude=[...new Set([...(dr.exclude||[]),el.value])];el.value='';tbdRefresh()}}
   else if(a==='tbd-person'){const dr=ui.evDraft;if(dr&&el.value&&S.people[el.value]){dr.people=[...new Set([...(dr.people||[]),el.value])];tbdRefresh()}}
@@ -7554,6 +7567,7 @@ document.addEventListener('pointerup',()=>{
 document.addEventListener('pointercancel',()=>{ui.drag=null;hl(null,null)});
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&(ui.drag||ui.anchor)){ui.drag=null;ui.anchor=null;render();return}
+  if(e.target.id==='newChar'&&(e.key==='Enter'||e.key==='Escape')){e.preventDefault();e.target.closest('.partadd').querySelector(e.key==='Enter'?'[data-act=part-new]':'[data-act=part-new-no]').click();return}
   if(e.target.id==='f-other'&&e.key==='Enter'){e.preventDefault();addOtherPos();return}
   if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('.day[data-act],.wk-h[data-act],tr.go[data-act]')){e.preventDefault();e.target.click()}
 });
