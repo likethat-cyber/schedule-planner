@@ -543,7 +543,7 @@ button.more{border:0;background:transparent;text-align:left;font:inherit;font-si
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2026-12-31 · 171. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2027-01-02 · 172. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -2101,11 +2101,17 @@ function moveInside(L,o){
   });
   return done;
 }
+/* the acts and the ACT 1 Run. The first act is never rehearsed after its run: a hard rule. A later act belongs after the run, and may come before it only into time that would stay empty (gap). */
+function actDayOk(ids,d,gap,run){
+  run=run===undefined?actRunDate():run;if(!run||!ids.length)return true;if(d===run)return false;
+  const acts=planActs(S.plan),am=actMap(S.plan),first=Math.min(...ids.map(id=>Math.max(0,acts.indexOf(am[id]))))===0;
+  return first?d<run:d>run||!!gap;
+}
 /* the days a suggested event may go to: a coming rehearsal day that allows it, without its part, and in the order vocal, choreo, acting */
 function daysFor(e,sp){
   if(sp==='orch')return orchDates();
   const run=actRunDate(),ids=resolveIds(e),same=S.plan.events.filter(x=>x!==e&&x.type==='rehearsal'&&x.mode!=='full'&&resolveIds(x).some(i=>ids.includes(i)));
-  return plannedDates().filter(d=>d!==run&&!stayDay(d)&&(!run||(e.date<run)===(d<run))&&dayAllowsEv(d,e)&&!S.plan.events.some(x=>x.date===d&&x.mode==='full')&&
+  return plannedDates().filter(d=>d!==run&&!stayDay(d)&&actDayOk(ids,d,true,run)&&dayAllowsEv(d,e)&&!S.plan.events.some(x=>x.date===d&&x.mode==='full')&&
     same.every(x=>x.date!==d&&!(e.work&&x.work&&e.work!==x.work&&(WORK_ORDER.indexOf(e.work)<WORK_ORDER.indexOf(x.work)?d>x.date:d<x.date))));
 }
 function hoursInPlan(sp,frozenToo){
@@ -3551,7 +3557,7 @@ function liveSugg(){
   return {made:evs.length,conflicts,instConflicts,left,at:g.at,sig:g.sig,ok:g.ok};
 }
 function planSig(){
-  const raw=JSON.stringify(['alg83',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,...(S.plan.frame.exact?[S.plan.frame.exact]:[]),S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
+  const raw=JSON.stringify(['alg84',S.plan.alloc,S.plan.allocT||{},actRunDate(),S.plan.frame.days,...(S.plan.frame.exact?[S.plan.frame.exact]:[]),S.plan.rehLen,S.plan.rehStart,brkMin(),warmMin(),S.plan.freezeTo||'',(S.plan.frozenDays||[]).slice().sort(),(S.plan.frozenRanges||[]).slice().sort(),S.plan.days,(d=>d?{...d,venues:(d.venues||[]).map(v=>[v.id,v.double])}:d)(S.plan.dbl),S.plan.groups,S.plan.events.filter(e=>!e.auto&&!e.sug&&e.type==='rehearsal').map(e=>[e.date,e.time,e.len,e.ids,e.mode,e.work,e.dbl]),scenes().map(s=>[s.id,s.parts,s.sec,s.work,workOf(s),sceneInstructors(s).map(x=>x.p.id)]),members().map(p=>[p.id,posOf(p),p.limits])]);
   let h=0;for(let i=0;i<raw.length;i++)h=(h*31+raw.charCodeAt(i))|0;
   return String(h);
 }
@@ -3866,6 +3872,8 @@ function suggestPlanCore(opt){
   const needsAtt=(x,r)=>{const mb=missedBy[x.s.id];if(!mb||!r.cf)return false;const ab=attBy[x.s.id]||{};for(const id of r.cf)if(mb[id]>0&&!(ab[id]>0)&&canEver(id,x.c))return true;return false};
   const noteMissed=(x,r)=>{const o=missedBy[x.s.id]=missedBy[x.s.id]||{},a=attBy[x.s.id]=attBy[x.s.id]||{};(r.cf||[]).forEach(id=>{o[id]=(o[id]||0)+1});(r.ps||[]).forEach(id=>{if(!r.cf||!r.cf.has(id))a[id]=(a[id]||0)+1})};
   const actR=s=>{const ids=s.isGroup&&s.ids?s.ids:[s.id];return Math.min(...ids.map(id=>{const i=actList.indexOf(amap[id]);return i<0?0:i}))};
+  let actSoft=false,earlyOnly=false; /* actSoft: Act 2 may go before the ACT 1 Run. earlyOnly: only the days before it are looked at */
+  const actOk=(s,d)=>!runD||(actR(s)===0?d<runD:d>runD||actSoft);
   const psMemo=new Map(),pairMemo=new Map();
   /* two parts rehearsed at the same time: nobody needed in both, except a supporting person who can attend each for their share (checked only when somebody is shared at all) */
   const pairHard=(A,q,len)=>{const k=A.s.id+'|'+A.t+'|'+q.s.id+'|'+q.t+'|'+len;let v=pairMemo.get(k);if(v===undefined){const pa=pset(A,len),pq=pset(q,len);v=[...pq].some(i=>pa.has(i))?sharedNeed(mk(A,dates[0],'19:00',len),mk(q,dates[0],'19:00',len)).hard.length>0:false;pairMemo.set(k,v)}return v};
@@ -3895,7 +3903,7 @@ function suggestPlanCore(opt){
       if(capD[d]-used[d]<c-0.001)return;
       if(!items.every(x=>dayAllows(d,x.s.isGroup&&x.s.ids?x.s.ids:[x.s.id],x.t,dm)))return; /* the IF of the frequency rule */
       /* before the ACT 1 Run only the first act is worked on; after it, only the later acts */
-      if(runD&&(actR(items[0].s)===0?d>runD:d<runD))return; /* a hard rule: nothing of Act 2 before the ACT 1 Run, and nothing of Act 1 after it */
+      if(!actOk(items[0].s,d)||(earlyOnly&&d>runD))return; /* nothing of Act 1 after the ACT 1 Run, and Act 2 before it only in time that would stay empty */
       if(items.length>1&&!dayDoubles(d))return;
       const t0=slotAt(d,len);if(t0===null)return
       const t=fmtT(t0);let cost=i*0.01+(noise?rnd()*noise:0),evs=[];
@@ -3941,7 +3949,7 @@ function suggestPlanCore(opt){
     const seen=new Set(resolveIds(M));let pick=-1,pb=null;
     for(let k=0;k<queue.length;k++){
       const q=queue[k];if(seen.has(q.s.id))continue;seen.add(q.s.id);
-      if(runD&&(actR(q.s)===0?M.date>runD:M.date<runD))continue;
+      if(!actOk(q.s,M.date))continue;
       const len=Math.min(lenOf(q.c),Math.floor(mlen/5)*5);if(len<MINLEN)continue;
       if(len<lenOf(q.c)&&!canCut(q,true))continue;
       const ev=mk(q,M.date,M.time,len);
@@ -3985,6 +3993,8 @@ function suggestPlanCore(opt){
     });
   };
   const handEvents=()=>S.plan.events.filter(m=>m.type==='rehearsal'&&!m.sug&&!m.auto&&m.mode!=='full'&&m.time&&dates.includes(m.date)&&!m.dbl&&slotDoubles(m)).sort((p,q)=>(p.date+p.time<q.date+q.time?-1:1));
+  let splitPass,lowFirst,smallPass;
+  const placeAll=()=>{
   if(anyDbl&&order.reduce((a,x)=>a+x.need,0)>free+0.001)handEvents().forEach(M=>parallelInto(M));
   while(queue.length){
     /* the next piece is the one that keeps the most people available: fewest unavailable required people (instructors first), then the biggest part */
@@ -4031,7 +4041,7 @@ function suggestPlanCore(opt){
   }
   repairDoubles();
   /* a piece that does not fit whole is cut: the part that fits goes into the free time of a day, so that no rehearsal stays half empty */
-  const splitPass=()=>{for(let guard=0;queue.length&&guard<3000;guard++){
+  splitPass=()=>{for(let guard=0;queue.length&&guard<3000;guard++){
     const gaps=[...new Set(dates.flatMap(d=>{const g=Math.floor((capD[d]-used[d])*L/5+1e-6)*5;return [g]}).filter(g=>g>=MINLEN))].sort((a,b)=>b-a);
     if(!gaps.length)break;
     let placed=false;
@@ -4049,8 +4059,8 @@ function suggestPlanCore(opt){
   splitPass();
     /* something is better than nothing: time that is still free is used for what is still waiting, with a lower attendance, the parts with the best attendance first (the instructors are still a must). The events show who cannot come. */
   /* with the attendance relaxed, the piece that keeps the biggest SHARE of its people comes first (2 of 7 away beats 1 of 2 away) */
-  const lowFirst=()=>{for(let g=0;queue.length&&g<600;g++){let bk=-1,bb=null;for(let k=0;k<queue.length;k++){const b=best([queue[k]]);if(!b)continue;const f=b.evs[0].r.frac;if(!bb||f<bb.f-1e-9||(Math.abs(f-bb.f)<=1e-9&&b.cost<bb.b.cost)){bb={f,b};bk=k}}if(bk<0)break;put(bb.b);queue.splice(bk,1)}};
-  const smallPass=()=>{
+  lowFirst=()=>{for(let g=0;queue.length&&g<600;g++){let bk=-1,bb=null;for(let k=0;k<queue.length;k++){const b=best([queue[k]]);if(!b)continue;const f=b.evs[0].r.frac;if(!bb||f<bb.f-1e-9||(Math.abs(f-bb.f)<=1e-9&&b.cost<bb.b.cost)){bb={f,b};bk=k}}if(bk<0)break;put(bb.b);queue.splice(bk,1)}};
+  smallPass=()=>{
     /* a need shorter than the shortest rehearsal still gets its time: the shortest rehearsal */
     for(let k=0;k<queue.length;k++){const A=queue[k];if(A.c*L>=MINLEN-0.01)continue;const b=best([{...A,c:MINLEN/L}]);if(b){put(b);queue.splice(k,1);k--}}
   };
@@ -4079,6 +4089,18 @@ function suggestPlanCore(opt){
     MAXOUT=0.25;memo.clear();attHard=true;
   }
   repairDoubles();
+  };
+  const room=d=>(capD[d]-used[d])*L>=MINLEN-0.01,later=runD?queue.filter(q=>actR(q.s)>0):[];
+  if(later.length&&dates.some(d=>d<runD)){
+    /* the first act takes what it needs before its run. Time that is still empty there goes to the later acts, with the usual attendance, and the rest of them is placed after the run */
+    const first=queue.filter(q=>actR(q.s)===0);queue.length=0;queue.push(...first);placeAll();
+    const wait=queue.splice(0);queue.push(...later);
+    if(dates.some(d=>d<runD&&room(d))){actSoft=earlyOnly=true;lowFirst();splitPass();actSoft=earlyOnly=false}
+    placeAll();
+    /* and what found no room after the run may also use less convenient empty time before it, and an empty second room */
+    if(queue.length){actSoft=true;placeAll();actSoft=false}
+    queue.push(...wait);
+  }else placeAll();
   /* every day with rehearsals: what is still free goes to the day's rehearsals, and the times are laid out in order */
   const sched=perSceneScheduled(),schedT=perSceneScheduledT(),extra={};
   dates.forEach(d=>{
@@ -4140,7 +4162,8 @@ function suggestPlanCore(opt){
      const sd=new Set();dates.forEach(d=>{ivs[d]=[];used[d]=(BRK+WARM)/L});
      S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&e.time&&used[e.date]!==undefined){ivs[e.date].push([toMin(e.time),toMin(e.time)+evLen(e)]);if(e.dbl&&sd.has(e.dbl))return;if(e.dbl)sd.add(e.dbl);used[e.date]+=workLen(e)/L}});
      queue.length=0;back.forEach(x=>queue.push(x));
-     for(const mo of [0.25,0.3,CAP_OUT]){if(!queue.length)break;MAXOUT=mo;memo.clear();lowFirst();splitPass();smallPass()}
+     for(const soft of runD?[false,true]:[false]){actSoft=soft;for(const mo of [0.25,0.3,CAP_OUT]){if(!queue.length)break;MAXOUT=mo;memo.clear();lowFirst();splitPass();smallPass()}}
+     actSoft=false;
      MAXOUT=0.25;memo.clear();
      S.plan.events.forEach(e=>{if(e.type==='rehearsal'&&e.sug&&!e.frz&&e.time&&!e.auto&&instBad(e)&&dates.includes(e.date)){e.__drop=1;resolveIds(e).forEach(id=>{gotBy[id]=Math.max(0,(gotBy[id]||0)-workLen(e)/L)})}});
    }
@@ -4754,7 +4777,7 @@ function unusedWhyHTML(d,u){
     const left=unitsOf(sc)-(done[sc.id]||0),nm=sc.title||sceneLabel(sc);
     if(left*L<MINLEN-0.01){full.push(nm);return}
     const ai=Math.max(0,acts.indexOf(am[sc.id]));
-    if(rd&&(ai===0?d>rd:d<rd)){run.push(nm);return}
+    if(rd&&ai===0&&d>rd){run.push(nm);return}
     if(!dayAllows(d,[sc.id],'')){noday.push(nm);return}
     const ev={id:'why',type:'rehearsal',mode:'pick',ids:[sc.id],work:'',date:d,time:start,len:Math.max(MINLEN,Math.min(room,Math.round(left*L/5)*5))};
     const tm=evTierMap(ev),ins=eventConflicts(ev).filter(p=>tm[p.id]==='inst');
@@ -4766,7 +4789,7 @@ function unusedWhyHTML(d,u){
   if(can.length)li.push(`<li><b>${can.length}</b> part${can.length===1?'':'s'} could be rehearsed here (<span dir="auto">${nmS(can)}</span>)${frozenDate(d)?'':'. The plan was made before something changed, or the planner chose other days: press <b>Suggest a plan</b> again'}.</li>`);
   if(inst.length)li.push(`<li><b>${inst.length}</b> part${inst.length===1?'':'s'} still need time, but an instructor cannot come then: <span dir="auto">${esc([...new Set(inst.flatMap(x=>x.who))].slice(0,6).join(', '))}</span> (<span dir="auto">${nmS(inst.map(x=>x.nm))}</span>). Instructors are a must.</li>`);
   if(many.length)li.push(`<li><b>${many.length}</b> part${many.length===1?'':'s'} (<span dir="auto">${nmS(many)}</span>): more than 35% of the participants cannot come at this time.</li>`);
-  if(run.length)li.push(`<li><b>${run.length}</b> part${run.length===1?'':'s'} (<span dir="auto">${nmS(run)}</span>) belong to the ${rd&&d<rd?'later act, which is rehearsed after the ACT 1 Run':'first act, which is rehearsed before the ACT 1 Run'}.</li>`);
+  if(run.length)li.push(`<li><b>${run.length}</b> part${run.length===1?'':'s'} (<span dir="auto">${nmS(run)}</span>) belong to the first act, which is rehearsed before the ACT 1 Run.</li>`);
   if(noday.length)li.push(`<li><b>${noday.length}</b> part${noday.length===1?'':'s'}: this day is set aside for other work (see the rules of the days in the timeframe).</li>`);
   if(full.length)li.push(`<li><b>${full.length}</b> part${full.length===1?'':'s'} already ${full.length===1?'has':'have'} all the time ${full.length===1?'it needs':'they need'}.</li>`);
   if(!can.length&&!inst.length&&!many.length&&!run.length&&!noday.length)li.unshift(`<li>Every part has all the time allocated to it, so there is nothing left to place here. Choose an additional activity for this time, or shorten the rehearsal.</li>`);
@@ -5105,7 +5128,7 @@ function compFor(e,harmIds){
   const timesOn=d=>{const [w0,w1]=hoursOf('cast',d),l=outOfHours('cast',d,e.time,L)?[]:[e.time];for(let m=w0;m+L<=w1;m+=5){const f=fmtT(m);if(!l.includes(f))l.push(f)}return l};
   let best=null;
   plannedDates().forEach(d=>{
-    if(d===e.date||d===run||stayDay(d))return; /* a frozen day stays as it is */
+    if(d===e.date||d===run||stayDay(d)||!actDayOk(resolveIds(e),d,true,run))return; /* a frozen day stays as it is */
     if(S.plan.events.some(x=>x.date===d&&x.mode==='full'))return;
     timesOn(d).forEach(tt=>{
       const off=absentOn(ids,d,tt,L);
@@ -5122,6 +5145,7 @@ function compFor(e,harmIds){
       if(seen.has(B0.id))return;const bg=[B0];bg.forEach(x=>seen.add(x.id));
       if(bg.some(x=>frozenDate(x.date)||x.mode==='full'||!x.time||x.type!=='rehearsal'))return;
       const tA=bg[0].time,tB=e.time,LB=evLen(bg[0]);
+      if(!actDayOk(resolveIds(e),d,(run&&e.date<run),run)||!actDayOk(resolveIds(bg[0]),e.date,(run&&d<run),run))return; /* trading places does not fill empty time, so Act 2 does not move before the run this way */
       if(outOfHours('cast',d,tA,L)||outOfHours('cast',e.date,tB,LB))return;
       const bids=idsOf(bg),off=absentOn(ids,d,tA,L);
       if(off.some(x=>harmIds.includes(x.id)))return;
