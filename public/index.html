@@ -475,6 +475,7 @@ tr.has-plus{position:relative}
 .flash{animation:flash 1.8s ease-out}
 @keyframes flash{0%,35%{outline:3px solid var(--accent);outline-offset:3px}100%{outline:3px solid transparent;outline-offset:3px}}
 .leave-box{background:var(--surface);color:var(--ink);border-radius:14px;max-width:460px;width:100%;margin:auto;padding:22px;display:flex;flex-direction:column;gap:14px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
+.gc-pill.fill.t-due,.chip.t-due,.gc-block.t-due{background:var(--warn-bg);color:var(--warn);border:1.5px dashed var(--warn);font-weight:600}.dots .dt.t-due{background:var(--warn);border-radius:1px}.duerow{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:6px 0}.duerow>div{min-width:0;overflow-wrap:anywhere}.duepeople{max-height:180px;overflow:auto}
 .donebox{display:inline-flex;align-items:center;gap:8px;min-height:32px;cursor:pointer;font-weight:600}.donebox input{width:20px;height:20px;accent-color:var(--accent);cursor:pointer}
 .partrow{display:flex;gap:6px;align-items:center;margin-top:5px}.partrow.asst{padding-inline-start:32px}.partrow.asst .partn{font-weight:400}.partn{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;font-weight:700;text-align:left;padding:3px 0;overflow-wrap:anywhere}button.partn{cursor:pointer}.wks{display:flex;gap:3px;flex:none}.wkind{border:1.5px solid var(--ok);border-radius:7px;font:inherit;font-size:12px;padding:3px 7px;background:none;color:var(--ok)}button.wkind{cursor:pointer}.wkind.req{background:var(--ok);color:var(--surface);font-weight:600}.wkind.sup{border-style:dashed}.wkind.none{border-color:var(--line);color:var(--muted);text-decoration:line-through}.partkey{display:flex;gap:4px;margin-bottom:4px}.partkey .wkind{font-size:11px;padding:1px 6px}.partx{flex:none}.partx{width:26px;height:26px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--bad);font-weight:700;line-height:1;cursor:pointer;padding:0}.partx:hover{background:var(--bad-bg)}.partadd{margin-top:8px}.partadd select{width:100%;min-height:36px}
 .copy1{margin-top:6px}.instl{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.ppbar{justify-content:space-between}.mk{color:var(--ok);font-size:16px;line-height:1}.mk.sup{font-weight:700}.mkl{display:inline-flex;gap:2px}.mkl .wkind{font-size:11px;padding:0 4px;border-radius:4px}table.cmp .cmp0{position:sticky;left:0;z-index:2;background:var(--soft);min-width:130px;max-width:220px;text-align:left;font-size:13px;text-transform:none;letter-spacing:0;white-space:normal}table.cmp thead .cmp0{z-index:3}table.cmp .cmph{vertical-align:bottom;padding:6px 4px;text-transform:none;letter-spacing:0}table.cmp .cmph>div{writing-mode:vertical-rl;transform:rotate(180deg);max-height:190px;margin:auto;white-space:nowrap;overflow:hidden;font-weight:400}table.cmp tfoot td,table.cmp tfoot th{position:sticky;bottom:0;background:var(--soft)}
@@ -543,7 +544,7 @@ button.more{border:0;background:transparent;text-align:left;font:inherit;font-si
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2027-01-02 · 173. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2027-01-02 · 174. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -581,7 +582,7 @@ const EVT={
 };
 
 /* ---------- state ---------- */
-const emptyPlan=()=>({script:{name:'',scenes:[]},days:{},events:[],alloc:{},rate:{reg:2,runsReg:1},sections:[],characters:[],frame:{first:'',last:'',days:[],skip:[],rule:'',subs:[]},rehLen:120,rehStart:'19:00',doubles:'short',groups:[],dbl:{days:null,venues:[],venue:''},actRun:{date:'',off:false},sugg:null,freezeTo:'',frozenDays:[],frozenRanges:[],compDecl:{},allocT:{},orch:{days:[],start:'19:00',len:120,songMin:30,extra:[],parts:{},events:[],sugg:null,per:{},perOwn:false,groups:[],hist:[],freezeTo:'',frozenDays:[],frozenRanges:[]},pub:{}});
+const emptyPlan=()=>({dues:[],script:{name:'',scenes:[]},days:{},events:[],alloc:{},rate:{reg:2,runsReg:1},sections:[],characters:[],frame:{first:'',last:'',days:[],skip:[],rule:'',subs:[]},rehLen:120,rehStart:'19:00',doubles:'short',groups:[],dbl:{days:null,venues:[],venue:''},actRun:{date:'',off:false},sugg:null,freezeTo:'',frozenDays:[],frozenRanges:[],compDecl:{},allocT:{},orch:{days:[],start:'19:00',len:120,songMin:30,extra:[],parts:{},events:[],sugg:null,per:{},perOwn:false,groups:[],hist:[],freezeTo:'',frozenDays:[],frozenRanges:[]},pub:{}});
 const S={people:{},prods:{},plan:emptyPlan()};
 const ui={view:'avail',ready:false,prod:getProd(),planReady:false,loginMsg:'',prodMsg:'',joinMsg:'',renameProd:'',edit:{},snap:{},menuRow:null,sugBusy:false,newProd:{name:'',first:'',last:'',days:[],file:null,err:''},planSec:'',planAct:'',planSt:'',planOrd:'',charMsg:'',tab:'script',mode:'periods',tool:'reg',anchor:null,sel:null,
   cal:{prod:{view:'quarter',cur:iso(new Date())},orch:{view:'quarter',cur:iso(new Date())},pub:{view:'quarter',cur:iso(new Date())},avail:{view:'quarter',cur:iso(new Date())}},
@@ -1384,7 +1385,7 @@ let db=null,saveT=null,pendingSave=false,unsubPlan=null;
 const LS='rehearsal-planner-v2',LS1='rehearsal-planner-v1';
 const plans={};
 const clone=o=>JSON.parse(JSON.stringify(o));
-const normPlan=p=>{const e=emptyPlan();const q=Object.assign(e,p||{});q.frame=Object.assign({first:'',last:'',days:[],skip:[]},q.frame||{});if(typeof q.frame.rule!=='string')q.frame.rule='';if(!Array.isArray(q.frame.subs))q.frame.subs=[];delete q.brk;delete q.warm;if(!Array.isArray(q.hist))q.hist=[];if(!Array.isArray(q.audit))q.audit=[];if(Array.isArray(q.events))q.events.forEach(v=>{if(v&&(v.brkLen||v.wuLen)){const cut=(+v.brkLen||0)+(+v.wuLen||0);if(+v.len)v.len=Math.max(30,+v.len-cut);delete v.brkLen;delete v.brkAt;delete v.wuLen}});q.actRun=Object.assign({date:'',off:false},(p&&p.actRun)||{});q.rate=Object.assign({reg:2,runsReg:1},(p&&p.rate)||{});if(!Array.isArray(q.sections))q.sections=[];if(!Array.isArray(q.characters))q.characters=[];if(!Array.isArray(q.groups))q.groups=[];if(!q.dbl||typeof q.dbl!=='object')q.dbl={days:null,venues:[],venue:''};q.frame=Object.assign({first:'',last:'',days:[],skip:[]},(p&&p.frame)||{});if(!Array.isArray(q.frame.days))q.frame.days=[];q.orch=Object.assign({days:[],start:'19:00',len:120,songMin:30,extra:[],parts:{},events:[],sugg:null,per:{},perOwn:false},(p&&p.orch)||{});if(!q.orch.per||typeof q.orch.per!=='object')q.orch.per={};['days','extra','events','groups','hist','frozenDays','frozenRanges'].forEach(k=>{if(!Array.isArray(q.orch[k]))q.orch[k]=[]});q.orch.events.forEach(v=>{if(v&&v.auto){v.sug=true;delete v.auto}});if(!q.orch.parts||typeof q.orch.parts!=='object')q.orch.parts={};if(!q.pub||typeof q.pub!=='object')q.pub={};if(!Array.isArray(q.frozenRanges))q.frozenRanges=[];if(!q.compDecl||typeof q.compDecl!=='object')q.compDecl={};return q};
+const normPlan=p=>{const e=emptyPlan();const q=Object.assign(e,p||{});q.frame=Object.assign({first:'',last:'',days:[],skip:[]},q.frame||{});if(typeof q.frame.rule!=='string')q.frame.rule='';if(!Array.isArray(q.frame.subs))q.frame.subs=[];delete q.brk;delete q.warm;if(!Array.isArray(q.dues))q.dues=[];if(!Array.isArray(q.hist))q.hist=[];if(!Array.isArray(q.audit))q.audit=[];if(Array.isArray(q.events))q.events.forEach(v=>{if(v&&(v.brkLen||v.wuLen)){const cut=(+v.brkLen||0)+(+v.wuLen||0);if(+v.len)v.len=Math.max(30,+v.len-cut);delete v.brkLen;delete v.brkAt;delete v.wuLen}});q.actRun=Object.assign({date:'',off:false},(p&&p.actRun)||{});q.rate=Object.assign({reg:2,runsReg:1},(p&&p.rate)||{});if(!Array.isArray(q.sections))q.sections=[];if(!Array.isArray(q.characters))q.characters=[];if(!Array.isArray(q.groups))q.groups=[];if(!q.dbl||typeof q.dbl!=='object')q.dbl={days:null,venues:[],venue:''};q.frame=Object.assign({first:'',last:'',days:[],skip:[]},(p&&p.frame)||{});if(!Array.isArray(q.frame.days))q.frame.days=[];q.orch=Object.assign({days:[],start:'19:00',len:120,songMin:30,extra:[],parts:{},events:[],sugg:null,per:{},perOwn:false},(p&&p.orch)||{});if(!q.orch.per||typeof q.orch.per!=='object')q.orch.per={};['days','extra','events','groups','hist','frozenDays','frozenRanges'].forEach(k=>{if(!Array.isArray(q.orch[k]))q.orch[k]=[]});q.orch.events.forEach(v=>{if(v&&v.auto){v.sug=true;delete v.auto}});if(!q.orch.parts||typeof q.orch.parts!=='object')q.orch.parts={};if(!q.pub||typeof q.pub!=='object')q.pub={};if(!Array.isArray(q.frozenRanges))q.frozenRanges=[];if(!q.compDecl||typeof q.compDecl!=='object')q.compDecl={};return q};
 const lsSave=()=>{try{if(ui.prod)plans[ui.prod]=S.plan;localStorage.setItem(LS,JSON.stringify({people:S.people,prods:S.prods,plans}))}catch(e){}};
 function lsLoad(){
   try{
@@ -1564,6 +1565,7 @@ function dropFromPlan(id,name){
     if(e.ad===id)delete e.ad;
     ['people','exclude','insts'].forEach(k=>{if((e[k]||[]).includes(id))e[k]=e[k].filter(x=>x!==id)});
     if(alone&&e.mgr&&e.mgr===name)e.mgr=''});
+  dues().forEach(x=>{['ids','who'].forEach(k=>{if((x[k]||[]).includes(id)){x[k]=x[k].filter(i=>i!==id);released.add('dues')}})});
   const mine=n=>n===name||n===name+' (assistant)';
   ['cast','orch'].forEach(k=>{const pub=S.plan.pub&&S.plan.pub[k];((pub&&pub.events)||[]).forEach(e=>{
     if((e.who||[]).includes(id))e.who=e.who.filter(x=>x!==id);
@@ -2607,7 +2609,7 @@ function currentView(){
   if(ui.view==='producer'&&!menu().includes(ui.tab))ui.tab='calendar';
   if(ui.view==='signup'&&!(ui.editPerson&&canEditPerson(S.people[ui.editPerson])))ui.view='avail';
   if(ui.view==='signup')return viewSignup();
-  return peopleBanner()+(ui.view==='people'?viewPeople():ui.view==='producer'?viewProducer():viewAvail());
+  return dueBanner()+peopleBanner()+(ui.view==='people'?viewPeople():ui.view==='producer'?viewProducer():viewAvail());
 }
 let rendering=false;
 function render(){
@@ -2660,6 +2662,74 @@ function renderNow(){
   const wb=document.querySelector('.wk-body');if(wb)wb.scrollTop=ui.wkScroll;
 }
 
+/* ---------- deadlines: something that is due by a date, and is not an event ----------
+   plan.dues = [{id, title, date, time, note, to, ids, remind, by, at, who}]. to: 'all', 'cast', 'orch' or 'people' (then ids). A deadline takes no time in the plan and is seen as soon as it is saved, without publishing.
+   who is the list of people it is for as it is now; it is kept up to date by syncDues(), because the calendar feed (worker.js) reads it. */
+const DUE_TO={all:'Everyone',cast:'The cast',orch:'The orchestra',people:'Chosen people'};
+const DUE_REM=[[0,'On the day'],[1,'1 day before'],[3,'3 days before'],[7,'A week before'],[14,'2 weeks before']];
+const dues=()=>(S.plan&&S.plan.dues)||[];
+const inOrch=p=>isMusician(p)||posOf(p).some(x=>['conductor','orchestra producer'].includes(x.toLowerCase()));
+function inCast(p){const k=new Set([ASSIST_POS,...roleList().map(x=>x.name)].map(x=>x.toLowerCase()));return posOf(p).some(x=>k.has(x.toLowerCase()))}
+function dueWho(x){const l=members();return (x.to==='people'?l.filter(p=>(x.ids||[]).includes(p.id)):x.to==='cast'?l.filter(inCast):x.to==='orch'?l.filter(inOrch):l).map(p=>p.id).sort()}
+function syncDues(){let ch=false;dues().forEach(x=>{const w=dueWho(x);if(!sameJ(w,x.who||[])){x.who=w;ch=true}});if(ch)released.add('dues');return ch}
+const canDue=x=>isProducer()||(orchProducer()&&(!x||x.to==='orch'||x.by===ui.me));
+/* who sees it: the people it is for, and whoever manages the production */
+function duesSeen(id){id=id||calMe();const mg=(canManage()||orchManage())&&!viewAsP();return dues().filter(x=>mg||dueWho(x).includes(id)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')))}
+const dueOver=x=>{const t=iso(new Date());return x.date<t||(x.date===t&&!!x.time&&toMin(x.time)<nowMin())};
+const dueIn=x=>diffDays(iso(new Date()),x.date);
+const dueWhen=x=>{const n=dueIn(x);return n<=0?'today':n===1?'tomorrow':'in '+n+' days'};
+const dueItem=x=>({id:'due'+x.id,mine:false,title:'⏰ '+(x.time?x.time+' ':'')+x.title,allDay:true,s:0,e:0,n:0,cls:'t-due',act:null,tip:'Deadline'+(x.time?' '+x.time:'')+' · '+x.title+' · '+DUE_TO[x.to]});
+const dueItems=(d,f)=>duesSeen().filter(x=>x.date===d&&(!f||f(x))).map(dueItem);
+function dueRow(x){
+  const ps=x.to==='people'?dueWho(x).map(i=>S.people[i]&&S.people[i].name).filter(Boolean):null;
+  return `<div class="duerow" data-due="${esc(x.id)}"><div><span class="chip t-due">⏰ Deadline</span>${x.time?` <b>${esc(x.time)}</b>`:''} <b dir="auto">${esc(x.title)}</b> <span class="small muted" dir="auto">· ${ps?moreHTML(ps.map(esc),3,'due'+x.id):DUE_TO[x.to]}</span>${x.note?`<div class="small" dir="auto" style="white-space:pre-wrap">${esc(x.note)}</div>`:''}</div>${canDue(x)&&!viewAsP()?`<button type="button" class="btn sm" data-act="due-edit" data-id="${esc(x.id)}" aria-label="Edit the deadline ${esc(x.title)}">Edit</button>`:''}</div>`;
+}
+/* the deadlines of a day in the panels of the two plans */
+const dueDay=(d,f)=>{const l=duesSeen().filter(x=>x.date===d&&f(x));return (l.length?l.map(dueRow).join(''):'')+(canDue()?`<div><button type="button" class="btn sm" data-act="due-new" data-d="${d}">⏰ Add deadline</button></div>`:'')};
+/* the reminder on every page, for the people a deadline is for: from the day they should be reminded until it is over. Got it puts it away until the next step: the day before, and the day itself. */
+function dueBanner(){
+  const m=me();if(!m)return '';
+  const l=dues().filter(x=>!dueOver(x)&&dueIn(x)<=(x.remind==null?3:+x.remind)&&dueWho(x).includes(m.id)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')));
+  if(!l.length)return '';
+  const st=x=>{const n=dueIn(x);return n<=0?'d':n===1?'t':'s'};
+  return `<div class="note warn small" role="status" id="dueBanner" data-nk="due:${esc(l.map(x=>x.id+st(x)+x.date+(x.time||'')).join())}" style="margin-bottom:12px">${l.map(x=>`<div>⏰ <b>Deadline ${dueWhen(x)}:</b> <bdi>${esc(x.title)}</bdi> · ${esc(fmtD(x.date))}${x.time?' '+esc(x.time):''}</div>`).join('')}</div>`;
+}
+function dueDialog(x0,date){
+  const old=document.getElementById('dueDlg');if(old)old.remove();
+  const x=x0||{id:'',title:'',date:date||addDays(iso(new Date()),7),time:'',note:'',to:isProducer()?'all':'orch',ids:[],remind:3},m=document.createElement('div');
+  m.className='pv';m.id='dueDlg';m.style.alignItems='center';m.style.justifyContent='center';
+  const tos=Object.keys(DUE_TO).filter(k=>isProducer()||k==='orch'||k==='people'||k===x.to),ps=members().slice().sort((a,b)=>a.name.localeCompare(b.name));
+  m.innerHTML=`<form class="leave-box" role="dialog" aria-modal="true" aria-labelledby="dueT" novalidate style="max-height:92vh;overflow:auto"><h2 id="dueT" style="margin:0">${x.id?'Edit deadline':'New deadline'}</h2>
+    <label class="f">What is due<input type="text" name="title" dir="auto" maxlength="120" value="${esc(x.title)}"></label>
+    <div class="row" style="align-items:end"><label class="f">Date<input type="date" name="date" value="${esc(x.date)}"></label><label class="f">Time (optional)<input type="time" name="time" value="${esc(x.time||'')}"></label></div>
+    <label class="f">For<select name="to">${tos.map(k=>`<option value="${k}" ${x.to===k?'selected':''}>${DUE_TO[k]}</option>`).join('')}</select></label>
+    <div class="chips duepeople" ${x.to==='people'?'':'hidden'}>${ps.map(p=>`<label class="pick"><input type="checkbox" name="pid" value="${esc(p.id)}" ${(x.ids||[]).includes(p.id)?'checked':''}><span dir="auto">${esc(p.name)}</span></label>`).join('')}</div>
+    <label class="f">Start reminding<select name="remind">${DUE_REM.map(([v,t])=>`<option value="${v}" ${+x.remind===v?'selected':''}>${t}</option>`).join('')}</select></label>
+    <label class="f">Notes (optional)<textarea name="note" dir="auto" rows="2" maxlength="600">${esc(x.note||'')}</textarea></label>
+    <div class="note warn small" role="alert" hidden></div>
+    <div class="row"><button type="submit" class="btn pri">Save</button><button type="button" class="btn" data-dn="no">Cancel</button>${x.id?'<button type="button" class="btn" data-dn="del" style="margin-inline-start:auto;color:var(--bad)">Delete</button>':''}</div></form>`;
+  document.body.appendChild(m);
+  const F=n=>m.querySelector('[name='+n+']'),bad=t=>{const b=m.querySelector('[role=alert]');b.hidden=false;b.textContent=t};
+  const close=()=>{m.remove();document.removeEventListener('keydown',key,true);render()},key=k=>{if(k.key==='Escape'){k.stopPropagation();close()}};document.addEventListener('keydown',key,true);
+  const store=()=>{released.add('dues');commit()};
+  m.addEventListener('change',k=>{k.stopPropagation();if(k.target.name==='to')m.querySelector('.duepeople').hidden=k.target.value!=='people'});
+  m.addEventListener('input',k=>k.stopPropagation());
+  m.addEventListener('click',k=>{if(k.target.closest('[data-dn=no]')){close();return}
+    const del=k.target.closest('[data-dn=del]');if(!del)return;
+    if(!del.dataset.sure){del.dataset.sure='1';del.textContent='Delete for everyone?';return}
+    const now=dues().find(q=>q.id===x.id);close();if(now&&canDue(now)){S.plan.dues=dues().filter(q=>q.id!==x.id);auditLog('del','Deleted the deadline '+now.title+' · '+now.date,{d:now.date});store()}});
+  m.addEventListener('submit',k=>{k.preventDefault();k.stopPropagation();
+    const v={title:F('title').value.trim(),date:F('date').value,time:F('time').value,to:F('to').value,note:F('note').value.trim(),remind:+F('remind').value},ids=[...m.querySelectorAll('[name=pid]:checked')].map(i=>i.value);
+    if(!v.title){bad('Write what is due.');F('title').focus();return}
+    if(!v.date){bad('Choose a date.');F('date').focus();return}
+    if(v.to==='people'&&!ids.length){bad('Choose at least one person.');return}
+    const now=x.id&&dues().find(q=>q.id===x.id);if(x.id&&!now){bad('Somebody deleted this deadline meanwhile.');return}
+    if(!canDue(now||null))return close();
+    const q={...(now||{id:uid('u'),by:ui.me}),...v,ids:v.to==='people'?ids:[],at:new Date().toISOString()};q.who=dueWho(q);
+    S.plan.dues=now?dues().map(z=>z.id===q.id?q:z):[...dues(),q];
+    auditLog(now?'edit':'add',(now?'Changed':'Added')+' the deadline '+q.title+' · '+q.date+' · '+DUE_TO[q.to],{d:q.date});close();store()});
+  F('title').focus();
+}
 /* ---------- banner for producers: people have changed ---------- */
 /* What each producer last confirmed is kept in their own person record, per production, so the banner follows them from one device to another. It shows who signed up, left, changed positions or changed availability since then. */
 const _hash=t=>{let h=0;for(let i=0;i<t.length;i++)h=(Math.imul(h,31)+t.charCodeAt(i))|0;return (h>>>0).toString(36)};
@@ -4322,8 +4392,10 @@ function buildICS(mine){
     L.push('BEGIN:VEVENT','UID:'+e.id+'.'+ui.prod+'@rehearsal-planner','DTSTAMP:'+stamp,t.allDay?'DTSTART;VALUE=DATE:'+t.a:'DTSTART:'+t.a,t.allDay?'DTEND;VALUE=DATE:'+t.b:'DTEND:'+t.b,'SUMMARY:'+icsEsc(evTitle(e)));
     if(e.loc)L.push('LOCATION:'+icsEsc(e.loc+(locAddr(e)?', '+locAddr(e):'')));
     L.push('DESCRIPTION:'+icsEsc(evDescr(e)),'END:VEVENT')});
+  const du=duesSeen().filter(x=>!mine||dueWho(x).includes(ui.me));
+  du.forEach(x=>{L.push('BEGIN:VEVENT','UID:due-'+x.id+'.'+ui.prod+'@rehearsal-planner','DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+x.date.replace(/-/g,''),'DTEND;VALUE=DATE:'+addDays(x.date,1).replace(/-/g,''),'TRANSP:TRANSPARENT','SUMMARY:'+icsEsc('⏰ Deadline'+(x.time?' '+x.time:'')+': '+x.title));if(x.note)L.push('DESCRIPTION:'+icsEsc(x.note));L.push('END:VEVENT')});
   L.push('END:VCALENDAR');
-  return {text:L.map(icsFold).join('\r\n')+'\r\n',n:evs.length};
+  return {text:L.map(icsFold).join('\r\n')+'\r\n',n:evs.length+du.length};
 }
 function downloadICS(mine){
   const r=buildICS(mine);if(!r.n){ui.calMsg='There are no events to add.';return r}
@@ -4849,6 +4921,7 @@ function dayPanel(){
     ${ui.evDraft||!prod?'':`<div class="row">${(()=>{const byTo=(S.plan.freezeTo&&d<=S.plan.freezeTo)||inFrozenRange(d),fz=frozenDate(d);return fz?`<span class="chip warn" title="${byTo?'Frozen by a date or period in Suggest a plan':'Frozen'}">Frozen</span>${byTo?'<span class="small muted" style="max-width:260px">Inside a frozen period</span>':`<button class="btn" data-act="freeze-day" data-d="${d}">Unfreeze this day</button>`}`:`<button class="btn" data-act="freeze-day" data-d="${d}" title="The next suggested plan keeps this day as it is">Freeze this day</button>`})()}${(()=>{const pd=S.plan.pub&&S.plan.pub.cast&&S.plan.pub.cast.events.some(x=>x.date===d);return evs.length||pd?`<button class="btn" data-act="pub-day" data-sp="cast" data-d="${d}" title="Publish only this day: the rest of the published schedule stays as it is">Publish this day</button>`:''})()}<button class="btn pri" data-act="new-event">Add event</button></div>`}</div>
 
     ${ua.length&&prod?`<div class="groupbox"><span class="small muted"><b>Unavailable this day</b></span><div class="chips">${ua.map(x=>`<span class="chip warn" title="${esc(x.ls.map(l=>l.title||'Unavailable').join(', '))}"><bdi>${esc(x.p.name)}</bdi> · ${esc(x.ls.map(l=>l.allDay?'all day':l.start+'–'+l.end).join(', '))}</span>`).join('')}</div></div>`:''}
+    ${ui.evDraft?'':dueDay(d,x=>x.to!=='orch')}
     ${(()=>{const u=underUsed(d);return u&&u.n?unusedWhyHTML(d,u):''})()}
     ${(()=>{const fx=dayFixed(d),h=evRowsHTML(evs,prod,fx);return (fx.length&&!h.includes('class="fixrow')?`<div class="chips" title="Fixed time inside the rehearsal, not events">${fx.map(x=>`<span class="chip">${fmtT(x.a)}–${fmtT(x.b)} · ${x.label}</span>`).join('')}</div>`:'')+(h||(ui.evDraft?'':'<div class="empty"><b>No events</b><span class="muted small">Nothing is planned for this day.</span></div>'+(prod?dayWhyEmpty(d):'')))})()}
     ${ui.evDraft?evForm():''}</div>`;
@@ -5449,6 +5522,7 @@ function prodCfg(){
           tip:`${g.length>1?'Double · ':EVT[e.type].name+' · '}${lab}${e.loc?' · '+e.loc:''}${ml.length?` · ${Math.round(pc*100)}% missing: `+names.join(', '):''}`});
       });
       if(ui.showOrch)orchGhostItems(d).forEach(x=>out.push(x));
+      dueItems(d,x=>x.to!=='orch').forEach(x=>out.push(x));
       return out}
   };
 }
@@ -6298,6 +6372,7 @@ function orchCfg(){
         out.push({id:e.id,mine:iAmRequired(e)||(!!ui.me&&uniOrchPeople(e).includes(ui.me)),title:'⊕ '+contentLabel(e),allDay:!e.time,s:t,e:e.time?t+evLen(e):0,n:0,cls:'t-uni',act:orchProducer()&&!orchPeriodsMode()?'o-edit':null,tip:`Unified event · ${contentLabel(e)}${e.loc?' · '+e.loc:''}`})});
       if(ui.showCast)S.plan.events.filter(e=>!e.uni&&e.date===d).forEach(e=>{const t=e.time?toMin(e.time):0;
         out.push({id:'c'+e.id,mine:false,title:'Cast · '+contentLabel(e),allDay:!e.time,s:t,e:e.time?t+evLen(e):0,n:0,cls:'ghost',act:null,tip:'Cast event · '+contentLabel(e)})});
+      dueItems(d,x=>x.to!=='cast').forEach(x=>out.push(x));
       return out}
   };
 }
@@ -6365,6 +6440,7 @@ function orchDayPanel(){
   return `<div class="card" id="orchDay"><div class="row between"><div><h2>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</h2><p class="small muted">${per?PERIODS[per].name+' period':'Not in a period.'}</p></div>
     ${!mg||ui.oev?'':`<div class="row">${fz?`<span class="chip warn">Frozen</span>${byTo?'<span class="small muted" style="max-width:260px">Inside a frozen period</span>':`<button class="btn" data-act="o-freeze-day" data-d="${d}">Unfreeze this day</button>`}`:`<button class="btn" data-act="o-freeze-day" data-d="${d}" title="The next suggested plan keeps this day as it is">Freeze this day</button>`}${pr&&(evs.length||pubd)?`<button class="btn" data-act="pub-day" data-sp="orch" data-d="${d}" title="Publish only this day: the rest of the published schedule stays as it is">Publish this day</button>`:''}<button class="btn pri" data-act="o-new">Add rehearsal</button></div>`}</div>
     ${ua.length?`<div class="groupbox"><span class="small muted"><b>Unavailable this day</b></span><div class="chips">${ua.map(x=>`<span class="chip warn" title="${esc(x.ls.map(l=>l.title||'Unavailable').join(', '))}"><bdi>${esc(x.p.name)}</bdi> · ${esc(x.ls.map(l=>l.allDay?'all day':l.start+'–'+l.end).join(', '))}</span>`).join('')}</div></div>`:''}
+    ${ui.oev?'':dueDay(d,x=>x.to!=='cast')}
     ${evs.concat(others).map(orchEvRow).join('')}${cast.map(e=>`<div class="evrow"><div><b dir="auto">Cast · ${evNameHTML(e,true)}</b><div class="small muted">${esc(e.time?evRange(e):'All day')}</div></div></div>`).join('')}
     ${!evs.length&&!others.length&&!cast.length&&!ui.oev?`<div class="empty"><b>No events</b><span class="muted small">Nothing is planned for this day.</span></div>${orchDayWhy(d)}`:''}
     ${ui.oev?orchEvForm():''}</div>`;
@@ -6504,12 +6580,13 @@ function pubLive(x){
 function pubLiveOf(sp){const pub=S.plan.pub&&S.plan.pub[sp];if(!pub)return [];if(!PUBMEMO)PUBMEMO={};const k='live:'+sp;return PUBMEMO[k]||(PUBMEMO[k]=(pub.events||[]).map(pubLive))}
 /* writes the people as they are now into the published schedule, because everybody's own calendar app reads it from there. True when something was different. */
 function syncPub(){
-  if(!S.plan||!S.plan.pub||anyEdit()||PLANNING)return false;
-  let ch=false;PUBMEMO=null;
+  if(!S.plan||anyEdit()||PLANNING)return false;
+  let ch=syncDues();PUBMEMO=null;if(!S.plan.pub)return ch;
+  let pch=false;
   ['cast','orch'].forEach(sp=>{const pub=S.plan.pub[sp];if(!pub||!Array.isArray(pub.events))return;
     const now=pubLiveOf(sp);if(now.every((x,i)=>x===pub.events[i]||(pub.events[i].src&&pubSame(x,pub.events[i]))))return;
-    pub.events=now.map((x,i)=>pub.events[i].src&&pubSame(x,pub.events[i])?pub.events[i]:clone(x));ch=true});
-  if(ch)released.add('pub');
+    pub.events=now.map((x,i)=>pub.events[i].src&&pubSame(x,pub.events[i])?pub.events[i]:clone(x));pch=ch=true});
+  if(pch)released.add('pub');
   PUBMEMO=null;return ch;
 }
 /* the same a few seconds after somebody's details change, here or on another computer: whichever open page is first saves it */
@@ -6616,6 +6693,7 @@ function pubCfg(){
     dayClass:d=>[((L.orch&&!L.cast)?orchPer(d):S.plan.days[d])?'p-'+((L.orch&&!L.cast)?orchPer(d):S.plan.days[d]):'',pubOn(d).some(e=>e.who.includes(calMe()))?'needs-me':'',ui.psel===d?'sel':''].join(' '),
     items:d=>{const out=pubOn(d).map(e=>{const t=e.time?toMin(e.time):0;return {id:e.id,mine:e.who.includes(calMe()),title:(e.kind==='uni'?'⊕ ':e.kind==='orch'?'Orch · ':'')+pubTitle(e),allDay:!e.time,s:t,e:e.time?t+e.len:0,n:0,cls:tagC(e),act:null,tip:`${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'} · ${e.title}${e.loc?' · '+e.loc:''}`}});
       if(L.lim){const ps=limitCount(d);if(ps.length){const mg=(canManage()||orchManage())&&!viewAsP();out.push({id:'lim'+d,bar:true,mine:false,title:mg?(heatMode()==='count'?`${ps.length} unavailable`:`${Math.round(ps.length/Math.max(1,members().length)*100)}% unavailable`):'You are unavailable',allDay:true,s:0,e:0,n:mg?(heatMode()==='count'?heatLevel(ps.length):Math.max(1,heatP(ps.length/Math.max(1,members().length)))):1,cls:'lim',act:null,tip:mg?`${Math.round(ps.length/Math.max(1,members().length)*100)}% unavailable (${ps.length} of ${members().length}): `+ps.map(p=>p.name).join(', '):'Your limitation'})}}
+      dueItems(d).forEach(x=>out.push(x));
       return out}
   };
 }
@@ -6643,6 +6721,7 @@ function tabCalendar(){
   const nothing=!pub.cast&&!pub.orch;
   const sel=ui.psel,list=(sel?pubOn(sel):pubVisible().filter(e=>e.date>=iso(new Date())||false)).slice(0,80);
   const byDate={};list.forEach(e=>{(byDate[e.date]=byDate[e.date]||[]).push(e)});
+  const dueBy={};duesSeen().filter(x=>(sel?x.date===sel:!dueOver(x))&&(!(ui.pubRole||ui.pubAs)||dueWho(x).includes(calMe()))).forEach(x=>{(dueBy[x.date]=dueBy[x.date]||[]).push(x);byDate[x.date]=byDate[x.date]||[]});
   const pname=id=>S.people[id]?S.people[id].name:'';
   /* each event opens to show who is needed in each part, its notes and where it is */
   /* producers and chiefs see who can come (green) and who cannot (red). Everybody else sees the names as they are: when others are away is not shown to them. */
@@ -6652,10 +6731,10 @@ function tabCalendar(){
     const parts=q&&q.parts&&q.parts.length?q.parts.map(x=>`<div class="small" dir="auto"><b>${esc(x.t)}</b>${x.inst.length?` · Instructor: ${x.inst.map(nm).join(', ')}`:''}${x.roles.map(r=>`<div style="margin-left:12px"><span class="${r.sup?'muted':''}">${esc(r.r)}${r.sup?' <i>(supporting)</i>':''}</span>${r.p.length?': '+r.p.map(nm).join(', '):' <span class="muted">· not assigned</span>'}</div>`).join('')}</div>`).join(''):'';
     const names=[...new Set(e.who)].map(pname).filter(Boolean).sort((a,b)=>a.localeCompare(b));
     return `<div class="pubdet" style="padding:4px 0 6px 12px;display:grid;gap:4px">${mine?`<div class="small"><b>★ ${viewAsP()?esc(viewAsP().name)+' is':'You are'} required</b></div>`:''}${e.loc?`<div class="small"><span class="muted">Where:</span> <span dir="auto">${esc(e.loc)}</span>${e.addr?` <span dir="auto" class="muted">(${esc(e.addr)})</span>`:''}${e.locDef?` <span class="chip" title="${esc('This is the '+e.locDef)}">default</span>`:''}</div>`:''}${e.note?`<div class="evnote" dir="auto" style="white-space:pre-wrap">${esc(e.note)}</div>`:''}${pubTog(e).length?`<div class="small" dir="auto"><b>Group rehearsal:</b> ${pubTog(e).map(esc).join(' + ')}</div>`:''}${parts}${q&&q.ad?`<div class="small"><span class="muted">Assistant director:</span> ${nm(q.ad)}</div>`:''}${names.length?`<div class="small" dir="auto"><span class="muted">Everyone required (${names.length}):</span> ${names.map(nm).join(', ')}</div>`:'<div class="small muted">Nobody is marked as required.</div>'}</div>`};
-  const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${pubGroupDay(byDate[d]).map(e=>{const open=!!(ui.pubOpen&&ui.pubOpen[e.id]);return `<div class="small" style="padding:3px 0;${e.who.includes(calMe())?'font-weight:600':''}"><button type="button" class="linkish" data-act="o-pub-open" data-id="${esc(e.id)}" aria-expanded="${open}" style="all:unset;cursor:pointer;display:block;width:100%" title="${open?'Hide the details':'Show who is required, the notes and more'}"><span aria-hidden="true">${open?'▾':'▸'}</span> <span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${e.ranges&&e.ranges.length?esc(e.ranges.map(r=>fmtT(r[0])+'–'+fmtT(r[1])).join(', ')):'All day'} · <span dir="auto">${esc(pubTitle(e))}</span>${e.who.includes(calMe())?' · <b>★ you are needed</b>':''}</button>${(e.parts||[e]).map(x=>{const q=doneEv(x.id);return q?undoneChip(q)+doneBox(q):''}).join('')}${open?detail({...e.parts[0],who:e.who}):''}</div>`}).join('')}</div>`).join('');
+  const rows=Object.keys(byDate).sort().map(d=>`<div class="evrow" style="display:block"><b>${esc(fmtDate(d,{weekday:'long',day:'numeric',month:'long'}))}</b>${(dueBy[d]||[]).map(dueRow).join('')}${pubGroupDay(byDate[d]).map(e=>{const open=!!(ui.pubOpen&&ui.pubOpen[e.id]);return `<div class="small" style="padding:3px 0;${e.who.includes(calMe())?'font-weight:600':''}"><button type="button" class="linkish" data-act="o-pub-open" data-id="${esc(e.id)}" aria-expanded="${open}" style="all:unset;cursor:pointer;display:block;width:100%" title="${open?'Hide the details':'Show who is required, the notes and more'}"><span aria-hidden="true">${open?'▾':'▸'}</span> <span class="chip ${tagC0(e)}">${e.kind==='uni'?'Unified':e.kind==='orch'?'Orchestra':'Cast'}</span> ${e.ranges&&e.ranges.length?esc(e.ranges.map(r=>fmtT(r[0])+'–'+fmtT(r[1])).join(', ')):'All day'} · <span dir="auto">${esc(pubTitle(e))}</span>${e.who.includes(calMe())?' · <b>★ you are needed</b>':''}</button>${(e.parts||[e]).map(x=>{const q=doneEv(x.id);return q?undoneChip(q)+doneBox(q):''}).join('')}${open?detail({...e.parts[0],who:e.who}):''}</div>`}).join('')}</div>`).join('');
   const lay=(k,t)=>`<label class="pick"><input type="checkbox" data-o="layer" data-k="${k}" ${L[k]?'checked':''}><span>${t}</span></label>`;
   return `<div class="card"><div class="row between"><div><h2>Calendar</h2></div>
-    <div class="row">${isProducer()?`<button class="btn pri" data-act="o-publish" data-sp="cast">Publish cast schedule</button>`:''}${orchProducer()?`<button class="btn pri" data-act="o-publish" data-sp="orch">Publish orchestra schedule</button>`:''}</div></div>
+    <div class="row">${canDue()&&!viewAsP()?`<button class="btn" data-act="due-new" data-d="${esc(ui.psel||'')}">⏰ Add deadline</button>`:''}${isProducer()?`<button class="btn pri" data-act="o-publish" data-sp="cast">Publish cast schedule</button>`:''}${orchProducer()?`<button class="btn pri" data-act="o-publish" data-sp="orch">Publish orchestra schedule</button>`:''}</div></div>
     ${isProducer()?`<div class="row" data-keep style="gap:16px;flex-wrap:wrap;align-items:end"><label class="f" style="min-width:220px">View as…<select data-o="viewas"><option value="">Myself (all events)</option>${members().sort((x,y)=>x.name.localeCompare(y.name)).map(x=>`<option value="${esc(x.id)}" ${ui.viewAs===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>${viewAsP()?`<button type="button" class="btn sm" data-act="o-viewas-clear">Back to my view</button>`:''}</div>`:''}
     ${(()=>{const my=pubMyRoles();if(!calP()||!my.roles.length)return '';
       return `<div class="row" data-keep style="gap:16px;flex-wrap:wrap;align-items:end"><label class="f" style="min-width:190px">Show<select data-o="pubrole"><option value="">Everyone’s events</option><option value="*" ${ui.pubRole==='*'?'selected':''}>${viewAsP()?'Only the events '+esc(viewAsP().name)+' is needed in':'Only the events I’m needed in'}</option>${my.roles.length>1?`<optgroup label="Only as…">${my.roles.map(r=>`<option value="${esc(r)}" ${ui.pubRole===r?'selected':''}>${esc(r)}</option>`).join('')}</optgroup>`:''}</select></label>${(()=>{const fr=ui.pubRole,al=fr&&fr!=='*'&&my.byRole[fr]?[...my.byRole[fr]]:(my.both?['p','i']:[]);
@@ -6666,7 +6745,7 @@ function tabCalendar(){
     ${nothing?`<div class="note warn">Nothing is published yet. ${isProducer()||orchProducer()?'Press Publish when the plan is ready, so that everybody sees it here.':'The producers publish the schedule here when it is ready.'}</div>`:''}${offNoticeHTML('cast')}${offNoticeHTML('orch')}</div>
     <div class="grid2">    <div class="card" id="pubList"><div class="row between"><h2>${sel?esc(fmtDate(sel,{weekday:'long',day:'numeric',month:'long'})):'Coming up'}</h2>${sel?`<button class="btn sm" data-act="o-pall">Show all coming up</button>`:''}</div>
       ${rows||`<div class="empty"><b>No events</b></div>`}</div>
-    <div class="card" id="pubCal"><div data-keep>${calendarHTML('pub',pubCfg())}</div><div class="legend small muted">${periodLegend()}${Object.keys(EVT).map(k=>`<span class="chip t-${k}">${EVT[k].name}</span>`).join('')}<span class="chip t-orch">Orchestra</span><span class="chip t-uni">⊕ Unified</span>${L.lim?`<span>Limitations: ${heatKey()}</span>`:''}<span>★ you are needed</span></div></div></div>${gcalCard()}`;
+    <div class="card" id="pubCal"><div data-keep>${calendarHTML('pub',pubCfg())}</div><div class="legend small muted">${periodLegend()}${Object.keys(EVT).map(k=>`<span class="chip t-${k}">${EVT[k].name}</span>`).join('')}<span class="chip t-orch">Orchestra</span><span class="chip t-uni">⊕ Unified</span><span class="chip t-due">⏰ Deadline</span>${L.lim?`<span>Limitations: ${heatKey()}</span>`:''}<span>★ you are needed</span></div></div></div>${gcalCard()}`;
 }
 
 /* brings a table and its filters to the top of the screen, and marks it for a moment */
@@ -7221,6 +7300,8 @@ document.addEventListener('click',e=>{
     case 'cols-ok':{if(!ui.cols)break;try{const c=ui.cols,p=buildParts(c.sheets,c.o);ui.cols=null;startPartsReview(p,c.fileName)}catch(e){ui.cols.err=e.message||'';ui.scriptMsg=esc(e.message||'Nothing was read with these columns.');ui.scriptWarn=true;render()}break}
     case 'cols-cancel':{ui.cols=null;render();break}
     case 'hours-fix':{const sp=d.sp==='orch'?'orch':'cast';if(sp==='orch'?!orchProducer():!isProducer())break;fixHours(sp);commit();break}
+    case 'due-new':if(canDue())dueDialog(null,d.d||'');break;
+    case 'due-edit':{const x=dues().find(q=>q.id===d.id);if(x&&canDue(x))dueDialog(x);break}
     case 'got-it':gotIt(d.k);render();break;
     case 'hours-ok':if(ui.hoursMsg)delete ui.hoursMsg[d.sp];render();break;
     case 'comp-open':ui.comp=d.id;render();break;

@@ -34,6 +34,10 @@ The rehearsal's hours are the example: `hoursOf`, `evOff`, `moveInside`, `hoursI
 
 What took place stays: `dayBegan()` days are never replanned or restored over. A past event has a "Completed" tick (`doneBox`); taking it off adds the time that is still needed to the allocation (`markUndone`, `e.undone`), and putting it back takes the time off (`markDone`).
 
+## Deadlines
+
+`plan.dues` are deadlines, not events: they take no time in the plan and need no publishing. They show on the three calendars, in Coming up, in the calendar feed and as a reminder on every page (`dueBanner()`) for the people they are for. `who` is kept up to date by `syncDues()` because the Worker reads it.
+
 ## Text
 
 No explanations in small grey text. Grey is for data only (dates, counts, places, statuses).

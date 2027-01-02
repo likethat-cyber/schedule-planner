@@ -44,6 +44,12 @@ function published(plan) {
   return [...map.values()];
 }
 
+/* the deadlines: a whole day that does not make anybody busy. They are not part of what is published: they are there as soon as they are saved */
+function deadlines(plan) {
+  return (Array.isArray(plan && plan.dues) ? plan.dues : []).filter(x => x && x.id)
+    .map(x => ({ id: 'due-' + x.id, date: x.date, time: '', title: '⏰ Deadline' + (x.time ? ' ' + x.time : '') + ': ' + (x.title || ''), note: x.note || '', who: x.who, at: x.at, due: true }));
+}
+
 function buildFeed(prodId, events, now) {
   const tz0 = (events.find(e => e.tz) || {}).tz || DEFAULT_TZ;
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hiluzon Hazman//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
@@ -63,6 +69,7 @@ function buildFeed(prodId, events, now) {
       L.push('DTSTART;VALUE=DATE:' + d8(e.date), 'DTEND;VALUE=DATE:' + d8(addDays(e.date, 1)));
     }
     const pre = e.kind === 'uni' ? '⊕ ' : e.kind === 'orch' ? 'Orch · ' : '';
+    if (e.due) L.push('TRANSP:TRANSPARENT');
     L.push('SUMMARY:' + icsEsc(pre + (e.title || 'Rehearsal')));
     if (e.loc) L.push('LOCATION:' + icsEsc(e.loc + (e.addr ? ', ' + e.addr : '')));
     /* several parts in one event are rehearsed together, not one after the other: the calendar says so */
@@ -417,7 +424,7 @@ export class Store extends DurableObject {
           const person = pr && JSON.parse(pr.data);
           if (person && positions(person, prod).length) {
             const plan = this.q("SELECT data FROM docs WHERE col = 'plan' AND id = ?", prod)[0];
-            if (plan) events = published(JSON.parse(plan.data)).filter(e => Array.isArray(e.who) && e.who.includes(pr.id));
+            if (plan) { const pl = JSON.parse(plan.data); events = [...published(pl), ...deadlines(pl)].filter(e => Array.isArray(e.who) && e.who.includes(pr.id)); }
             this.sql.exec('INSERT INTO feeds (token, person, prod, last, n) VALUES (?, ?, ?, ?, 1) ON CONFLICT(token) DO UPDATE SET person = excluded.person, prod = excluded.prod, last = excluded.last, n = feeds.n + 1', token, pr.id, prod, now);
           }
         }
