@@ -484,7 +484,7 @@ tr.has-plus{position:relative}
 .leave-box .btn{padding:11px 16px;font-size:15px}
 .missline{margin-top:2px}.m-core{color:var(--bad)}.m-light{color:var(--muted);opacity:.85}.m-light i{font-style:italic}
 .gc-pill .hn2{opacity:.65;font-weight:400;margin-left:2px}
-.rdates{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.rdates .chip.lnk{cursor:pointer;border:0;font:inherit;font-size:12px;padding:2px 8px}.rdates .chip.lnk:hover{filter:brightness(.95)}
+.rdates{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.rdates .chip.lnk{cursor:pointer;border:0;font:inherit;font-size:12px;padding:2px 8px}.wl{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:5px;font-size:11px;font-weight:700;line-height:1;color:var(--t-ink);flex:none;vertical-align:middle}.wl.vocal{background:var(--t-rehearsal)}.wl.choreo{background:var(--t-setday)}.wl.acting{background:var(--t-orch)}.rdates .wl{margin-inline-end:5px}.wlkey{display:flex;gap:12px;flex-wrap:wrap;font-size:13px}.wlkey>span{display:inline-flex;gap:5px;align-items:center}.rdates .chip.lnk:hover{filter:brightness(.95)}
 details.evmp>summary{cursor:pointer;list-style:revert}details.evmp>summary b{font-weight:500}
 .chip.rwnone{opacity:.6;text-decoration:line-through}
 .heatbar{display:inline-flex;justify-content:space-between;align-items:center;width:110px;height:18px;border-radius:9px;padding:0 8px;box-sizing:border-box;vertical-align:middle;background:linear-gradient(90deg,var(--h1),var(--h2),var(--h3))}.heatbar b{font:600 11px/1 system-ui,sans-serif}.heatbar b:first-child{color:#2A1B00}.heatbar b:last-child{color:#fff}
@@ -544,7 +544,7 @@ button.more{border:0;background:transparent;text-align:left;font:inherit;font-si
   <div class="savebar" id="saveBar" role="alert" hidden><span id="saveMsg"></span> <button type="button" class="btn sm pri" data-act="retry-save">Try saving again</button></div>
   <main id="view"></main>
 <div id="lockHint" role="status" hidden></div>
-  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2027-01-02 · 174. If this is not the latest, reload with Ctrl+F5.</p>
+  <p class="buildstamp" id="buildStamp" style="margin:16px 0 0">Build 2027-01-02 · 175. If this is not the latest, reload with Ctrl+F5.</p>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -4485,6 +4485,9 @@ function leftWorkHTML({ahead,past,waits}){
   return past>0?'<span class="chip ok nowrap">✓ Finished</span>':'<span class="muted">–</span>';
 }
 const LEFTW_TH='<th title="The scheduled time that has not taken place yet">Left to work</th>';
+/* the kind of work as one letter: V, C or A. A rehearsal by hand with no kind of work has none. */
+const workLetter=w=>WORK[w]?`<span class="wl ${w}" role="img" aria-label="${WORK[w].name}">${WORK[w].name[0]}</span>`:'';
+const workKey=()=>`<div class="wlkey">${WORK_ORDER.map(w=>`<span>${workLetter(w)}${WORK[w].name}</span>`).join('')}</div>`;
 /* every part, biggest first unless another order is chosen: how many rehearsals it needs and how many are on the calendar. Built from the live data, so it follows the allocation. */
 function partsTableHTML(){
   const sc=scenes();if(!sc.length)return '';
@@ -4497,14 +4500,14 @@ function partsTableHTML(){
     const need=unitsOf(s),goal=partGoal(s),once=!goal.g||!seenG.has(goal.g.id),got=done[s.id]||0,first=firstEventOf(s.id),all=S.plan.events.filter(x=>x.type==='rehearsal'&&x.mode!=='full'&&resolveIds(x).includes(s.id)&&evStatOk(x)).sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')));const fx=fixed[s.id]||0,left=Math.max(0,goal.lo-got);if(once){tw+=LW.get(s.id).ahead;tn+=goal.hi;tg+=got;tf+=fx;tl+=left}if(goal.g)seenG.add(goal.g.id);
     const leftR=Math.round(left*100)/100,st=goal.hi<=0.001&&got<=0.001?'ok':got<=0?'bad':leftR>0?'warn':'ok'; /* nothing needed and nothing scheduled is fine: 0 is 0 */
     return `<tr class="${first?'go':''}" ${first?`data-act="goto-part" data-id="${s.id}" tabindex="0" title="Open its first rehearsal on ${esc(fmtDate(first.date,{day:'numeric',month:'short'}))}"`:'title="Not on the calendar yet"'}>
-      <td dir="auto"><b>${esc(s.title||sceneLabel(s))}</b>${goal.g?` <span class="chip acc grpchip" title="Rehearsed together with the rest of its group, in the same rehearsals">Group with ${esc(goal.g.ids.filter(i=>i!==s.id).map(partNm).join(', '))}</span>`:''}${all.length?`<div class="rdates">${all.map(x=>`<button type="button" class="chip lnk ${eventConflicts(x).length?'bad':''}" data-act="goto-event" data-id="${x.id}" title="${togetherIds(x).length?'One rehearsal together with '+esc(togetherIds(x).filter(i=>i!==s.id).map(partNm).join(', '))+'. ':''}Open this rehearsal on the calendar${x.work?' · '+esc(WORK[x.work].name):''}">${esc(fmtDate(x.date,{day:'numeric',month:'short'}))}${x.time?' '+esc(x.time):''}${togetherIds(x).length?' · group, '+minsTxt(evLen(x)):''}</button>`).join('')}</div>`:''}</td>
+      <td dir="auto"><b>${esc(s.title||sceneLabel(s))}</b>${goal.g?` <span class="chip acc grpchip" title="Rehearsed together with the rest of its group, in the same rehearsals">Group with ${esc(goal.g.ids.filter(i=>i!==s.id).map(partNm).join(', '))}</span>`:''}${all.length?`<div class="rdates">${all.map(x=>`<button type="button" class="chip lnk ${eventConflicts(x).length?'bad':''}" data-act="goto-event" data-id="${x.id}" title="${togetherIds(x).length?'One rehearsal together with '+esc(togetherIds(x).filter(i=>i!==s.id).map(partNm).join(', '))+'. ':''}Open this rehearsal on the calendar${WORK[x.work]?' · '+esc(WORK[x.work].name):''}">${workLetter(x.work)}${esc(fmtDate(x.date,{day:'numeric',month:'short'}))}${x.time?' '+esc(x.time):''}${togetherIds(x).length?' · group, '+minsTxt(evLen(x)):''}</button>`).join('')}</div>`:''}</td>
       <td class="c" title="${esc(castTip(s))}">${castN(s)}</td>
       <td class="c">${r2(need)}${hasAlloc(s)?'':' <span class="small muted" title="Default: no allocation yet">·</span>'}${goal.g?`<div class="small muted nowrap" title="The time of the whole group: its parts are rehearsed together">group: ${r2(goal.hi)}</div>`:''}</td>
       <td class="c"><span class="chip ${st}">${r2(got)}</span></td>
       <td class="c">${fx>0?`<span class="chip" title="Frozen or by hand: the planner keeps it as it is">${r2(fx)}</span>`:'<span class="muted">–</span>'}</td>
       <td class="c">${leftR>0?`<span class="chip ${got<=0?'bad':'warn'}" title="Still to be scheduled">${r2(left)}</span>`:need>0||goal.g?'<span class="chip ok" title="Everything needed is scheduled">0</span>':'<span class="chip ok" title="Nothing is needed, nothing is left">0</span>'}${got>goal.hi+0.001?` <span class="chip bad" title="More is scheduled than needed">+${r2(got-goal.hi)}</span>`:''}</td>
       <td class="c" data-lw="${s.id}">${leftWorkHTML(LW.get(s.id))}</td></tr>`}).join('');
-  return `<div class="groupbox" style="gap:8px"><div><b>Parts, ${esc(({show:'in the order of the show',time:'most time allocated first'})[ui.planOrd]||'biggest first')}</b></div>${pfBar(evStatBar())}
+  return `<div class="groupbox" style="gap:8px"><div><b>Parts, ${esc(({show:'in the order of the show',time:'most time allocated first'})[ui.planOrd]||'biggest first')}</b></div>${pfBar(evStatBar())}${workKey()}
     <div class="tblwrap scroll" style="max-height:420px"><table class="tbl parts-sched"><thead><tr><th>Part</th><th title="The number of roles listed for the part">Roles</th><th title="Rehearsals the part needs. A dot marks the default, used until someone allocates rehearsals to the part.">Rehearsals needed</th><th title="Rehearsals of this part that are on the calendar">Allocated</th><th title="How much of the allocated time is frozen or put there by hand (in rehearsals): the planner keeps it as it is">Frozen / by hand</th><th title="How much of the rehearsals needed is still to be scheduled">Left to schedule</th>${LEFTW_TH}</tr></thead><tbody>${rows}</tbody>
     <tfoot><tr><td><b>Total</b>${seenG.size?'':''}</td><td></td><td class="c"><b>${r2(tn)}</b></td><td class="c"><b>${r2(tg)}</b></td><td class="c"><b>${r2(tf)}</b></td><td class="c"><b>${r2(tl)}</b></td><td class="c nowrap"><b>${tw?minTxt(tw):'–'}</b></td></tr></tfoot></table></div></div>`;
 }
